@@ -203,7 +203,7 @@
   function applyLayout(layout) {
     restoreActive();
     var top = Math.max(0, Math.round(layout.parent.getBoundingClientRect().top));
-    var availableHeight = Math.max(420, window.innerHeight - top);
+    var availableHeight = Math.max(260, window.innerHeight - top);
     var mobile = window.innerWidth < desktopMinWidth;
     var dimensions = panelDimensions();
     var elements = [layout.parent, layout.panel, layout.pane, layout.canvas];

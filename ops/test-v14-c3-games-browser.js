@@ -9,6 +9,7 @@ const { chromium } = require("playwright-core");
 const root = path.resolve(__dirname, "..");
 const route = require("../data/multi-scene-learning-route.json");
 const basePath = "/calculus_quest";
+const screenshotOutputDir = process.env.TEST_OUTPUT_DIR || path.join(root, "output", "playwright", "全场景交互");
 const chapter = route.chapters.find((item) => item.id === "V14-C3");
 const browserCandidates = [
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
@@ -307,7 +308,7 @@ async function testDisplacementGame(context, baseUrl, entry) {
       }
       assert.fail(`赛车未能通过实际控件接近 ${target}m`);
     }
-    const screenshots = path.join(root, "output", "playwright", "全场景交互");
+    const screenshots = screenshotOutputDir;
     fs.mkdirSync(screenshots, { recursive: true });
     for (const [level, target] of targets.entries()) {
       await page.getByRole("button", { name: "出发！", exact: true }).click();
@@ -396,7 +397,7 @@ async function testAntiderivativeGame(context, baseUrl, entry) {
 
 async function testVariableUpperLimitGame(context, baseUrl, entry) {
   const { page, issues } = await openGame(context, baseUrl, entry);
-  const screenshotDir = path.join(root, "output", "playwright", "全场景交互");
+  const screenshotDir = screenshotOutputDir;
   fs.mkdirSync(screenshotDir, { recursive: true });
   try {
     await page.locator("#startScreen button").click();
@@ -575,7 +576,7 @@ async function testNewtonLeibnizGame(context, baseUrl, entry) {
     assert.ok(endBounds.y >= -1 && endBounds.y + endBounds.height <= viewport.height + 1,
       `分类游戏结束页必须位于可见视口：${JSON.stringify(endBounds)}`);
     await page.locator('#endScreen button[onclick="startGame()"]').click({ trial: true });
-    const screenshots = path.join(root, "output", "playwright", "全场景交互");
+    const screenshots = screenshotOutputDir;
     fs.mkdirSync(screenshots, { recursive: true });
     await page.screenshot({
       path: path.join(screenshots, `牛顿分类-三关完成-${process.env.TEST_EMBEDDED === "1" ? "嵌入" : "独立"}.png`)
@@ -663,7 +664,7 @@ async function finishSubstitutionLevel(page, answers) {
   });
   assert.ok(layout.every((item) => item.visible),
     `换元游戏的天平与所有作答控件必须无需滚动即可看到：${JSON.stringify(layout)}`);
-  const screenshots = path.join(root, "output", "playwright", "全场景交互");
+  const screenshots = screenshotOutputDir;
   fs.mkdirSync(screenshots, { recursive: true });
   const level = (await page.locator("#level-display").innerText()).split("/")[0];
   await page.screenshot({ path: path.join(screenshots,
@@ -729,7 +730,7 @@ async function assignPartsCard(page, label, slotId) {
 
 async function testIntegrationByPartsGame(context, baseUrl, entry) {
   const { page, issues } = await openGame(context, baseUrl, entry, { clock: true });
-  const screenshots = path.join(root, "output", "playwright", "全场景交互");
+  const screenshots = screenshotOutputDir;
   fs.mkdirSync(screenshots, { recursive: true });
   try {
     await installControlledRaf(page);

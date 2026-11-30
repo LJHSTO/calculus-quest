@@ -27,7 +27,8 @@ for (recommended of order) {
     for (const [index, button] of buttons.entries()) {
       assert.equal(button.includes('data-recommended="true"'), order[index] === recommended);
       assert.equal(button.includes('aria-pressed="true"'), order[index] === selected);
-      assert.equal(button.includes("scene-selection-badge"), order[index] === selected);
+      assert.ok(button.includes("scene-selection-badge"), '保留已选标记的占位，切换时不移动按钮文字');
+      assert.equal(button.includes('aria-hidden="true" style="visibility:hidden"'), order[index] !== selected);
       assert.equal(button.includes("coach-recommendation-badge"), order[index] === recommended);
     }
   }

@@ -13,7 +13,7 @@ async function main() {
     .map(match => ({ tag: match[0], file: match[1].split("?")[0] }));
   const bootstrapIndex = scripts.findIndex(script => script.file === "app/main/bootstrap.js");
   const extensionTail = scripts.slice(bootstrapIndex + 1).map(script => script.file);
-  const knownTail = ["app/main/support-cycle.js", "app/shared/learner-preferences.js", "app/shared/study-stages.js", "app/main/pilot-study.js", "app/main/first-session-budget.js", "app/main/three-arm-study.js", "app/main/regulation-transfer.js", "app/main/learner-setup.js", "app/main/task-support.js", "app/main/proactive-surface.js", "app/main/proactive-hud.js"];
+  const knownTail = ["app/main/support-cycle.js", "app/shared/learner-preferences.js", "app/shared/study-stages.js", "app/main/pilot-study.js", "app/main/first-session-budget.js", "app/shared/review-evidence.js", "app/main/three-arm-study.js", "app/main/regulation-transfer.js", "app/main/learner-setup.js", "app/main/task-support.js", "app/main/proactive-surface.js", "app/main/proactive-hud.js"];
   if (scripts.length < 20 || bootstrapIndex < 0
     || scripts.filter(script => script.file === "app/main/bootstrap.js").length !== 1
     || (extensionTail.length !== 0 && JSON.stringify(extensionTail) !== JSON.stringify(knownTail))) {
@@ -68,7 +68,9 @@ async function main() {
   const compressed = zlib.gzipSync(bytes, { level: 9 });
   fs.writeFileSync(path.join(root, "assets/learning-runtime.js.gz"), compressed);
   fs.writeFileSync(path.join(root, "assets/learning-runtime.json"), JSON.stringify(manifest, null, 2));
+  const adminAssets = require("./sync-admin-asset-versions").syncAdminAssetVersions(root);
   console.log(JSON.stringify({ scripts: scripts.length, bytes: bytes.length, gzipBytes: compressed.length,
-    styles: styles.length, cssGzipBytes: zlib.gzipSync(css).length, inlineIcons: icons.length }));
+    styles: styles.length, cssGzipBytes: zlib.gzipSync(css).length, inlineIcons: icons.length,
+    adminAssetVersionsSynced: adminAssets.updatedFiles.length }));
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

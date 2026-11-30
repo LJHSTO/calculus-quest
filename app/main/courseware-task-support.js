@@ -18,13 +18,33 @@
   };
   let current, host, content, visibleRatio = 0, intersection, treeKey = "", layoutObserver;
   const send = (type, fields = {}) => parent.postMessage({ type, channel: current?.channel, ...fields }, "*");
-  let pointerHeld=false;
+  let pointerHeld=false, pendingPlace=false, pendingChannelSwap=false, clickGraceUntil=0, releaseTimer=0;
+  const deferringPlace=()=>pointerHeld||performance.now()<clickGraceUntil;
+  function flushPlace(){
+    if(deferringPlace()||!current)return;
+    pendingPlace=false;
+    if(pendingChannelSwap){pendingChannelSwap=false;clear();}
+    place();
+  }
+  function schedulePlace(){
+    if(deferringPlace()){pendingPlace=true;return;}
+    pendingPlace=false;
+    if(pendingChannelSwap){pendingChannelSwap=false;clear();}
+    place();
+  }
   function reportActivity(){
     const focus=host?.shadowRoot?.activeElement||document.activeElement;
     send("cq:task-busy",{busy:pointerHeld||Boolean(focus?.matches('textarea,input:not([type=button]):not([type=checkbox]):not([type=range]),[contenteditable=true]'))});
   }
-  document.addEventListener("pointerdown",()=>{pointerHeld=true;reportActivity();},true);
-  for(const event of ["pointerup","pointercancel"])document.addEventListener(event,()=>{pointerHeld=false;reportActivity();},true);
+  document.addEventListener("pointerdown",()=>{pointerHeld=true;clearTimeout(releaseTimer);reportActivity();},true);
+  for(const event of ["pointerup","pointercancel"])document.addEventListener(event,()=>{
+    pointerHeld=false;clickGraceUntil=performance.now()+120;reportActivity();
+    clearTimeout(releaseTimer);releaseTimer=setTimeout(()=>{clickGraceUntil=0;flushPlace();},120);
+  },true);
+  document.addEventListener("click",()=>{
+    if(!pendingPlace)return;
+    clearTimeout(releaseTimer);releaseTimer=setTimeout(()=>{clickGraceUntil=0;flushPlace();},20);
+  },true);
   document.addEventListener("focusin",reportActivity,true);
   document.addEventListener("focusout",()=>setTimeout(reportActivity,0),true);
   const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden"
@@ -46,8 +66,14 @@
     // normal-flow task footer, keeping the full original interactive viewport.
     if(type === "game" || type === "visualization3d") return null;
     if (type === "simulation") {
+      if (kp === "GH-01-K02" && visible(document.querySelector('#height-answer'))) {
+        return {el:document.querySelector('#height-task'),after:true,name:'#height-answer'};
+      }
       const nativeInput = kp === "GH-02-K01" && document.querySelector("#prediction-input");
-      if (visible(nativeInput) && (document.activeElement === nativeInput || host?.parentElement?.id === "pred-unlocked")) return { el: nativeInput.closest(".prediction-input-row"), after: true, name: "#prediction-input" };
+      if (visible(nativeInput) && (document.activeElement === nativeInput || host?.parentElement?.id === "pred-unlocked"
+        || host && host.previousElementSibling === nativeInput.closest("form#prediction-panel"))) {
+        return {el:nativeInput.closest("form#prediction-panel") || nativeInput.closest(".prediction-input-row"),after:true,name:"#prediction-input"};
+      }
       const spec = simulation[kp], el = spec && document.querySelector(spec[0])?.closest(spec[1]);
       return visible(el) ? { el, after: true, name: spec[0] } : null;
     }
@@ -64,7 +90,7 @@
     const body=content.querySelector('[data-support-body]'), target=body||host, r=target.getBoundingClientRect();
     const area=Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.top,0))*Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.left,0));
     const fraction=r.width*r.height>0?area/(r.width*r.height):0;
-    send("cq:task-visibility", { pilotProbe:content.querySelector('[data-pilot-probe]')?.dataset.pilotProbe||null,supportBodyVisible:Boolean(body&&visible(body)&&!body.closest("details:not([open])")),fraction:document.hidden?0:fraction, rect: { x:r.x,y:r.y,width:r.width,height:r.height }, viewport:{width:innerWidth,height:innerHeight} });
+    send("cq:task-visibility", { pilotProbe:content.querySelector('[data-pilot-probe]')?.dataset.pilotProbe||null,supportBodyId:body?.dataset.supportBody||null,supportBodyVisible:Boolean(body&&visible(body)&&!body.closest("details:not([open])")),fraction:document.hidden?0:fraction, rect: { x:r.x,y:r.y,width:r.width,height:r.height }, viewport:{width:innerWidth,height:innerHeight} });
   }
   function clear() {
     intersection?.disconnect(); layoutObserver?.disconnect(); host?.remove();
@@ -82,7 +108,7 @@
     if (item.pilotProbe) el.dataset.pilotProbe=String(item.pilotProbe).slice(0,100);
     for (const key of ["type","placeholder","aria-label","aria-pressed","role","aria-checked","min","max","step","rows","maxLength","display","mathvariant","stretchy","fence","separator","scriptlevel","columnalign"]) if (item.attrs?.[key] != null) el.setAttribute(key, String(item.attrs[key]).slice(0, 300));
     if(item.tag==="details") {el.open=item.open===true;el.addEventListener("toggle",()=>{send("cq:task-control",{id:item.id,kind:"toggle",open:el.open,revision});geometry();});}
-    if (item.tag === "button") el.type = "button";
+    if (item.tag === "button") el.type = item.attrs?.type === "submit" ? "submit" : "button";
     if (item.disabled) el.disabled = true;
     if (item.value != null) el.value = String(item.value);
     if (item.id) el.dataset.taskControl = item.id;
@@ -90,8 +116,8 @@
     if(item.tag==='select'&&item.value!=null)el.value=String(item.value);
     if(item.id&&item.tag==='select')el.addEventListener('change',()=>send('cq:task-control',{id:item.id,kind:'change',revision,value:el.value}));
     if (item.id && ["textarea","input"].includes(item.tag)) el.addEventListener("input", () => send("cq:task-control", { id:item.id, kind:"input", revision, value:el.value.slice(0,2000) }));
-    if (item.id && item.tag === "button") el.addEventListener("click", () => send("cq:task-control", { id:item.id, kind:"click", revision }));
-    if (item.id && item.tag === "form") el.addEventListener("submit", e => { e.preventDefault(); send("cq:task-control", { id:item.id, kind:"submit", revision }); });
+    if (item.id && item.tag === "button") el.addEventListener("click", () => { if (!(el.type === "submit" && el.closest("form"))) send("cq:task-control", { id:item.id, kind:"click", revision }); });
+    if (item.id && item.tag === "form") el.addEventListener("submit", e => { e.preventDefault(); send("cq:task-control", { id:item.id, kind:"submit", submitterId:e.submitter?.dataset?.taskControl || "", revision }); });
     return el;
   }
   function place() {
@@ -102,12 +128,13 @@
       host = document.createElement("section"); host.dataset.cqEmbeddedHelp = "task"; host.tabIndex = -1; host.setAttribute("aria-label","当前任务的学习帮助");
       host.style.cssText = "display:block;position:static;flex:0 0 auto;box-sizing:border-box;width:100%;min-width:0;grid-column:1/-1;margin:12px 0;clear:both;";
       const shadow = host.attachShadow({mode:"open"}), style = document.createElement("style");
-      style.textContent = ":host{font:14px/1.6 'Microsoft YaHei',sans-serif;color:#293345;color-scheme:light}*{box-sizing:border-box}[hidden]{display:none!important}.card{padding:12px;background:#faf9ff;border:1px solid #ddd8ee;border-left:3px solid #7565d6;border-radius:8px;overflow-wrap:anywhere}article{margin:0 0 12px}p{margin:8px 0}header,footer{display:flex;gap:8px;flex-wrap:wrap;align-items:center}strong{font-size:14px}small{display:block;color:#697386;font-size:12px}button{font:inherit;line-height:1.5;min-height:40px;max-width:100%;padding:7px 10px;margin:4px 5px 4px 0;border:1px solid #d8d3eb;border-radius:5px;background:white;color:#5143b4;cursor:pointer;white-space:normal}button:hover{background:#f0edff}button:disabled{opacity:.6;cursor:wait}label{display:block}textarea{display:block;width:100%;min-height:94px;resize:vertical;background:#fff;color:#26394a;border:1px solid #d8d3eb;border-radius:5px;padding:10px;font:inherit;margin:10px 0}input{max-width:100%;font:inherit}button:focus-visible,textarea:focus-visible{outline:3px solid #8b79d4;outline-offset:2px}";
+      style.textContent = ":host{font:16px/1.65 'Microsoft YaHei',sans-serif;color:#293345;color-scheme:light}*{box-sizing:border-box}[hidden]{display:none!important}.card{padding:12px;background:#faf9ff;border:1px solid #ddd8ee;border-left:3px solid #7565d6;border-radius:8px;overflow-wrap:anywhere}article{margin:0 0 12px}p{margin:8px 0}header,footer{display:flex;gap:8px;flex-wrap:wrap;align-items:center}strong{font-size:16px}small{display:block;color:#697386;font-size:14px}button{font:inherit;line-height:1.5;min-height:40px;max-width:100%;padding:7px 10px;margin:4px 5px 4px 0;border:1px solid #d8d3eb;border-radius:5px;background:white;color:#5143b4;cursor:pointer;white-space:normal}button:hover{background:#f0edff}button:disabled{opacity:.6;cursor:wait}label{display:block}textarea{display:block;width:100%;min-height:94px;resize:vertical;background:#fff;color:#26394a;border:1px solid #d8d3eb;border-radius:5px;padding:10px;font:inherit;margin:10px 0}input{max-width:100%;font:inherit}button:focus-visible,textarea:focus-visible{outline:3px solid #8b79d4;outline-offset:2px}";
       style.textContent += '[role="note"]{padding:12px 16px;border-radius:16px 16px 16px 4px;background:#f1eeff;border:1px solid #ddd8ee}';
       style.textContent += 'button[aria-pressed="true"]{background:#eeebff;border-color:#7565d6}summary{cursor:pointer;padding:8px 0}details{margin:6px 0}';
       style.textContent += '[data-pilot-probe]{max-height:340px;overflow:auto;overscroll-behavior:contain;scroll-padding:8px}fieldset{min-width:0;margin:12px 0;padding:8px;border:1px solid #ddd8ee;border-radius:6px}legend{font-weight:600;max-width:100%;padding:0 4px}';
       style.textContent += ':host{color:var(--support-text,#293345)}.card{background:var(--support-bg,#faf9ff);border-color:var(--support-border,#ddd8ee);border-left:2px solid var(--support-accent,#7565d6)}button,textarea,input{background:var(--support-control,#fff);color:var(--support-text,#293345);border-color:var(--support-border,#ddd8ee)}small{color:var(--support-muted,#697386)}button:hover,button[aria-pressed="true"]{background:var(--support-hover,#eeebff)}summary{min-height:40px}';
       style.textContent += 'form{max-width:480px}select{display:block;max-width:100%;width:100%;font:inherit;min-height:40px;padding:6px;margin:5px 0 10px;border:1px solid var(--support-border,#ddd8ee);border-radius:5px;background:var(--support-control,#fff);color:var(--support-text,#293345)}details{margin:6px 0}textarea{min-height:64px}';
+      style.textContent += '[role="group"][aria-label="回应知点邀请"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}[aria-label="回应知点邀请"]>button{width:100%;min-width:0;min-height:44px;margin:0;padding:8px 10px;font-weight:600}';
       content = document.createElement("div"); content.className = "card"; shadow.append(style, content);
       intersection = new IntersectionObserver(entries => {visibleRatio=entries[0].intersectionRatio;geometry();},{threshold:[0,.5,1]}); intersection.observe(host);
     }
@@ -141,16 +168,19 @@
     if (data.type === "cq:task-show") {
       let contract; try{contract=JSON.parse(document.querySelector("#openmaic-semantic-contract")?.textContent || "{}");}catch{return;}
       if(!simulation[data.scope] || contract.knowledge_point_id!==data.scope || contract.scene_type!==data.sceneType || typeof data.channel!=="string" || data.channel.length>100 || !data.tree || JSON.stringify(data.tree).length>60000)return;
-      if(current?.channel!==data.channel)clear();current=data;place();reportActivity();
-      if(!layoutObserver){layoutObserver=new MutationObserver(()=>{if(current)place();});layoutObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class","style","hidden"]});}
-    } else if(data.channel===current?.channel && data.type==="cq:task-clear"){current=null;clear();}
+      if(current?.channel&&current.channel!==data.channel){
+        if(deferringPlace())pendingChannelSwap=true;else{pendingChannelSwap=false;clear();}
+      }
+      current=data;schedulePlace();reportActivity();
+      if(!layoutObserver){layoutObserver=new MutationObserver(()=>{if(current)schedulePlace();});layoutObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class","style","hidden"]});}
+    } else if(data.channel===current?.channel && data.type==="cq:task-clear"){pointerHeld=false;pendingPlace=false;pendingChannelSwap=false;clickGraceUntil=0;clearTimeout(releaseTimer);current=null;clear();}
     else if(data.channel===current?.channel && data.type==="cq:task-locate"){host?.scrollIntoView({block:"nearest"});host?.focus({preventScroll:true});}
     else if(data.channel===current?.channel && data.type==="cq:task-return"){
       const target=anchor()?.el;target?.scrollIntoView({block:'start'});
       target?.querySelector('input,button,textarea')?.focus({preventScroll:true});
     }
   });
-  document.addEventListener("focusin",()=>{if(current)place();});
+  document.addEventListener("focusin",()=>{if(current)schedulePlace();});
   document.addEventListener("scroll",geometry,true);document.addEventListener("visibilitychange",geometry);window.addEventListener("resize",geometry);
   parent.postMessage({type:"cq:task-ready"},"*");
 })();

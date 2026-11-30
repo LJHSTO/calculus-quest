@@ -4,29 +4,14 @@ const http = require("http");
 const net = require("net");
 const path = require("path");
 const zlib = require("zlib");
-// Load .env (if present) so LLM_PROVIDER / OPENAI_COMPATIBLE_API_KEY etc. can be configured without a process manager.
-(function loadEnvFile() {
-  try {
-    const envPath = path.join(process.cwd(), ".env");
-    if (!fs.existsSync(envPath)) return;
-    const text = fs.readFileSync(envPath, "utf8");
-    for (const line of text.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const eq = trimmed.indexOf("=");
-      if (eq < 0) continue;
-      const key = trimmed.slice(0, eq).trim();
-      let val = trimmed.slice(eq + 1).trim();
-      const first = val.charCodeAt(0);
-      const last = val.charCodeAt(val.length - 1);
-      if (val.length >= 2 && first === last && (first === 34 || first === 39)) val = val.slice(1, -1);
-      if (key && process.env[key] === undefined) process.env[key] = val;
-    }
-  } catch (e) {
-    console.warn(".env load skipped:", e.message);
-  }
-})();
+// Load .env (if present) using shared parser aligned with ops/start-team-test.js.
+const protocolDeps = require("./lib/protocol-dependencies");
+protocolDeps.loadEnvIntoProcess(process.cwd());
 
+const rehearsal=require('./lib/rehearsal-mode');
+const teamTest=require('./lib/team-test');
+const teamInvitations=require('./lib/team-participant-invitations');
+const registrationLinksEnabled=process.env.STUDY_REGISTRATION_LINKS_ENABLED!=='false';
 const errorMonitoring = require("./lib/error-monitoring").init();
 const db = require("./db");
 const agentRuntime = require("./lib/proactive-agent-runtime").createRuntime({db,
@@ -50,7 +35,7 @@ const representationChoice = require("./lib/proactive-policy/representation-choi
 const proactivity = require("./lib/proactive-policy/proactivity");
 const outcomeRegistry = process.env.PROACTIVE_EXPERIMENT_CHAPTER_ID === "V14-C3"
   ? require("./lib/proactive-outcomes/v14-c3")
-  : require("./lib/proactive-outcomes/functions-limits-r12");
+  : require("./lib/proactive-outcomes/functions-limits-r34");
 const proactiveOutcomes = outcomeRegistry.forVersion(
   process.env.PROACTIVE_OUTCOME_INSTRUMENT_VERSION || outcomeRegistry.version
 );
@@ -77,20 +62,21 @@ const studyStages = require('./app/shared/study-stages');
 let threeArmRuntimeManifest;
 const threeArmStudy = require('./lib/three-arm-study').createStore({db,preferences:learnerPreferences,runtimeManifest:()=>{
   if(!threeArmRuntimeManifest){
-    const route=JSON.parse(fs.readFileSync(path.join(root,'data/multi-scene-learning-route.json'),'utf8'));
-    const content=route.chapters.find(c=>c.id==='V14-C1').modules.flatMap(m=>m.knowledgePoints).flatMap(p=>p.resourceCandidates).map(r=>r.root&&r.file?'resources/'+r.root+'/'+r.file:r.path||r.src).filter(Boolean);
-    const files=['data/multi-scene-learning-route.json','assets/learning-runtime.json','assets/learning-runtime.js','assets/learning-runtime.css','app/shared/study-stages.js','app/shared/learner-preferences.js','lib/learner-preferences.js','lib/three-arm-study.js','lib/study-consent.js','lib/assessments/functions-limits-r14.js','lib/assessments/three-arm-design-v1.js','lib/support-history.js','lib/support-spec.js','lib/assessments/functions-limits-registry.js','lib/assessments/functions-limits-r11.js','lib/assessments/functions-limits-delayed-r11.js','lib/assessments/functions-limits-r12.js','lib/assessments/functions-limits-delayed-r12.js','lib/assessments/functions-limits-probes-r12.js','lib/assessments/functions-limits-r13.js','lib/assessments/functions-limits-probes-r13.js','lib/assessments/assessment-figures-r13.js','lib/proactive-outcomes/functions-limits-r12.js','lib/proactive-policy/adapters/functions-limits-r12.js','lib/proactive-policy/adapters/functions-limits-r13.js','lib/assessments/regulation-transfer-r11.js',...mathInstruments.figurePaths,...content];
-    files.push(proSupplementAssets.manifestPath,...Object.keys(proSupplementAssets.files));
-    threeArmRuntimeManifest={appVersion:process.env.APP_VERSION||'development',proactiveFingerprint:proactiveProtocolFingerprint,proactiveDefinition:proactiveProtocolDefinition,files:Object.fromEntries([...new Set(files)].map(f=>[f,protocolSourceDigest(f)]))};
+    const files=protocolDeps.collectThreeArmManifestFiles(root,{mathFigurePaths:mathInstruments.figurePaths,proSupplementAssets});
+    threeArmRuntimeManifest={exposureSchema:'qualified-offer-and-direct-v1',learningRoutePolicy:'common-original-scenes-r44',accelerationPolicy:'pretest-aggregate-5-of-6-optional-lecture-common-core',appVersion:process.env.APP_VERSION||'development',proactiveFingerprint:proactiveProtocolFingerprint,proactiveDefinition:proactiveProtocolDefinition,files:Object.fromEntries(files.map(f=>[f,protocolSourceDigest(f)]))};
   }
   return threeArmRuntimeManifest;
 }});
 const learnerDesign = require('./lib/pilot-study').LEARNER_DESIGN;
+const studyMathRatings=require('./lib/study-math-rating').createStore({db,study:threeArmStudy});
+const studyScenarioRatings=require('./lib/study-scenario-rating').createStore({db,study:threeArmStudy});
 const regulationTransfer=require('./lib/regulation-transfer-session').createStore({db,study:threeArmStudy,eligibility:regulationEligibility});
+const threeArmRaters=require('./lib/three-arm-rater-access').createStore({db,study:threeArmStudy,mathRatings:studyMathRatings,regulation:regulationTransfer,teamDatabase:Boolean(teamTest.channel)});
 function regulationEligibility(user){
+  if(rehearsal.is(threeArmStudy.get(user)))return {eligible:true,unlockAt:new Date(0).toISOString(),reason:'本地审核：调节任务已开放。'};
   const outcome=proactiveOutcomeState(user,proactiveStudyConfig.chapterId),unlockAt=outcome.retentionWindow?.unlockAt;
   const complete=['retention','transfer'].every(id=>outcome.stages.find(s=>s.id===id)?.status==='submitted');
-  return {eligible:Boolean(unlockAt&&Date.now()>=Date.parse(unlockAt)&&complete),unlockAt,reason:'满72小时并提交保持与数学迁移测验后开放14分钟调节任务。'};
+  return {eligible:Boolean(unlockAt&&Date.now()>=Date.parse(unlockAt)&&complete),unlockAt,reason:'完成延迟概念检测和近迁移后，即可进入调节任务。'};
 }
 function recordFirstSessionLimit(user){
   const run=threeArmStudy.get(user),budget=firstSession.project(run);
@@ -113,7 +99,8 @@ function learnerEnrollment(user){const e=pilotStudy.latest(user);return e?.study
 function ordinaryPreparation(user){
   const chapterId=proactiveStudyConfig.chapterId,questions=mathIndexesForUser(user).route.chapters.find(c=>c.id===chapterId)?.flow?.preQuiz?.questions||[];
   const run=threeArmStudy.get(user);
-  if(run){const assigned=chapterId==='V14-C1'?mathInstruments.forVersion(mathInstruments.versionForRun(run)).questions('pre',(run.assessmentOrder||'XY')[0]):questions;const results=db.getQuizResultsByUser(user);const complete=assigned.every(q=>results.some(r=>r.phase==='pre'&&r.question_id===q.id&&r.chapter_id===chapterId));return {required:true,chapterId,stage:!run.baselineAt?'baseline':!complete?'pretest':run.configuredAt?'ready':'configuration',configured:Boolean(run.configuredAt),version:'three-arm-common-preparation-r11'};}
+  if(rehearsal.is(run))return {required:true,chapterId,stage:'ready',configured:true,rehearsal:true};
+  if(run){const assigned=chapterId==='V14-C1'?mathInstruments.forVersion(mathInstruments.versionForRun(run)).questions('pre',(run.assessmentOrder||'XY')[0]):questions;const results=db.getQuizResultsByUser(user);const complete=assigned.every(q=>results.some(r=>r.phase==='pre'&&r.question_id===q.id&&r.chapter_id===chapterId));return {required:true,chapterId,stage:!run.baselineAt?'baseline':!complete?'pretest':run.configuredAt?'ready':threeArmStudy.orientation(user).status==='pending'?'orientation':'configuration',configured:Boolean(run.configuredAt),version:'three-arm-common-preparation-r26'};}
   return require('./lib/learner-journey').preparation({required:process.env.LEARNER_ONBOARDING_REQUIRED==='true'&&researchControlStore.enabled,enrollment:learnerEnrollment(user),chapterId,questionIds:questions.map(q=>q.id),results:db.getQuizResultsByUser(user),record:learnerPreferences.read(user),generation:db.currentLearningGeneration(user),entry:learnerPreferences.readEntry(user),entryRequired:true});
 }
 function pilotAdmission(user,version){
@@ -135,16 +122,21 @@ function rejectUnpreparedLearner(res,user,assessment,{manualConceptAfterPretest=
 const researchControlStore = {
   enabled:engineeringControlStore.enabled,
   canEdit:user=>engineeringControlStore.canEdit(user),
+  // Study learning access is independent of the engineering control panel.
+  canUseSupport(user){const run=threeArmStudy.get(user);return run?run.status==='active':this.canEdit(user);},
   read(user){const e=learnerEnrollment(user);if(e){const r=e.configuration||{revision:0,profile:{...researchControls.defaults},kind:'learner_pilot'};
     const profile=learnerStudyBlocked(user)?{...researchControls.defaults,proactivity:'reactive',supportInquiryEnabled:false}:r.profile;
     return {...r,profile,hash:crypto.createHash('sha256').update(JSON.stringify(profile)).digest('hex'),studyArm:e.arm,studyVersion:e.versionId};}
     const r=learnerPreferences.read(user)||engineeringControlStore.read(user),p=ordinaryPreparation(user);
     return p.required&&p.stage!=='ready'?{...r,profile:{...researchControls.defaults,proactivity:'reactive',supportInquiryEnabled:false},kind:'preparation_required'}:r;},
-  describe(user){const r=this.read(user);return {...engineeringControlStore.describe(user),...(r||{}),kind:r?.kind||'engineering-only',learnerStudy:learnerEnrollment(user)?{arm:learnerEnrollment(user).arm,stage:learnerEnrollment(user).stage}:null};},
+  describe(user){const r=this.read(user),engineering=engineeringControlStore.describe(user);return {...engineering,...(r||{}),
+    // Displaying the student's saved support is independent of engineering edit access.
+    enabled:this.canUseSupport(user)&&Boolean(r||engineering.enabled),engineeringEditable:this.canEdit(user),
+    kind:r?.kind||'engineering-only',learnerStudy:learnerEnrollment(user)?{arm:learnerEnrollment(user).arm,stage:learnerEnrollment(user).stage}:null};},
   save:(...args)=>engineeringControlStore.save(...args)
 };
 const supportGoals = require("./lib/support-goals");
-const supportCycles = require("./lib/support-cycle").createStore({db,experimentId:proactiveStudyConfig.experimentId});
+const supportCycles = require("./lib/support-cycle").createStore({db,experimentId:proactiveStudyConfig.experimentId,presentCheck:(user,check)=>optionOrder.project(threeArmStudy.get(user),check)});
 const pilotStudy = require("./lib/pilot-study").createStore({db,implementation:Object.fromEntries(
   ["server.js","lib/pilot-study.js","lib/support-cycle.js","lib/support-goals.js","lib/research-controls.js",
     "lib/proactive-policy/index.js","lib/proactive-policy/timing-gate.js","lib/proactive-policy/evidence-package.js",
@@ -187,15 +179,16 @@ function pilotFacts(user,scope,unitId,generation) {
   return {scope,courseFacts:supportGoals.CURRICULUM[scope],events,
     evidenceLimit:"只显示作答和操作事实；未记录的困难和心理状态均为未知，不据此猜测动机。"};
 }
-function publicSupportCycles(user,generation){
-  const rows=supportCycles.state(user,generation),protectedCheck=rows.some(c=>c.status==="awaiting_check");
-  return rows.map(({pendingContent,...c})=>({...c,content:protectedCheck?null:c.content&&{...c.content,audit:{...c.content.audit,promptSnapshot:undefined}}}));
+function publicSupportCycles(user,generation,{deliver=true}={}){
+  const rows=deliver?supportCycles.forDelivery(user,generation):supportCycles.state(user,generation),protectedCheck=rows.some(c=>c.status==="awaiting_check");
+  return rows.map(({pendingContent,...c})=>({...c,content:protectedCheck?null:c.content&&{...c.content,audit:{...c.content.audit,promptSnapshot:undefined}},
+    assistanceActions:!protectedCheck&&['offered','engaged'].includes(c.status)?require('./lib/agent-assistance-actions').list(c.scope):[],
+    toolActions:protectedCheck?[]:c.toolActions||[]}));
 }
 function leaveHelpContext(user,generation,scope,sceneType=''){
-  scope=String(scope||'').replace(/-formative$/,'');
   supportCycles.leaveContext(user,generation,scope,sceneType||'slide');
-  const s=db.getDbSync().prepare("SELECT d.id FROM proactive_decisions d JOIN proactive_interventions i ON i.decision_id=d.id WHERE d.user_id=? AND d.learning_generation=? AND i.status IN ('offered','shown') AND (d.scope_key<>? OR COALESCE(NULLIF(d.scene_type,''),'slide')<>?)");
-  const ids=[];try{s.bind([user,generation,scope,sceneType||'slide']);while(s.step())ids.push(s.getAsObject().id);}finally{s.free();}
+  const s=db.getDbSync().prepare("SELECT d.id FROM proactive_decisions d JOIN proactive_interventions i ON i.decision_id=d.id WHERE d.user_id=? AND d.learning_generation=? AND i.status IN ('offered','shown') AND d.unit_id<>?");
+  const ids=[];try{s.bind([user,generation,scope]);while(s.step())ids.push(s.getAsObject().id);}finally{s.free();}
   for(const id of ids)db.resolveProactiveIntervention({userId:user,decisionId:id,resolution:'ignored',resolvedAt:nowIso(),followupOutcome:{outcome:'context_changed'}});
 }
 const proactiveGlobalPreferenceControlEnabled = ["1", "true", "yes", "on"].includes(
@@ -268,16 +261,19 @@ let courseAssessmentFingerprint = "";
 let assistantContextIndex = { routeVersion: "", units: new Map(), questions: new Map() };
 let archivedLearningRoute=null;
 const mathRouteIndexes=new Map();
+const optionOrder=require('./lib/assessment-option-order');
+const studyChecksR37=require('./lib/proactive-policy/adapters/functions-limits-r37');
+function verificationAdapter(chapter,user){
+  return chapter==='V14-C1'&&user&&optionOrder.enabled(threeArmStudy.get(user))
+    ? studyChecksR37 : proactivePolicy.adapterForChapter(chapter);
+}
 const assessmentFigureDigests=mathInstruments.verifyFigureAssets(root);
 function mathVersionFor(user){
   const run=user?threeArmStudy.get(user):null;
   if(run){const version=mathInstruments.versionForRun(run);if(!version)throw Object.assign(new Error('本轮数学测量版本不可用，原记录保留。'),{status:409});return version;}
-  const ids=user?db.getQuizResultsByUser(user).map(r=>r.question_id||''):[];
-  if(ids.some(id=>/^fl-r14-/.test(id)))return mathInstruments.version;
-  if(ids.some(id=>/^fl-r13-/.test(id)))return 'functions-limits-integrated-r13-20261108';
-  if(ids.some(id=>/^fl-r12-/.test(id)))return 'functions-limits-integrated-r12-20261108';
-  if(ids.some(id=>/^fl-r11-/.test(id)))return 'functions-limits-integrated-r11-20261107';
-  if(ids.some(id=>/^fl-r10-/.test(id)))return mathInstruments.legacyVersion;
+  const ids=user?db.getQuizResultsByUser(user).filter(r=>r.chapter_id==='V14-C1').map(r=>r.question_id||''):[];
+  const recordedVersion=mathInstruments.versionForQuestionIds(ids);
+  if(recordedVersion)return recordedVersion;
   // Ordinary learning and its pre-existing snapshots retain the archived bank.
   // The r11 rollout is explicit in a newly created study run.
   return mathInstruments.legacyVersion;
@@ -312,32 +308,23 @@ try {
 } catch (error) {
   console.warn("Multi-scene learning route load skipped:", error.message);
 }
-function protocolSourceDigest(relativePath) {
-  const filePath = path.join(root, relativePath);
-  if (!fs.existsSync(filePath)) {
-    return crypto.createHash("sha256").update(Buffer.from(relativePath)).digest("hex");
-  }
-  return crypto
-    .createHash("sha256")
-    .update(fs.readFileSync(filePath))
-    .digest("hex");
-}
+const protocolSourceDigest = require("./lib/protocol-source-digest").createProtocolSourceDigest(root);
 
 const commonLearningResources = (learningRoute?.chapters.find(chapter => chapter.id === "V14-C1")?.modules || [])
     .flatMap(module => module.knowledgePoints || []).map(point => {
       const resource = point.resourceCandidates.find(item => item.widgetType === "simulation") || point.resourceCandidates[0];
       const relative = resource?.root && resource?.file ? `resources/${resource.root}/${resource.file}` : resource?.path || resource?.src || "";
-      return { knowledgePointId: point.id, url: relative ? `/${relative.replace(/^\/+/, "")}?cqContextBridge=1` : "", digest: relative ? protocolSourceDigest(relative) : "missing", bridgeDigest: ["app/main/courseware-bridge.js","app/main/courseware-task-support.js","app/main/courseware-inline-support.js"].map(protocolSourceDigest).join(":"), courseDigest: protocolSourceDigest("data/multi-scene-learning-route.json") };
+      return { knowledgePointId: point.id, url: relative ? `/${relative.replace(/^\/+/, "")}?cqContextBridge=1` : "", digest: relative ? protocolSourceDigest(relative) : "missing", bridgeDigest: ["app/main/courseware-bridge.js","app/main/courseware-task-support.js","app/main/courseware-inline-support.js"].map((p) => protocolSourceDigest(p)).join(":"), courseDigest: protocolSourceDigest("data/multi-scene-learning-route.json") };
     });
 const studyWorkbench = require("./lib/study-workbench").createWorkbench({
   db, env: process.env,
-  implementationDigest: ["lib/study-workbench.js", "lib/study-allocation.js", "study-workbench.html", "app/main/study-workbench.js", "app/main/study-workbench.css", "app/main/courseware-inline-support.js", "server.js", "db.js"].map(protocolSourceDigest).join(":"),
+  implementationDigest: ["lib/study-workbench.js", "lib/study-allocation.js", "study-workbench.html", "app/main/study-workbench.js", "app/main/study-workbench.css", "app/main/courseware-inline-support.js", "server.js", "db.js"].map((p) => protocolSourceDigest(p)).join(":"),
   resources: commonLearningResources
 });
 const mainLearningStudy = require("./lib/study-workbench").createWorkbench({
   db, env:process.env,mainEntry:true,resources:commonLearningResources,
   humanProtocol:process.env.MAIN_LEARNING_PROTOCOL_FILE?JSON.parse(fs.readFileSync(path.resolve(process.env.MAIN_LEARNING_PROTOCOL_FILE),"utf8")):null,
-  implementationDigest:["lib/study-workbench.js","lib/study-allocation.js","app/main/common-learning.js","app/main/openmaic-classroom.css","app/main/learning-workspace.js","server.js","db.js"].map(protocolSourceDigest).join(":")
+  implementationDigest:["lib/study-workbench.js","lib/study-allocation.js","app/main/common-learning.js","app/main/openmaic-classroom.css","app/main/learning-workspace.js","server.js","db.js"].map((p) => protocolSourceDigest(p)).join(":")
 });
 
 const proactiveStoppingRules = Object.freeze({
@@ -413,9 +400,11 @@ const proactiveStoppingRules = Object.freeze({
       enableThinking: modelRuntime.enableThinking ?? null,
       scheduler: {...require('./lib/model-scheduler').shared.limits},
       outageProtection: {...require('./lib/model-circuit-breaker').shared.limits},
-      assistantDailyQuota:Math.max(1,Math.min(10000,Number(process.env.LEARNING_ASSISTANT_DAILY_QUOTA||30)||30)),
-      assistantTemperature:0.2,
-      supportTemperature:0.2
+      connectionRetry: { maximumRetries:1, retryBeforeConnectionOnly:true, sharesExecutionTimeout:true },
+      assistantDailyQuota:Math.max(1,Math.min(10000,Number(process.env.LEARNING_ASSISTANT_DAILY_QUOTA||120)||120)),
+      ...(modelRuntime.reasoningEffort ? {reasoningEffort:modelRuntime.reasoningEffort} : {}),
+      assistantTemperature:modelRuntime.reasoningEffort ? null : 0.2,
+      supportTemperature:modelRuntime.reasoningEffort ? null : 0.2
     },
     modelRoles: {
       assistantRequestedModel: process.env.LEARNING_ASSISTANT_MODEL || modelRuntime.model || "",
@@ -425,115 +414,14 @@ const proactiveStoppingRules = Object.freeze({
       coachNarrationEnabled: String(process.env.COACH_NARRATION_LLM_ENABLED || "").trim().toLowerCase() === "true",
       grading: {
         provider: gradingRuntime.provider,
+        scheduler: {...require('./lib/agents/grading').queueLimits},
         requestedModel: gradingRuntime.model,
         wireApi: gradingRuntime.wireApi,
         enableThinking: gradingRuntime.enableThinking ?? null,
         liveConfigured: gradingRuntime.liveConfigured
       }
     },
-    sourceDigests: {
-      researchControls: protocolSourceDigest("lib/research-controls.js"),
-      supportGoals: protocolSourceDigest("lib/support-goals.js"),
-      supportCycle: protocolSourceDigest("lib/support-cycle.js"),
-      policyKernel: protocolSourceDigest("lib/proactive-policy/index.js"),
-      evidenceAudit: protocolSourceDigest("lib/proactive-policy/evidence-audit.js"),
-      evidenceServer: protocolSourceDigest("server.js"),
-      regulationTransferSession:protocolSourceDigest('lib/regulation-transfer-session.js'),
-      firstSessionBudget:protocolSourceDigest('lib/first-session-budget.js'),
-      quizSnapshotReconciliation:protocolSourceDigest('lib/quiz-reconciliation.js'),
-      courseAssessmentScoring:protocolSourceDigest('lib/course-assessment.js'),
-      quizQuestionOrder:protocolSourceDigest('lib/quiz-question-order.js'),
-      databaseLifecycle:protocolSourceDigest('db.js'),
-      proSupplementIntegrity:protocolSourceDigest('lib/courseware/pro-supplement-integrity-r11.js'),
-      exposureMeasurement: protocolSourceDigest("app/main/proactive-exposure.js"),
-      lifecycle: protocolSourceDigest("lib/proactive-policy/lifecycle.js"),
-      // The representation chooser decides which activity type the agent offers.
-      // It is part of the protocol: changing the selection logic without changing
-      // the fingerprint would be silent protocol drift.
-      representationChoice: protocolSourceDigest("lib/proactive-policy/representation-choice.js"),
-      // 支架后检查题的平行题库：它决定学生每轮看到哪一道题，属于协议的一部分。
-      checkBank: protocolSourceDigest("lib/proactive-policy/adapters/functions-limits-check-bank.js"),
-      // 主动水平与决策点随机化：它决定每个决策点抽到哪个条件，属于协议的一部分。
-      proactivity: protocolSourceDigest("lib/proactive-policy/proactivity.js"),
-      adapter: protocolSourceDigest("lib/proactive-policy/adapters/v14-c3.js"),
-      verificationBank: protocolSourceDigest("lib/proactive-policy/adapters/v14-c3-verification-v3.js"),
-      verificationBankV2: protocolSourceDigest("lib/proactive-policy/adapters/v14-c3-verification-v2.js"),
-      outcomeInstrument: protocolSourceDigest("lib/proactive-outcomes/v14-c3.js"),
-      outcomeArchiveV2: protocolSourceDigest("lib/proactive-outcomes/archive/v14-c3-v2.js"),
-      outcomeArchiveV3: protocolSourceDigest("lib/proactive-outcomes/archive/v14-c3-v3.js"),
-      outcomeFigureGenerator: protocolSourceDigest("ops/build-outcome-figures-r3.js"),
-      studentRenderer: protocolSourceDigest("app/main/knowledge-assistant.js"),
-      threeArmStudy: protocolSourceDigest('lib/three-arm-study.js'),
-      threeArmMeasures: protocolSourceDigest('lib/assessments/three-arm-design-v1.js'),
-      threeArmStudentFlow: protocolSourceDigest('app/main/three-arm-study.js'),
-      supportSurface: protocolSourceDigest("app/main/proactive-surface.js"),
-      supportSurfaceStyle: protocolSourceDigest("app/main/proactive-hud.css"),
-      courseStructure: protocolSourceDigest("app/main/core.js"),
-      coursewareBridge: protocolSourceDigest("app/main/courseware-bridge.js"),
-      coursewareContext: protocolSourceDigest("app/main/courseware-context.js"),
-      coursewareEvidenceClient: protocolSourceDigest("app/main/courseware-learning-evidence.js"),
-      conceptExploration: protocolSourceDigest("resources/open-maic/主动探索证据/exploration-model.js"),
-      conceptExplorationUI: protocolSourceDigest("resources/open-maic/主动探索证据/exploration-runtime.js"),
-      freeExploration: protocolSourceDigest("resources/open-maic/主动探索证据/free-exploration.js"),
-      freeExplorationUI: protocolSourceDigest("resources/open-maic/主动探索证据/free-exploration-runtime.js"),
-      coursewareInlineSupport: protocolSourceDigest("app/main/courseware-inline-support.js"),
-      coursewareTaskSupport: protocolSourceDigest("app/main/courseware-task-support.js"),
-      taskSupport: protocolSourceDigest("app/main/task-support.js"),
-      learnerMemory: protocolSourceDigest("lib/learner-memory.js"),
-      researchFeedback: protocolSourceDigest("lib/research-feedback.js"),
-      agentRuntime: protocolSourceDigest("lib/proactive-agent-runtime.js"),
-      behaviorFeatures: protocolSourceDigest("lib/proactive-policy/behavior-features.js"),
-      designSpaceProjection: protocolSourceDigest("lib/proactive-policy/design-space.js"),
-      studentSignalClient: protocolSourceDigest("app/main/proactive-learning.js"),
-      reactiveAssistant: protocolSourceDigest("lib/learning-assistant.js"),
-      assistantPrompt: protocolSourceDigest("lib/assistant-prompt-r17.js"),
-      assistantMathCheck: protocolSourceDigest("lib/assistant-math-check-r18.js"),
-      conversationContext: protocolSourceDigest("lib/conversation-context.js"),
-      pathCoach: protocolSourceDigest("lib/agentic-coach.js"),
-      gradingAgent: protocolSourceDigest("lib/agents/grading.js"),
-      assessmentAgent: protocolSourceDigest("lib/agents/assessment.js"),
-      assessmentFeedback: protocolSourceDigest("lib/assessments/v14-c3-feedback-r1.js"),
-      supportActivity: protocolSourceDigest("lib/support-activity.js"),
-      functionsLimitsAssessment: protocolSourceDigest("lib/assessments/functions-limits-r10.js"),
-      functionsLimitsAssessmentR11:protocolSourceDigest('lib/assessments/functions-limits-r11.js'),
-      functionsLimitsAssessmentRegistry:protocolSourceDigest('lib/assessments/functions-limits-registry.js'),
-      functionsLimitsDelayedR11:protocolSourceDigest('lib/assessments/functions-limits-delayed-r11.js'),
-      functionsLimitsR12:protocolSourceDigest('lib/assessments/functions-limits-r12.js'),
-      functionsLimitsDelayedR12:protocolSourceDigest('lib/assessments/functions-limits-delayed-r12.js'),
-      functionsLimitsProbesR12:protocolSourceDigest('lib/assessments/functions-limits-probes-r12.js'),
-      functionsLimitsR13:protocolSourceDigest('lib/assessments/functions-limits-r13.js'),
-      functionsLimitsProbesR13:protocolSourceDigest('lib/assessments/functions-limits-probes-r13.js'),
-      functionsLimitsFiguresR13:protocolSourceDigest('lib/assessments/assessment-figures-r13.js'),
-      functionsLimitsOutcomesR11:protocolSourceDigest('lib/proactive-outcomes/functions-limits-r11.js'),
-      functionsLimitsOutcomesR12:protocolSourceDigest('lib/proactive-outcomes/functions-limits-r12.js'),
-      functionsLimitsAdapterR12:protocolSourceDigest('lib/proactive-policy/adapters/functions-limits-r12.js'),
-      functionsLimitsAdapterR13:protocolSourceDigest('lib/proactive-policy/adapters/functions-limits-r13.js'),
-      functionsLimitsAdapterR16:protocolSourceDigest('lib/proactive-policy/adapters/functions-limits-r16.js'),
-      functionsLimitsTargetedChecksR16:protocolSourceDigest('lib/assessments/functions-limits-targeted-checks-r16.js'),
-      functionsLimitsFiguresR11:protocolSourceDigest('lib/assessments/assessment-figures-r11.js'),
-      functionsLimitsAdapterR11:protocolSourceDigest('lib/proactive-policy/adapters/functions-limits-r11.js'),
-      functionsLimitsProbesR6: protocolSourceDigest("lib/assessments/functions-limits-probes-r10.js"),
-      functionsLimitsDelayedR6: protocolSourceDigest("lib/assessments/functions-limits-delayed-r10.js"),
-      functionsLimitsMathR6: protocolSourceDigest("lib/courseware/functions-limits-r10/native-model.js"),
-      functionsLimitsEvidenceR6: protocolSourceDigest("lib/courseware/functions-limits-r10/native-runtime.js"),
-      functionsLimitsSupportsR6: protocolSourceDigest("lib/courseware/functions-limits-r10/supports.js"),
-      functionsLimitsAssessmentArchive: protocolSourceDigest("lib/assessments/functions-limits-r1.js"),
-      functionsLimitsAdapter: protocolSourceDigest("lib/proactive-policy/adapters/functions-limits-r10.js"),
-      functionsLimitsAdapterArchive: protocolSourceDigest("lib/proactive-policy/adapters/functions-limits.js"),
-      functionsLimitsOutcomes: protocolSourceDigest("lib/proactive-outcomes/functions-limits-r10.js"),
-      functionsLimitsTransfer: protocolSourceDigest("lib/assessments/functions-limits-transfer-r4.js"),
-      functionsLimitsFormative: protocolSourceDigest("lib/assessments/functions-limits-formative-review.js"),
-      functionsLimitsCheckVariants: protocolSourceDigest("lib/proactive-policy/adapters/functions-limits-check-bank.js"),
-      functionsLimitsRetention: protocolSourceDigest("lib/assessments/functions-limits-retention-r3.js"),
-      functionsLimitsRetentionArchive: protocolSourceDigest("lib/assessments/functions-limits-retention-r2.js"),
-      textbookReadings: protocolSourceDigest("app/main/textbook-reading.js"),
-      functionsLimitsTasks: protocolSourceDigest("data/functions-limits-courseware-contracts.json"),
-      modelTransport: protocolSourceDigest("lib/llm.js"),
-      modelScheduler: protocolSourceDigest("lib/model-scheduler.js"),
-      modelOutageProtection: protocolSourceDigest("lib/model-circuit-breaker.js"),
-      databaseReads: protocolSourceDigest("db.js"),
-      formativeScaffoldsR16: protocolSourceDigest("lib/courseware/quiz-scaffolds-r16.js")
-    }
+    sourceDigests: protocolDeps.buildProactiveSourceDigests(protocolSourceDigest)
   };
   proactiveProtocolFingerprint = crypto
     .createHash("sha256")
@@ -598,24 +486,40 @@ const localAdminAuthBypassEnabled = (
   )
   && isLoopbackHost(host)
 );
-
-function isLoopbackAdminRequest(req) {
-  if (!localAdminAuthBypassEnabled) return false;
-  if (req.headers["sec-fetch-site"] === "cross-site") return false;
-  const origin = req.headers.origin;
-  if (origin) {
-    try {
-      if (new URL(origin).host !== req.headers.host) return false;
-    } catch {
-      return false;
-    }
+function isSameOriginAdminRequest(req) {
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (site && !['same-origin', 'none'].includes(site)) return false;
+  if (req.headers.origin) {
+    try { if (new URL(req.headers.origin).host !== req.headers.host) return false; }
+    catch { return false; }
   }
-  const forwardedFor = String(req.headers["x-forwarded-for"] || "")
-    .split(",")[0]
-    .trim();
-  if (forwardedFor && !isLoopbackHost(forwardedFor)) return false;
-  return isLoopbackHost(req.socket?.remoteAddress)
-    && isLoopbackHost(requestHostname(req));
+  return Boolean(requestHostname(req));
+}
+
+function isDirectLocalDevelopmentRequest(req) {
+  return ["development", "test"].includes(process.env.NODE_ENV)
+    && isLoopbackHost(host) && isLoopbackHost(req.socket.remoteAddress)
+    && isLoopbackHost(requestHostname(req))
+    && !Object.keys(req.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-") || name === "x-real-ip");
+}
+
+function isLocalDevelopmentRequest(req) {
+  return isDirectLocalDevelopmentRequest(req) && isSameOriginAdminRequest(req);
+}
+
+function isLocalTeamPortalNavigation(req) {
+  if (teamTest.access.origin || teamTest.channel !== 'jump' || req.method !== 'GET' || !isDirectLocalDevelopmentRequest(req)) return false;
+  if (req.headers.host !== '127.0.0.1:'+teamTest.ports.jump || req.headers['sec-fetch-mode'] !== 'navigate') return false;
+  try {
+    return new URL(req.headers.referer).origin === new URL(teamTest.portal(basePath)).origin;
+  } catch { return false; }
+}
+
+function canUseTestChannel(req) {
+  return teamTest.access.origin ? teamTest.access.authorized(req) : isLocalDevelopmentRequest(req);
+}
+function isLoopbackAdminRequest(req) {
+  return localAdminAuthBypassEnabled && isLocalDevelopmentRequest(req);
 }
 
 const configuredBasePath = String(process.env.BASE_PATH || "").trim();
@@ -635,9 +539,8 @@ const maxGzipBytes = 4 * 1024 * 1024;
 const gzipCache = new Map();
 const maxGzipCacheEntries = 32;
 const sessionTtlMs = 30 * 24 * 60 * 60 * 1000;
-const authAttemptWindowMs = 15 * 60 * 1000;
-const maxFailedAuthAttempts = 8;
-const authAttemptMap = new Map();
+const authAttemptWindowMs = 5 * 60 * 1000;
+const maxFailedAuthAttempts = 5;
 const assistantRateLimitMap = new Map();
 const assistantInterventionRegistry = new Map();
 const assistantRateLimitWindowMs = 60 * 1000;
@@ -652,14 +555,17 @@ const proactiveNaturalBoundaryEventTypes = new Set([
   "courseware_interaction_complete",
   "courseware_formative_check_submitted",
   "courseware_challenge_result",
-  "courseware_independent_check_completed"
+  "courseware_independent_check_completed",
+  "courseware_exploration_observed",
+  "courseware_observable_evidence_captured",
+  "slide_page_view"
 ]);
 const assistantInterventionRegistryLimit = 5000;
 const assistantHistoryMessageLimit = 60;
 const assistantConversationTurnLimit = 30;
 const assistantDailyQuotaLimit = Math.max(
   1,
-  Math.min(10000, Number(process.env.LEARNING_ASSISTANT_DAILY_QUOTA || 30) || 30)
+  Math.min(10000, Number(process.env.LEARNING_ASSISTANT_DAILY_QUOTA || 120) || 120)
 );
 const assistantDailyInterventionLimit = Math.max(
   0,
@@ -692,6 +598,7 @@ const publicRootFiles = new Set([
   "research-rater.html",
   "admin.html",
   "three-arm-admin.html",
+  "three-arm-rater.html",
   "flow-test.html",
   "styles.css",
   "favicon.ico"
@@ -801,7 +708,7 @@ function shouldCompress(req, type, size) {
 function sendPublicLearningRoute(req, res) {
   const auth=authenticate(req),order=auth?.study?.assessmentOrder||'XY';
   const selected=mathIndexesForUser(auth?.participant.id);
-  const json=JSON.stringify({...courseAssessment.buildPublicLearningRoute(proactivePolicy.projectRoute(selected.route,proactiveStudyConfig),order),courseAssessmentFingerprint:selected.fingerprint});
+  const json=JSON.stringify({...courseAssessment.buildPublicLearningRoute(proactivePolicy.projectRoute(selected.route,proactiveStudyConfig),order,auth?.study),courseAssessmentFingerprint:selected.fingerprint});
   const compressed=acceptsGzip(req),body=compressed?zlib.gzipSync(json):json;
   send(res,200,req.method==='HEAD'?'':body,'application/json; charset=utf-8',{'Cache-Control':'private, no-store, max-age=0','Content-Length':String(Buffer.byteLength(body)),Vary:'Authorization, X-Study-Arm, X-Study-Run, Accept-Encoding',...(compressed?{'Content-Encoding':'gzip'}:{})});
 }
@@ -820,7 +727,9 @@ function cacheControlFor(filePath, url) {
   if (
     relative === "index.html"
     || relative === "admin.html"
+    || relative === "pilot-workbench.html"
     || relative === "three-arm-admin.html"
+    || relative === "three-arm-rater.html"
     || relative === "flow-test.html"
     || relative === "study-workbench.html"
     || relative === "research-study.html"
@@ -1074,14 +983,6 @@ function cleanLoginIdentifier(value = "") {
   return String(value).trim().replace(/\s+/g, " ").slice(0, 254);
 }
 
-function participantIdFor(nickname) {
-  return `participant-${crypto.createHash("sha256").update(nickname).digest("hex").slice(0, 12)}`;
-}
-
-function participantIdForIdentity(nicknameNorm, emailNorm) {
-  return participantIdFor(nicknameNorm || emailNorm || crypto.randomUUID());
-}
-
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
   const params = { N: 16384, r: 8, p: 1, keylen: 64 };
@@ -1120,9 +1021,21 @@ function verifyPassword(password, stored = "") {
   }
 }
 
-function isUsablePassword(password = "") {
-  const value = String(password || "");
-  return value.length >= 8 && value.length <= 72;
+const passwordGuidance = "请设置 12–72 个字符的密码，可使用长短语；请避开账号信息、纯数字、常见或重复序列。";
+const dummyPasswordHash = hashPassword(crypto.randomBytes(32).toString("hex"));
+
+function isUsablePassword(value, nickname, email, minLength = 12) {
+  if (typeof value !== "string" || value.length > 144) return false;
+  const length = Array.from(value).length;
+  if (length < minLength || length > 72) return false;
+  const normalized = normalizeIdentity(value);
+  const compact = normalized.replace(/[^\p{L}\p{N}]/gu, "");
+  if (Array.from(normalized).length < minLength || !compact || /^\p{N}+$/u.test(compact)) return false;
+  if (new Set(normalized).size < 3 || /^(\S{1,8})\1+$/u.test(compact)) return false;
+  if (/^(?:password|letmein|qwerty(?:uiop)?|abcdefgh(?:ijklmnopqrstuvwxyz)?|iloveyou|welcome|admin|calculusquest)[0-9]*$/.test(compact)) return false;
+  if (["qwertyuiopasdfghjklzxcvbnm","abcdefghijklmnopqrstuvwxyz"].some(sequence => sequence.includes(compact) && compact.length >= 8)) return false;
+  return ![nickname, email, String(email || "").split("@")[0]].filter(Boolean).some(identity =>
+    normalized === normalizeIdentity(identity) || compact === normalizeIdentity(identity).replace(/[^\p{L}\p{N}]/gu, ""));
 }
 
 function publicDisplayName(row) {
@@ -1168,8 +1081,17 @@ const RATE_LIMIT_MAX = Math.max(
   Number(process.env.RATE_LIMIT_MAX || 120) || 120
 );
 
+function clientNetwork(req) {
+  const peer = req.socket.remoteAddress || "unknown";
+  if (process.env.AUTH_TRUSTED_PROXY_IP && peer === process.env.AUTH_TRUSTED_PROXY_IP) {
+    const lastHop = String(req.headers["x-forwarded-for"] || "").split(",").pop().trim();
+    if (net.isIP(lastHop)) return lastHop;
+  }
+  return peer;
+}
+
 function checkRateLimit(req, pathname = "") {
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+  const ip = clientNetwork(req);
   // Students on a classroom NAT must not consume one another's API budget.
   // Login/registration stay bounded by network; verified session checks share
   // the account read budget even when auth/me is called with POST.
@@ -1222,43 +1144,18 @@ function checkAssistantRateLimit(userId = "") {
   };
 }
 
-function authAttemptKey(req, identifier = "") {
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
-  return `${ip}|${normalizeIdentity(identifier) || "unknown"}`;
+function authBucket(operation, identity) {
+  return crypto.createHash("sha256").update(operation + ":" + identity).digest("hex");
 }
 
-function authAttemptEntry(req, identifier = "") {
-  const key = authAttemptKey(req, identifier);
+function authThrottled(res, bucket) {
   const now = Date.now();
-  let entry = authAttemptMap.get(key);
-  if (!entry || now > entry.resetAt) {
-    entry = { count: 0, resetAt: now + authAttemptWindowMs };
-    authAttemptMap.set(key, entry);
-  }
-  if (authAttemptMap.size > 5000) {
-    for (const [itemKey, item] of authAttemptMap) {
-      if (now > item.resetAt) authAttemptMap.delete(itemKey);
-    }
-  }
-  return { key, entry, now };
-}
-
-function checkAuthAttemptLimit(req, identifier = "") {
-  const { entry, now } = authAttemptEntry(req, identifier);
-  if (entry.count < maxFailedAuthAttempts) return { ok: true, retryAfterSeconds: 0 };
-  return {
-    ok: false,
-    retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000))
-  };
-}
-
-function recordFailedAuthAttempt(req, identifier = "") {
-  const { entry } = authAttemptEntry(req, identifier);
-  entry.count += 1;
-}
-
-function clearAuthAttemptLimit(req, identifier = "") {
-  authAttemptMap.delete(authAttemptKey(req, identifier));
+  const row = db.authFailure(bucket, now);
+  if (!row || row.count < maxFailedAuthAttempts) return false;
+  const retryAfterSeconds = Math.ceil((row.until_ms - now) / 1000);
+  res.setHeader("Retry-After", String(retryAfterSeconds));
+  sendJson(res, 429, {ok:false, message:"尝试次数过多，请稍后再试。", retryAfterSeconds});
+  return true;
 }
 
 function readJsonBody(req) {
@@ -1333,6 +1230,14 @@ function authenticate(req, body = {}) {
   }
   const accountRoute=/\/api\/(auth\/|study\/enroll)/.test(req.url)||/\/api\/admin\//.test(req.url);
   const run=accountRoute?null:studyRunForRequest(req,participant);
+  if(run?.status==='withdrawn'){
+    const pathname=new URL(req.url||'/', 'http://localhost').pathname;
+    const terminalState=req.method==='GET'&&pathname.endsWith('/api/study/state');
+    // The rate limiter authenticates once before the body is read. The
+    // endpoint authenticates again with the actual body before any write.
+    const repeatWithdrawal=req.method==='POST'&&pathname.endsWith('/api/learning/proactive/participation')&&(arguments.length===1||String(body.action||'').toLowerCase()==='withdraw');
+    if(!terminalState&&!repeatWithdrawal)throw Object.assign(new Error('你已退出本次研究，当前学习轮次已结束。'),{status:409,code:'study_withdrawn'});
+  }
   return { participant:run?db.getUser(run.id):participant, account:participant, study:run, token };
 }
 
@@ -1374,26 +1279,6 @@ function profileConflict(nicknameNorm = "", emailNorm = "", existingId = "") {
   if (nicknameOwner) return { field: "nickname", message: "这个昵称已经被使用。" };
   if (emailOwner) return { field: "email", message: "这个邮箱已经被使用。" };
   return null;
-}
-
-function registrationOwnerConflict(nicknameOwners = [], emailOwners = []) {
-  const owners = uniqueUsers([...nicknameOwners, ...emailOwners]);
-  if (owners.length > 1) {
-    const sharedNickname = nicknameOwners.length > 1;
-    const sharedEmail = emailOwners.length > 1;
-    if (sharedNickname && sharedEmail) return { field: "identity", message: "昵称和邮箱已经被其他账号使用，请换一组账号信息。" };
-    if (sharedNickname) return { field: "nickname", message: "这个昵称已经被使用。" };
-    if (sharedEmail) return { field: "email", message: "这个邮箱已经被使用。" };
-    return { field: "identity", message: "昵称和邮箱分别属于不同账号，请换一个。" };
-  }
-  const owner = owners[0] || null;
-  if (!owner?.password_hash) return { owner };
-  const nicknameOwned = nicknameOwners.some((row) => row.id === owner.id);
-  return {
-    owner,
-    field: nicknameOwned ? "nickname" : "email",
-    message: nicknameOwned ? "这个昵称已经被使用。" : "这个邮箱已经被使用。"
-  };
 }
 
 function sendIdentityConstraintError(res, error) {
@@ -1525,7 +1410,7 @@ function gradingRuntimeInfo() {
     baseUrl: process.env.GRADING_BASE_URL || undefined,
     apiKey: process.env.GRADING_API_KEY || undefined,
     wireApi: process.env.GRADING_WIRE_API || undefined,
-    configFile: process.env.GRADING_CONFIG_FILE || undefined
+    configFile: process.env.GRADING_CONFIG_FILE || process.env.LLM_CONFIG_FILE || undefined
   });
   return {
     provider,
@@ -1548,11 +1433,18 @@ function getAdminToken() {
 }
 
 function checkAdmin(req) {
+  if (!isSameOriginAdminRequest(req)) return false;
   if (isLoopbackAdminRequest(req)) return true;
   const configuredToken = getAdminToken();
   if (!configuredToken) return false;
   const requestedToken = bearerToken(req) || "";
   return requestedToken === configuredToken;
+}
+
+function canReviewMaterials(req) {
+  if (teamTest.access.authorized(req) || checkAdmin(req)) return true;
+  const token = process.env.TEACHER_REVIEW_TOKEN;
+  return Boolean(token && isSameOriginAdminRequest(req) && bearerToken(req) === token);
 }
 
 function safeStaticPath(urlPath) {
@@ -2168,7 +2060,7 @@ function proactiveOutcomeReview(stageId, attempt, answersReleased) {
 
 function studyFinalFeedback(userId) {
   const state = proactiveOutcomeState(userId, proactiveStudyConfig.chapterId);
-  if (!state.answerReviewReleased) return { available: false, reason: "完成保持、迁移与最后的调节任务后，可统一查看独立测量反馈。" };
+  if (!rehearsal.is(threeArmStudy.get(userId))&&!state.answerReviewReleased) return { available: false, reason: state.answerReviewPolicy };
   const run = threeArmStudy.get(userId);
   if (!run) return { available: false, reason: "当前没有三组学习轮次。" };
   const bank = mathInstruments.forVersion(mathVersionFor(userId));
@@ -2188,7 +2080,8 @@ function studyFinalFeedback(userId) {
         return {
           id: q.id, submitted: true, prompt: q.question,
           ...(q.figure ? { figure: q.figure } : {}),
-          response: row.response || "",
+          response: ['unanswered','__unanswered__'].includes(row.response) ? '交卷时留空' :
+            correctValues.length && q.options?.find(option => option.value === row.response)?.label || row.response || "",
           correctAnswer: q.type === "short_answer" ? q.analysis || q.referenceAnswer || "" : correctOption.map((option) => option.label).join("、"),
           explanation: q.analysis || "",
           correct: row.is_correct == null ? null : [0, 1].includes(Number(row.is_correct)) ? Number(row.is_correct) === 1 : null,
@@ -2216,15 +2109,15 @@ function proactiveOutcomeState(
     : { ready: false, completedAt: "", submitted: 0, expected: 0 };
   const outcomeRun=threeArmStudy.get(userId),firstClock=firstSession.project(outcomeRun,now);
   const timedOutMissingPost=Boolean(outcomeRun?.regulationVersion&&firstClock?.enforce&&firstClock.expired&&!posttest.ready);
-  const followupEligible=posttest.ready||timedOutMissingPost;
+  const followupEligible=rehearsal.is(outcomeRun)||posttest.ready||timedOutMissingPost;
   const postCompletedAt = Date.parse(timedOutMissingPost?firstClock.deadlineAt:posttest.completedAt||'');
-  const isThreeArm=Boolean(outcomeRun);
+  const isThreeArm=Boolean(outcomeRun),followupDelay=optionOrder.enabled(outcomeRun)?60:proactiveRetentionDelayHours;
   const followupAnchor={kind:timedOutMissingPost?'first_session_deadline_after_time_limit':'posttest_completed',at:Number.isFinite(postCompletedAt)?new Date(postCompletedAt).toISOString():null,posttestMissing:!posttest.ready};
   if(timedOutMissingPost)threeArmStudy.record(userId,'followup_anchor','once',followupAnchor);
-  const retentionUnlockAt = Number.isFinite(postCompletedAt)
-    ? postCompletedAt + proactiveRetentionDelayHours * 60 * 60 * 1000
+  const retentionUnlockAt = rehearsal.is(outcomeRun)?0:Number.isFinite(postCompletedAt)
+    ? postCompletedAt + followupDelay * 60 * 60 * 1000
     : NaN;
-  const retentionCloseAt = proactiveRetentionCloseHours !== null && Number.isFinite(postCompletedAt)
+  const retentionCloseAt = !optionOrder.enabled(outcomeRun) && proactiveRetentionCloseHours !== null && Number.isFinite(postCompletedAt)
     ? postCompletedAt + proactiveRetentionCloseHours * 60 * 60 * 1000
     : NaN;
 
@@ -2284,11 +2177,13 @@ function proactiveOutcomeState(
   const workflow = priorWorkflow || proactiveOutcomes;
   const transferComplete = workflow.stageIds
     .filter((stageId) => stageId !== "retention").every(stageTerminal);
+  const followupRequired = Boolean(frozenRun?.regulationVersion && threeArmStudy.surveyItems(userId, 'followup').length);
   const answerReviewReleased = researchFeedback.finalFeedbackOpen({
     outcomesTerminal: workflow.stageIds.every(stageTerminal),
     studyRun: frozenRun,
     regulationStatus: frozenRun?.regulationVersion ? regulationTransfer.completionStatus(userId) : "",
-    judgmentStatus: frozenRun && !frozenRun.regulationVersion ? threeArmStudy.judgmentState(userId).status : ""
+    judgmentStatus: frozenRun && !frozenRun.regulationVersion ? threeArmStudy.judgmentState(userId).status : "",
+    followupRequired: followupRequired && !rehearsal.is(frozenRun)
   });
   const reminderHistory = managed
     ? db.proactiveRetentionReminderHistory(
@@ -2336,8 +2231,7 @@ function proactiveOutcomeState(
       ? attempt.instrument_version || ""
       : session ? session.instrument_version || "" : workflow.version;
     const stageInstrument = outcomeRegistry.forVersion(instrumentVersion);
-    const instrument = stageInstrument?.publicStage(stageId)
-      || workflow.publicStage(stageId);
+    const instrument = stageInstrument?.publicStage(stageId) || workflow.publicStage(stageId);
     let status = "locked";
     let reason = "完成章后测后开放。";
     let unlockAt = "";
@@ -2362,9 +2256,9 @@ function proactiveOutcomeState(
       reason = "请先完成或退出当前正在进行的独立测量。";
     } else if (participation?.status === "withdrawn") {
       reason = "你已退出本章研究；课程与主动提问仍可继续使用。";
-    } else if (participation?.status !== "enrolled") {
+    } else if (!rehearsal.is(outcomeRun)&&participation?.status !== "enrolled") {
       reason = "加入本章研究并完成章前测后开放。";
-    } else if (!assignment) {
+    } else if (!rehearsal.is(outcomeRun)&&!assignment) {
       reason = "完成章前测并进入本章实验后开放。";
     } else if (!followupEligible) {
       reason = "完成章后测后开放。";
@@ -2374,8 +2268,8 @@ function proactiveOutcomeState(
     ) {
       reason = "完成或明确跳过近迁移测量后按路径开放。";
     } else if(isThreeArm && now < retentionUnlockAt){
-      unlockAt=new Date(retentionUnlockAt).toISOString();reason='后测提交满72小时后开放保持与迁移任务。';
-    } else if(isThreeArm && stageId==='transfer'&&!stageTerminal('retention')){
+      unlockAt=new Date(retentionUnlockAt).toISOString();reason=`后测提交满 ${followupDelay} 小时后开放延迟概念检测与近迁移。`;
+    } else if(isThreeArm && !rehearsal.is(outcomeRun) && stageId==='transfer'&&!stageTerminal('retention')){
       reason='先完成独立保持测验，再进入迁移测验。';
     } else if (stageId === "retention" && !transferComplete && !isThreeArm) {
       reason = "完成或明确跳过两项迁移测量后进入延迟保持阶段。";
@@ -2407,7 +2301,7 @@ function proactiveOutcomeState(
     return {
       instrumentVersion,
       id: instrument.id,
-      label: instrument.label,
+      label: optionOrder.enabled(outcomeRun)&&stageId==='retention'?'延迟概念检测':instrument.label,
       purpose: instrument.purpose,
       itemCount: instrument.itemCount,
       agentAssistanceAllowed: false,
@@ -2428,7 +2322,7 @@ function proactiveOutcomeState(
         ? proactiveOutcomeReview(stageId, attempt, answerReviewReleased)
         : null,
       ...(["available", "active"].includes(status)
-        ? { items: instrument.items }
+        ? { items: instrument.items.map(item=>optionOrder.project(outcomeRun,item)) }
         : {})
     };
   });
@@ -2436,10 +2330,13 @@ function proactiveOutcomeState(
     managed,
     chapterId,
     followupAnchor,
+    ...(optionOrder.enabled(outcomeRun)&&Number.isFinite(postCompletedAt)?{followupTiming:{
+      hoursSincePosttest:Math.max(0,(now-postCompletedAt)/3600000),targetHours:72,
+      windowStartHours:60,windowEndHours:84,afterWindow:now-postCompletedAt>84*3600000}}:{}),
     instrumentVersion: versionUnavailable ? (priorVersion || null) : workflow.version,
     versionUnavailable,
     protocolFingerprint: proactiveProtocolFingerprint,
-    retentionDelayHours: proactiveRetentionDelayHours,
+    retentionDelayHours: followupDelay,
     retentionCloseHours: proactiveRetentionCloseHours,
     retentionReminderHours: proactiveRetentionReminderHours,
     retentionWindow: {
@@ -2486,7 +2383,9 @@ function proactiveOutcomeState(
     activeSession: publicProactiveOutcomeSession(activeSession),
     agentAssistanceBlocked: Boolean(activeSession),
     answerReviewReleased,
-    answerReviewPolicy: "独立测量和最后的调节任务结束后统一开放已提交阶段的对错和正确答案。",
+    answerReviewPolicy: followupRequired
+      ? "完成保持、近迁移和调节任务，再提交随访问卷，就可以查看独立测量反馈。"
+      : "独立测量和最后的调节任务结束后统一开放已提交阶段的对错和正确答案。",
     stages
   };
 }
@@ -2540,7 +2439,9 @@ function closeProactiveSupportForOutcomeSession(userId, startedAt) {
 }
 
 function closeProactiveSupportForStudyWithdrawal(userId, withdrawnAt) {
+  abortAssistantRequestsForWithdrawal(userId);
   supportCycles.cancel(userId,db.currentLearningGeneration(userId),"study_withdrawn");
+  for(const task of agentRuntime.state(userId,db.currentLearningGeneration(userId)).tasks.filter(t=>['queued','ready'].includes(t.status)))agentRuntime.settle(task.id,userId,'cancelled','study_withdrawn');
   const closedInterventions = db.closeOpenProactiveInterventionsForUser({
     userId,
     experimentId: proactiveStudyConfig.experimentId,
@@ -2637,7 +2538,7 @@ function rejectAgentAssistanceDuringOutcome(res, userId, { completingCheck=false
 
 function proactiveAssignmentForUser(userId) {
   const run=threeArmStudy.get(userId);
-  if(run){if(!proactivePretestStratum(userId).ready)return null;return {user_id:userId,experiment_id:proactiveStudyConfig.experimentId,condition:proactiveStudyConfig.displayArms.includes('treatment_full')?'treatment_full':proactiveStudyConfig.displayArms[0],assignment_digest:run.id,assigned_at:run.createdAt,stratum:'three_arm_'+run.arm,assignment_basis:run.studyId,protocol_fingerprint:proactiveProtocolFingerprint};}
+  if(run){if(!rehearsal.is(run)&&!proactivePretestStratum(userId).ready)return null;return {user_id:userId,experiment_id:proactiveStudyConfig.experimentId,condition:proactiveStudyConfig.displayArms.includes('treatment_full')?'treatment_full':proactiveStudyConfig.displayArms[0],assignment_digest:run.id,assigned_at:run.createdAt,stratum:'three_arm_'+run.arm,assignment_basis:run.studyId,protocol_fingerprint:proactiveProtocolFingerprint};}
   const pilot=learnerEnrollment(userId);
   if(pilot&&pilot.status==='active'&&pilot.generation===db.currentLearningGeneration(userId)&&pilot.arm){
     if(!proactivePretestStratum(userId).ready)return null;
@@ -2763,7 +2664,7 @@ function proactiveIndependentAttemptResult(row = {}) {
 }
 
 function proactiveConfirmedGapCount(userId, knowledgePointId = "", now = Date.now(), refs = []) {
-  if (!knowledgePointId) return 0;
+  if (!knowledgePointId) return {current:0,baseline:0};
   const latest = new Map();
   db.getQuizResultsByUser(userId, 500).forEach((row) => {
     if (
@@ -2773,17 +2674,37 @@ function proactiveConfirmedGapCount(userId, knowledgePointId = "", now = Date.no
     ) return;
     latest.set(row.question_id, row);
   });
-  let count = 0;
+  let current = 0, baseline=0;
   latest.forEach((row) => {
-    if (Number(row.is_correct) !== 0) return;
+    if (Number(row.is_correct) !== 0 || row.status==='pending_review') return;
     const entry = assessmentIndex.get(row.question_id);
     const ids = entry?.question?.knowledgePointIds || [];
     if (ids.includes(knowledgePointId)) {
-      count += 1;
-      refs.push({ id: row.id, sourceType: "quiz_result", capturedAt: row.created_at });
+      if(row.phase==='pre')baseline++;
+      else if(row.phase==='formative' && now-proactiveEventAt(row)<=30*60*1000){
+        current++;
+        refs.push({ id: row.id, sourceType: "quiz_result", capturedAt: row.created_at });
+      }
     }
   });
-  return count;
+  return {current,baseline};
+}
+
+function pointDirectExposureEvents(userId, pointId, generation) {
+  return [pointId, `${pointId}-formative`].flatMap(unitId => db.recentInteractionEventsForUnit(userId,unitId,2000).filter(row=>{
+    const p = row.payload || {}, d=p.data||{};
+    return Number(row.learning_generation||1)===generation&&p.eventType==='proactive_surface_visible'
+      &&d.qualifiedVisible===true&&['support_content','offer'].includes(d.exposureKind);
+  }));
+}
+
+function directOpportunityBlock(userId, pointId, generation, opportunity, lifecycleState, now) {
+  const dispatch=require('./lib/proactive-policy/intervention-resolution');
+  const issued=dispatch.issuedForPoint(db.getDbSync(),{
+    userId,scope:pointId,generation,experimentId:proactiveStudyConfig.experimentId
+  });
+  return dispatch.directOpportunityBlock(issued,opportunity,lifecycleState,now,
+    researchControlStore.read(userId)?.profile.cooldownSeconds||60);
 }
 
 function proactiveEvidenceForRequest({
@@ -2795,9 +2716,13 @@ function proactiveEvidenceForRequest({
   now = Date.now()
 }) {
   const evidenceGeneration=db.currentLearningGeneration(userId);
+  const pointId=resolved.unit.knowledgePointId||resolved.unit.id;
   const rows = db.recentInteractionEventsForUnit(userId, resolved.unit.id, 800)
     .filter(row=>Number(row.learning_generation || 1)===evidenceGeneration);
-  const pendingQuiet = proactivePendingQuietCandidate(policyState, now);
+  const pendingQuiet = proactiveEvidenceAudit.pendingForContext(proactivePendingQuietCandidate(policyState, now),{
+    unitId:resolved.unit.id,scopeKey:pointId,generation:evidenceGeneration,profileRevision:researchControlStore.read(userId)?.revision||0,
+    protocolFingerprint:proactiveProtocolFingerprint
+  });
   const lifecycleState = proactivePolicy.lifecycle.normalize(
     parseStoredJson(policyState.lifecycle_json || "{}", {})
   );
@@ -2824,6 +2749,7 @@ function proactiveEvidenceForRequest({
     if (result === false) coursewareAttemptFailures += 1;
   }
   const refs = [];
+  const gap=proactiveConfirmedGapCount(userId,pointId,now,refs);
   const families = new Set();
   const evidence = {
     families: [],
@@ -2837,17 +2763,14 @@ function proactiveEvidenceForRequest({
     confirmedCorrect: Number(quizAttempt?.correct || 0),
     pendingReview: Number(quizAttempt?.pendingReview || 0),
     questionCount: Number(quizAttempt?.total || 0),
-    confirmedGapCount: proactiveConfirmedGapCount(
-      userId,
-      resolved.unit.knowledgePointId || resolved.unit.id,
-      now,
-      refs
-    ),
+    confirmedGapCount: gap.current,
+    historicalBaselineGapCount:gap.baseline,
     dwellSeconds: 0,
     naturalBoundary: false,
     pendingCandidateValid: pendingQuiet.valid,
     pendingCandidateAt: pendingQuiet.candidateAtIso,
     pendingCandidateExpiresAt: pendingQuiet.expiresAtIso,
+    pendingMinimumDwellSeconds:pendingQuiet.valid?Number(pendingQuiet.evidence.minimumDwellSeconds||0):0,
     boundaryEventType: ""
   };
   const commonTarget=mainLearningStudy.latestEvidence(userId,resolved.unit.knowledgePointId||resolved.unit.id);
@@ -2878,19 +2801,43 @@ function proactiveEvidenceForRequest({
         });
       }
     }
-    db.getQuizResultsByUserUnit(userId, resolved.unit.id)
-      .slice(0, 30)
-      .forEach((row) => refs.push({
+    const currentQuizResults=db.getQuizResultsByUserUnit(userId, resolved.unit.id);
+    currentQuizResults.slice(0, 30).forEach((row) => refs.push({
         id: row.id,
         sourceType: "quiz_result",
         capturedAt: row.created_at
       }));
+    if (resolved.unit.phase==='formative'&&evidence.confirmedIncorrect>0&&Number(evidence.pendingReview||0)===0) {
+      // A completed formative submission is a new learning boundary, not a
+      // replay of the preceding lesson's practice/check. Use server results
+      // and deliveries to give each submission at most one initial offer.
+      const submittedAt=Math.max(0,...currentQuizResults.map(proactiveEventAt).filter(at=>at<=now));
+      if(submittedAt>0){
+        const prior=db.getDbSync().prepare(`SELECT 1 FROM proactive_decisions WHERE user_id=? AND learning_generation=? AND unit_id=?
+          AND candidate_kind IN ('quiz_review','formative_outcome') AND delivery_decision='intervene' AND created_at>=? LIMIT 1`);
+        try {
+          prior.bind([userId,evidenceGeneration,resolved.unit.id,new Date(submittedAt).toISOString()]);
+          evidence.formativeAlreadyDelivered=prior.step();
+          evidence.freshFormativeSubmission=!evidence.formativeAlreadyDelivered;
+        } finally {prior.free();}
+      }
+    }
   }
 
-  const eventEntries = rows.map((row) => ({ row, at: proactiveEventAt(row), type: proactiveEventType(row) }));
+  const eventEntries = rows.filter(row=>{
+    const p=row.payload||{},d=p.data||{};
+    if(d.counts_as_student_evidence===false||d.source==='authored_playback'||d.emission_source==='authored_playback')return false;
+    if(proactiveEventType(row)==='courseware_exploration_observed' && d.evidence_scope==='core_comparison_v1')
+      return Boolean(require('./app/shared/core-learning-task').verifyObservation(pointId,d));
+    if(proactiveEventType(row)==='courseware_challenge_result' && d.evidence_scope==='core_task_v1')
+      return Boolean(require('./app/shared/core-learning-task').verifyAttempt(pointId,d));
+    return true;
+  }).map((row) => ({ row, at: proactiveEventAt(row), type: proactiveEventType(row) }));
   const boundaryState = require("./lib/support-boundary").latestBoundary(eventEntries, proactiveNaturalBoundaryEventTypes, now);
   const latestEvent = eventEntries
-    .filter((entry) => entry.at > 0 && entry.at <= now)
+    .filter((entry) => entry.at > 0 && entry.at <= now && (proactiveNaturalBoundaryEventTypes.has(entry.type)
+      || ['unit_enter','repeat_unit_enter','knowledge_scene_select','knowledge_scene_selected','visibility','switch_view','view_change',
+        'interactive_input','interactive_drag_start','interactive_drag_end','interactive_scroll','interactive_wheel','parameter_change','answer_select','short_answer_input','knowledge_context_selected','knowledge_question_asked','knowledge_answer_received'].includes(entry.type)))
     .sort((left, right) => right.at - left.at)[0] || null;
   if (latestEvent) {
     evidence.dwellSeconds = Math.max(0, Math.floor((now - latestEvent.at) / 1000));
@@ -2898,16 +2845,27 @@ function proactiveEvidenceForRequest({
     evidence.boundaryToken = boundaryState.token;
     evidence.boundaryEventType = evidence.naturalBoundary ? boundaryState.entry.type : "";
   }
-  if(signal.kind === 'exploration_reflection') {
-    const opportunity=require('./resources/open-maic/主动探索证据/free-exploration').collect(rows,resolved.unit.knowledgePointId||resolved.unit.id,resolved.scene?.type||resolved.contextRef?.sceneType,now);
-    const laterActivity=opportunity&&rows.some(row=>proactiveEventAt(row)>opportunity.latestAt&&['interactive_input','interactive_drag_start','parameter_change','unit_exit','knowledge_scene_select'].includes(proactiveEventType(row)));
-    evidence.explorationOpportunity=opportunity;
-    evidence.naturalBoundary=Boolean(opportunity&&now-opportunity.latestAt<=12000&&!laterActivity);
-    evidence.boundaryEventType=evidence.naturalBoundary?'courseware_exploration_observed':'';
-    if(opportunity){families.add('process');if(evidence.naturalBoundary)families.add('task');refs.push(...opportunity.sources);}
+  const opportunityRules=require('./lib/proactive-policy/classroom-opportunity-rules');
+  const recordedOpportunity=require('./lib/proactive-policy/classroom-opportunities').collect(rows,pointId,now);
+  const activeScene=resolved.scene?.type||resolved.contextRef?.sceneType;
+  const nativeScene=require('./app/shared/core-learning-task').originalScenes[pointId]?.sceneType;
+  const classroomOpportunity=opportunityRules.isNativeV2(recordedOpportunity)&&activeScene!==nativeScene&&activeScene!=='core'
+    ? null : recordedOpportunity;
+  if(classroomOpportunity&&['exploration_reflection','mastery_enrichment','task_difficulty','quiet_dwell'].includes(signal.kind))evidence.classroomOpportunity=classroomOpportunity;
+  if(['exploration_reflection','mastery_enrichment'].includes(signal.kind)){
+    const laterActivity=classroomOpportunity&&eventEntries.some(e=>e.at>classroomOpportunity.latestAt&&['interactive_input','interactive_drag_start','parameter_change','unit_exit','knowledge_scene_select'].includes(e.type));
+    evidence.naturalBoundary=Boolean(classroomOpportunity&&now-classroomOpportunity.latestAt<=24000&&!laterActivity);
+    evidence.boundaryEventType=evidence.naturalBoundary?classroomOpportunity.latestType:'';
+    const directExposure=pointDirectExposureEvents(userId,pointId,evidenceGeneration);
+    evidence.priorPointHelp=supportCycles.hasPointExposure(userId,pointId,evidenceGeneration)||directExposure.length>0;
+    if(opportunityRules.isNativeV2(classroomOpportunity)){
+      evidence.optionalOpportunityBlock=supportCycles.optionalOpportunityBlock(userId,pointId,evidenceGeneration,classroomOpportunity)
+        || directOpportunityBlock(userId,pointId,evidenceGeneration,classroomOpportunity,lifecycleState,now);
+    }
+    if(classroomOpportunity){families.add('process');if(evidence.naturalBoundary)families.add('task');refs.push(...classroomOpportunity.sources);}
   }
   if(signal.kind === "task_difficulty") {
-    const practice=require('./lib/assisted-game-evidence').collect(rows,resolved.unit.knowledgePointId||resolved.unit.id,now);
+    const practice=require('./lib/assisted-game-evidence').collect(rows,resolved.unit.knowledgePointId||resolved.unit.id,now,resolved.scene?.type||resolved.contextRef?.sceneType);
     evidence.assistedTaskFailures=practice.failures.length;
     evidence.sceneAttemptFailures=practice.failures.length;
     evidence.sceneAttemptCount=practice.attempts.length;
@@ -2918,11 +2876,36 @@ function proactiveEvidenceForRequest({
     evidence.boundaryEventType=evidence.naturalBoundary?'courseware_challenge_result':'';
     if(practice.failures.length>=2){families.add('process');if(evidence.naturalBoundary)families.add('task');}
     for(const entry of practice.failures)refs.push({id:entry.row.id,sourceType:'interaction',eventType:'courseware_challenge_result',capturedAt:entry.row.created_at,assisted:true,serverRechecked:true});
+    if(opportunityRules.verifiedTaskError(classroomOpportunity)){
+      evidence.assistedTaskFailures=Math.max(evidence.assistedTaskFailures,classroomOpportunity.distinctFailures);
+      evidence.sceneAttemptFailures=Math.max(evidence.sceneAttemptFailures,classroomOpportunity.distinctFailures);
+      const laterAction=eventEntries.some(e=>e.at>classroomOpportunity.latestAt&&['interactive_input','interactive_drag_start','parameter_change','unit_exit','knowledge_scene_select'].includes(e.type));
+      evidence.naturalBoundary=now-classroomOpportunity.latestAt<=24000&&!laterAction;
+      evidence.boundaryEventType=evidence.naturalBoundary?classroomOpportunity.latestType:'';
+      families.add('process');if(evidence.naturalBoundary)families.add('task');refs.push(...classroomOpportunity.sources);
+    }else if(opportunityRules.isNativeV2(classroomOpportunity)&&classroomOpportunity.latestAt>=(last?.at||0)){
+      // A newer verified native stage supersedes older practice errors. Don't
+      // deliver a stale error invitation just because the older widget grade
+      // didn't understand a new kind of correct stage submission.
+      evidence.assistedTaskFailures=0;
+      evidence.sceneAttemptFailures=0;
+      evidence.naturalBoundary=false;
+      evidence.boundaryEventType='';
+    }
   }
   if (signal.kind === "quiet_dwell") {
     evidence.parameterCommitCount = coursewareParameterCommits;
     evidence.sceneAttemptCount = coursewareAttemptCount;
     evidence.sceneAttemptFailures = coursewareAttemptFailures;
+    if(opportunityRules.verifiedTaskError(classroomOpportunity)){
+      evidence.sceneAttemptFailures=opportunityRules.isNativeV2(classroomOpportunity)
+        ? Math.max(1,classroomOpportunity.distinctFailures) : evidence.sceneAttemptFailures+classroomOpportunity.distinctFailures;
+      refs.push(...classroomOpportunity.sources);
+    }else if(opportunityRules.isNativeV2(classroomOpportunity)){
+      // A single numeric slip (or a recovered stage) is not a difficulty cue
+      // even if the quiet-dwell request also sees the raw widget result.
+      evidence.sceneAttemptFailures=0;
+    }
     if (signal.boundaryRecheck === true) {
       const boundaryAfterCandidate = pendingQuiet.valid
         && boundaryState.entry
@@ -2935,7 +2918,7 @@ function proactiveEvidenceForRequest({
         // results/process. Historical errors must never be copied back as current.
         families.add("time");
         if (evidence.confirmedGapCount > 0) families.add("result");
-        if (coursewareAttemptFailures > 0 || coursewareParameterCommits >= 3) families.add("process");
+        if (evidence.sceneAttemptFailures > 0 || coursewareParameterCommits >= 3) families.add("process");
         evidence.dwellSeconds = Math.max(
           0,
           Number(pendingQuiet.evidence.dwellSeconds || 0)
@@ -2948,11 +2931,11 @@ function proactiveEvidenceForRequest({
         });
       }
     } else if (
-      evidence.dwellSeconds >= assistantMinimumDwellSeconds(resolved, resolved.scene?.type)
+      evidence.dwellSeconds >= assistantMinimumDwellSeconds(resolved, resolved.contextRef?.sceneType||resolved.scene?.type)
     ) {
       families.add("time");
       if (evidence.confirmedGapCount > 0) families.add("result");
-      if (coursewareAttemptFailures > 0 || coursewareParameterCommits >= 3) {
+      if (evidence.sceneAttemptFailures > 0 || coursewareParameterCommits >= 3) {
         families.add("process");
       }
       if (latestEvent) {
@@ -3149,7 +3132,7 @@ function proactiveEvidenceForRequest({
     time: evidence.dwellSeconds ? clamp01(Number(evidence.dwellSeconds) / 180) : 0,
     // 3 次参数提交或 1 次判定失败即达满强度
     process: Math.max(
-      evidence.explorationOpportunity?.verified===true?0.8:0,
+      families.has('process')&&evidence.classroomOpportunity?.verified===true?0.8:0,
       clamp01(Number(evidence.parameterCommitCount || 0) / 3),
       clamp01(Number(evidence.sceneAttemptFailures || 0))
     ),
@@ -3275,9 +3258,7 @@ function publicProactivePolicyState(row = {}, options = {}) {
   )
     ? String(row.scope_preference)
     : "standard";
-  const adapter = proactivePolicy.adapterForChapter(
-    proactiveStudyConfig.chapterId
-  );
+  const adapter = verificationAdapter(proactiveStudyConfig.chapterId,row.user_id);
   const checkLevel = row.current_level || lifecycleState.supportLevel;
   // 一道题只要已经发给学生，就必须**把同一道题还给他**——中途换题会让学生答的题和
   // 判分的题不是同一道（判分是按 checkId 查题库的，换了题就等于判了另一道题）。
@@ -3328,7 +3309,7 @@ function publicProactivePolicyState(row = {}, options = {}) {
       successEvidenceCount: lifecycleState.successEvidenceCount,
       frictionEvidenceCount: lifecycleState.frictionEvidenceCount
     },
-    verificationCheck, checkContext,
+    verificationCheck:optionOrder.project(row.user_id ? threeArmStudy.get(row.user_id) : null,verificationCheck), checkContext,
     updatedAt: row.updated_at || ""
   };
 }
@@ -3412,6 +3393,28 @@ function learningMemoryFor(userId, chapterId) {
   return history;
 }
 
+function recoverDirectOffer(userId) {
+  const raw=db.getLearningSnapshotState(userId,nowIso()).snapshot?.data;
+  const snapshot=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};
+  const unitId=snapshot.currentUnitId;
+  const unit=assistantContextIndex.units.get(unitId);
+  if(!unit||unit.chapterId!==proactiveStudyConfig.chapterId||supportCycles.protects(userId,db.currentLearningGeneration(userId)))return [];
+  if(unit.type==='quiz'&&(unit.phase!=='formative'||!db.getQuizResultsByUserUnit(userId,unitId).length))return [];
+  const scopeKey=unit.knowledgePointId||unitId;
+  const intervention=db.getOpenProactiveInterventionForScope(userId,proactiveStudyConfig.experimentId,scopeKey,nowIso());
+  if(!intervention)return [];
+  const decision=db.getProactiveDecisionForUser(userId,intervention.decision_id);
+  if(!decision||decision.unit_id!==unitId||!proactiveDecisionInteractionAccess(userId,decision).ok)return [];
+  const revision=parseStoredJson(decision.evidence_snapshot_json||'{}',{}).engineeringControl?.revision||0;
+  const current=researchControlStore.read(userId);
+  if(revision!==(current?.revision||0)||current?.profile?.proactivity==='reactive')return [];
+  const presentation=parseStoredJson(intervention.presentation||'{}',{});
+  if(!presentation.intervene)return [];
+  return [{...presentation,id:'recovered:'+decision.id,decisionId:decision.id,interventionId:intervention.id,
+    kind:decision.candidate_kind,unitId:decision.unit_id,sceneType:decision.scene_type||'slide',createdAt:decision.created_at,
+    expiresAt:decision.expires_at,serverIssued:true,toolActions:parseStoredJson(intervention.followup_outcome_json||'{}',{}).toolActions||[]}];
+}
+
 function proactiveStudyState(userId, chapterId) {
   const managed = chapterId === proactiveStudyConfig.chapterId;
   const participation = managed
@@ -3442,6 +3445,7 @@ function proactiveStudyState(userId, chapterId) {
     globalPreferenceControlEnabled: proactiveGlobalPreferenceControlEnabled,
     researchControls: protectedMeasurement?null:researchControlStore.describe(userId),
     supportCycles: protectedMeasurement ? [] : publicSupportCycles(userId,db.currentLearningGeneration(userId)),
+    directOffers: managed&&!protectedMeasurement&&!mainLearningStudy.manages(userId)&&!studyWorkbench.protects(userId)?recoverDirectOffer(userId):[],
     agentRuntime: protectedMeasurement || mainLearningStudy.manages(userId) ? null : agentRuntime.state(userId, db.currentLearningGeneration(userId)),
     pretest: researchFeedback.publicPretest(pretest),
     outcomeSession: publicProactiveOutcomeSession(activeOutcomeSession),
@@ -3590,17 +3594,14 @@ function proactivePolicyStateAfterResolution({
   resolvedAt,
   latencyMs = 0
 }) {
-  const priorStreak = Math.max(0, Number(existing.dismiss_streak || 0));
-  const negative = resolution === "dismissed" || resolution === "ignored";
-  const nextStreak = negative
-    ? Math.min(3, priorStreak + 1)
-    : resolution === "accepted" ? 0 : priorStreak;
-  const baseCooldownMs = (researchControlStore.read(decision.user_id)?.profile.cooldownSeconds || 600) * 1000;
-  const cooldownMs = resolution === "accepted"
-    ? baseCooldownMs
-    : resolution === "snoozed"
-      ? 15 * 60 * 1000
-    : negative ? baseCooldownMs * Math.max(1, nextStreak) : 0;
+  const {streak:nextStreak,cooldownMs}=require('./lib/proactive-policy/intervention-resolution').responseTiming(
+    resolution,existing.dismiss_streak,researchControlStore.read(decision.user_id)?.profile.cooldownSeconds||600);
+  const resolvedMs=Date.parse(resolvedAt);
+  const previousCooldown=Date.parse(existing.cooldown_until || '')||0;
+  const cooldownUntil=cooldownMs ? new Date(Math.max(previousCooldown,resolvedMs+cooldownMs)).toISOString()
+    : existing.cooldown_until || "";
+  const preservePause=resolution==='ignored'&&previousCooldown>resolvedMs
+    &&/^(dismissed|snoozed):/.test(existing.last_reason_code||'');
   const lifecycleState = proactivePolicy.lifecycle.afterResolution({
     lifecycle: parseStoredJson(existing.lifecycle_json || "{}", {}),
     decision,
@@ -3613,16 +3614,14 @@ function proactivePolicyStateAfterResolution({
     experiment_id: decision.experiment_id,
     scope_key: decision.scope_key || decision.unit_id,
     dismiss_streak: nextStreak,
-    cooldown_until: cooldownMs
-      ? new Date(Date.parse(resolvedAt) + cooldownMs).toISOString()
-      : existing.cooldown_until || "",
+    cooldown_until: cooldownUntil,
     current_level: resolution === "accepted"
       ? decision.support_level || "L0"
       : existing.current_level || "L0",
     fade_level: Math.max(0, Number(existing.fade_level || 0)),
     student_preference: existing.student_preference || "standard",
     scope_preference: existing.scope_preference || "standard",
-    last_reason_code: `${resolution}:${Math.max(0, Math.trunc(Number(latencyMs || 0)))}`,
+    last_reason_code: preservePause?existing.last_reason_code:`${resolution}:${Math.max(0, Math.trunc(Number(latencyMs || 0)))}`,
     pending_candidate_kind: existing.pending_candidate_kind || "",
     pending_candidate_at: existing.pending_candidate_at || "",
     pending_candidate_expires_at: existing.pending_candidate_expires_at || "",
@@ -3813,7 +3812,11 @@ function proactiveDecisionInteractionAccess(userId, decision = {}, now = Date.no
     return { ok: false, reason: "inactive", scopeKey: "" };
   }
   const expiresAt = Date.parse(decision.expires_at || "");
-  if (Number.isFinite(expiresAt) && expiresAt <= now) {
+  const existingOffer = db.getProactiveInterventionForDecision(userId, decision.id);
+  // Once a learner has seen an invitation, waiting is not a refusal. Context
+  // changes, configuration changes and explicit choices still close the offer.
+  const visiblePendingOffer = existingOffer?.status === 'shown';
+  if (!visiblePendingOffer && Number.isFinite(expiresAt) && expiresAt <= now) {
     return {
       ok: false,
       reason: "expired",
@@ -4093,7 +4096,8 @@ function assistantMinimumDwellSeconds(resolved, sceneType = "") {
     sceneType || resolved?.scene?.type || resolved?.contextRef?.sceneType,
     80
   );
-  const readingScene = resolved?.unit?.type === "slide" || normalizedSceneType === "slide";
+  const readingScene = resolved?.unit?.type === "slide" || normalizedSceneType === "slide"
+    || resolved?.unit?.type==='knowledge'&&!normalizedSceneType;
   return readingScene ? 150 : 90;
 }
 
@@ -4107,7 +4111,7 @@ function assistantMinimumDwellSeconds(resolved, sceneType = "") {
  *
  * @returns {{ok: true, signal: object} | {ok: false, status: number, code: string, message: string}}
  */
-function verifyAssistantProactiveSignal({ resolved, signal = {}, quizAttempt = null, sceneType = "" }) {
+function verifyAssistantProactiveSignal({ resolved, signal = {}, quizAttempt = null, sceneType = "", evidence = null }) {
   const kind = String(signal.kind || "");
   if (kind === "quiz_review") {
     if (!resolved.isQuiz || !quizAttempt || quizAttempt.incorrect <= 0) {
@@ -4193,6 +4197,16 @@ function verifyAssistantProactiveSignal({ resolved, signal = {}, quizAttempt = n
     return { ok: true, signal };
   }
   if (kind === "quiet_dwell") {
+    if(signal.boundaryRecheck===true){
+      if(!resolved.isQuiz&&evidence&&evidence.pendingCandidateValid!==true)return {ok:true,signal};
+      if(!resolved.isQuiz&&evidence?.pendingCandidateValid===true&&evidence.pendingMinimumDwellSeconds>0){
+        // Missing or obsolete boundaries are recorded by the policy as silent.
+        // At a real boundary the stored episode, not the client's zero-valued
+        // retry marker, establishes the duration.
+        if(!evidence.naturalBoundary||evidence.dwellSeconds>=evidence.pendingMinimumDwellSeconds)return {ok:true,signal};
+      }
+      return {ok:false,status:400,code:'assistant_intervention_signal_mismatch',message:'当前没有可重新判断的停留记录。'};
+    }
     if (
       resolved.isQuiz
       || Number(signal.dwellSeconds || 0) < assistantMinimumDwellSeconds(resolved, sceneType)
@@ -4291,6 +4305,16 @@ function writeNdjson(res, payload) {
   }
 }
 
+// Cancelling a help round also releases an in-flight model slot, even if the
+// browser keeps its HTTP connection open to receive the close acknowledgement.
+const activeSupportModelRequests=new Map();
+const activeAssistantModelRequests=new Map();
+function abortAssistantRequestsForWithdrawal(user){
+  const reason=Object.assign(new Error('Study participation ended'),{code:'MODEL_CANCELLED',name:'AbortError'});
+  for(const controller of activeAssistantModelRequests.get(user)||[])controller.abort(reason);
+  for(const entry of activeSupportModelRequests.values())if(entry.user===user)entry.controller.abort(reason);
+}
+
 async function generateAssistantTurn({
   resolved,
   question,
@@ -4328,14 +4352,14 @@ async function generateAssistantTurn({
   const providerInfo = assistantProviderInfo();
   if (!providerInfo.live) {
     return {
-      provider: providerInfo.id,
-      modelAudit:{contextAudit:prompt.contextAudit,promptVersion:assistantPrompt.version},
-      text: prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation||learningAssistant.mockAssistantAnswer({
+      provider: providerInfo.id==='mock'?'mock':'fallback',
+      modelAudit:{contextAudit:prompt.contextAudit,promptVersion:assistantPrompt.version,failureCode:llm.runtimeInfo().configErrorCode||'MODEL_PROVIDER_NOT_LIVE'},
+      text: prompt.responseGuard.firstReadingCue||learningAssistant.mockAssistantAnswer({
         resolved,
         question,
         quizSubmitted,
         assistantIntent,
-        proactivePrompt
+        proactivePrompt,history,supportContext,completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
       }),
       policy: prompt.policy,
       guidance: prompt.guidance,
@@ -4355,22 +4379,24 @@ async function generateAssistantTurn({
         || process.env.OPENAI_COMPATIBLE_MODEL
         || ""
       ).trim() || undefined,
-      signal, onQueue, timeoutMs:45000, requireModelIdentity:true
+      signal, onQueue, timeoutMs:45000,totalTimeoutMs:55000,retryTransientHttp:true,requireModelIdentity:true
     });
     const originalText = learningAssistant.enforceQuizSafety(result.text, {
       isQuiz: resolved.isQuiz,
       quizSubmitted,
       resolved
     });
-    const authoredMath=require('./lib/courseware/quiz-scaffolds-r16');
+    const authoredMath=learningAssistant.authoredScaffolds(resolved);
     const pointCheck=require('./lib/assistant-math-check-r18'),pointFacts=!resolved.isQuiz?pointCheck.questionFacts(question):null;
     const pointValidation=pointCheck.validateReply(pointFacts,originalText);
     const authoredValidation=authoredMath.validateReply(prompt.guidance.focusQuestionId,originalText);
     const scopeValidation=resolved.isQuiz&&quizSubmitted&&!supportContext?.lastCompletedCheck?pointCheck.validateQuestionScope(originalText):{valid:true,issues:[]};
     const arithmeticValidation=pointCheck.validateArithmetic(originalText);
     const stepValidation=authoredMath.validateGuidedStep(prompt.responseGuard?.guidedStep,originalText);
-    const validation={version:'course-response-guard-r20',valid:pointValidation.valid&&authoredValidation.valid&&scopeValidation.valid&&arithmeticValidation.valid&&stepValidation.valid,issues:[...authoredValidation.issues,...pointValidation.issues,...scopeValidation.issues,...arithmeticValidation.issues,...stepValidation.issues]};
-    const text=validation.valid?originalText:prompt.responseGuard?.guidedStep?.correction||(pointFacts?pointCheck.explanation(pointFacts):(prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation)||authoredMath.correctionForQuestion(prompt.guidance.focusQuestionId,validation.issues)||authoredMath.forQuestion(prompt.guidance.focusQuestionId,supportContext?.scaffoldLevel||'L3')?.text||'先把这一小步的算式写出来，我们核对各个数值，再继续。');
+    const readingCueIssue=prompt.responseGuard.firstReadingCue && authoredMath.readingCueRevealsTarget?.(originalText)
+      ? 'first_table_hint_supplies_target' : '';
+    const validation={version:'course-response-guard-r20',valid:pointValidation.valid&&authoredValidation.valid&&scopeValidation.valid&&arithmeticValidation.valid&&stepValidation.valid&&!readingCueIssue,issues:[...(readingCueIssue?[readingCueIssue]:[]),...authoredValidation.issues,...pointValidation.issues,...scopeValidation.issues,...arithmeticValidation.issues,...stepValidation.issues]};
+    const text=validation.valid?originalText:prompt.responseGuard.firstReadingCue||prompt.responseGuard?.guidedStep?.correction||(pointFacts?pointCheck.explanation(pointFacts):(prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation)||authoredMath.correctionForQuestion(prompt.guidance.focusQuestionId,validation.issues)||authoredMath.forQuestion(prompt.guidance.focusQuestionId,supportContext?.scaffoldLevel||'L3')?.text||'先把这一小步的算式写出来，我们核对各个数值，再继续。');
     return {
       provider: validation.valid?(result.provider || providerInfo.id):'course-math-guard',
       modelAudit: { ...result.modelInfo,
@@ -4384,27 +4410,27 @@ async function generateAssistantTurn({
         question,
         quizSubmitted,
         assistantIntent,
-        proactivePrompt
+        proactivePrompt,history,supportContext,completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
       }),
       policy: prompt.policy,
       guidance: prompt.guidance,
       fallback: !text || !validation.valid
     };
   } catch (error) {
-    console.warn("Learning assistant provider fallback:", error.message);
+    if(!signal?.aborted)console.warn("Learning assistant provider fallback:",error.code||error.name,error.status||error.httpStatus||'',error.transport?.networkFailureCode||'');
     return {
       provider: "fallback",
       modelAudit:{requestedModel:process.env.LEARNING_ASSISTANT_MODEL||llm.runtimeInfo().model,
         contextAudit:prompt.contextAudit,
         promptVersion:assistantPrompt.version,
-        failureCode:error.code||error.name,httpStatus:error.status||null,retryAfterMs:error.retryAfterMs||null,reportedModel:error.reportedModel||null,...error.modelTiming,
+        failureCode:error.code||error.name,httpStatus:error.status||error.httpStatus||null,causeCode:error.causeCode||null,retryAfterMs:error.retryAfterMs||null,reportedModel:error.reportedModel||null,transport:error.transport||null,...error.modelTiming,
         promptHash:crypto.createHash('sha256').update(prompt.system+'\n'+prompt.user).digest('hex'),latencyMs:Date.now()-generationStarted},
-      text: prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation||learningAssistant.mockAssistantAnswer({
+      text: prompt.responseGuard.firstReadingCue||learningAssistant.mockAssistantAnswer({
         resolved,
         question,
         quizSubmitted,
         assistantIntent,
-        proactivePrompt
+        proactivePrompt,history,supportContext,completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
       }),
       policy: prompt.policy,
       guidance: prompt.guidance,
@@ -4469,7 +4495,8 @@ async function handleManagedProactiveIntervention({
     auth.participant.id,
     policyScopeKey
   );
-  leaveHelpContext(auth.participant.id,db.currentLearningGeneration(auth.participant.id),policyScopeKey,sceneType||resolved.sceneType||'slide');
+  // Navigation is settled by the versioned learning snapshot. A delayed candidate
+  // for the previous unit must not close help in the current lesson.
   let policyState = assignment
     ? db.getProactivePolicyState(
         auth.participant.id,
@@ -4606,7 +4633,8 @@ async function handleManagedProactiveIntervention({
       resolved,
       signal,
       quizAttempt,
-      sceneType
+      sceneType,
+      evidence
     });
     if (!signalCheck.ok) {
       sendJson(res, signalCheck.status, {
@@ -4654,6 +4682,7 @@ async function handleManagedProactiveIntervention({
   }
   evidence.evidencePackage=policyDecision.evidencePackage;
   evidence.timingContract=policyDecision.timing;
+  evidence.interventionPurpose=policyDecision.interventionPurpose||null;
   evidence.supportHistory=agentRuntime.state(auth.participant.id,generation).memory
     .filter(row=>row.scope===policyScopeKey).slice(0,10)
     .map(row=>({sourceId:row.source_id,at:row.created_at,outcome:row.payload.outcome,masteryClaim:false}));
@@ -4665,7 +4694,7 @@ async function handleManagedProactiveIntervention({
     && signal.boundaryRecheck === true
     && !evidence.pendingCandidateValid
     && policyState.pending_candidate_kind === "quiet_dwell";
-  if (waitingForBoundary) {
+  if (waitingForBoundary && !evidence.pendingCandidateValid) {
     policyState = db.upsertProactivePolicyState(proactivePolicyStateRecord(
       policyState,
       {
@@ -4678,6 +4707,8 @@ async function handleManagedProactiveIntervention({
         pendingCandidateExpiresAt: policyDecision.expiresAt,
         pendingEvidence: {
           candidateDecisionId: decisionId,
+          context:{unitId:resolved.unit.id,scopeKey:policyScopeKey,generation,profileRevision:engineeringControl?.revision||0,protocolFingerprint:proactiveProtocolFingerprint},
+          minimumDwellSeconds:assistantMinimumDwellSeconds(resolved,sceneType),
           recoveryTarget: evidence.recoveryTarget || null,
           families: evidence.families.filter(family => ["time", "result", "process"].includes(family)),
           dwellSeconds: evidence.dwellSeconds,
@@ -4822,26 +4853,29 @@ async function handleManagedProactiveIntervention({
     }
   }
 
+  const optionalOpportunity=['exploration_reflection','mastery_enrichment'].includes(signal.kind);
   let needInquiry=null;
   if(policyDecision.displayAllowed && renderedDecision.intervene && !policyDecision.stateTransition
       && !resolved.isQuiz && signal.kind!=="student_requested_alternative"
-      && researchControlStore.canEdit(auth.participant.id)) {
+      && researchControlStore.canUseSupport(auth.participant.id)) {
     const recentCheck=agentRuntime.state(auth.participant.id,generation).memory.find(r=>r.scope===policyScopeKey);
     const latestAnswerAt=Math.max(0,...(evidence.evidenceRefs||[]).filter(r=>["quiz_result","common_independent_probe"].includes(r.sourceType)||r.serverRechecked===true).map(r=>Date.parse(r.capturedAt)||0));
     const inquiryContext={...evidence,independentAttemptSuccess:evidence.independentAttemptSuccess===true||Boolean(recentCheck?.payload.outcome.success===true&&Date.parse(recentCheck.created_at)>latestAnswerAt)};
-    needInquiry=supportCycles.invite(auth.participant.id,policyScopeKey,generation,{
-      sceneType:sceneType||resolved.sceneType||'slide',evidence:inquiryContext,signal,decisionId,profile:signal.kind==='exploration_reflection'?{...agentProfile,supportInquiryEnabled:true}:agentProfile,profileRevision:engineeringControl?.revision||0});
-    if(needInquiry){
-      evidence.needInquiry={id:needInquiry.id,stage:"awaiting_student_confirmation",cue:needInquiry.inquiry};
-      policyDecision={...policyDecision,displayAllowed:false,deliveryDecision:"stay_silent",
-        reasonCodes:[...policyDecision.reasonCodes,"need_confirmation_offered"]};
-      renderedDecision=proactiveSilentAssistantDecision(policyDecision);
-    } else if(agentProfile.supportInquiryEnabled===true || signal.kind==='exploration_reflection') {
-      // A pending/declined/cooling inquiry must never fall through to an
-      // unsolicited legacy knowledge hint when the learner chose ask first.
-      policyDecision={...policyDecision,displayAllowed:false,deliveryDecision:"stay_silent",
-        reasonCodes:[...policyDecision.reasonCodes,"need_confirmation_unavailable"]};
-      renderedDecision=proactiveSilentAssistantDecision(policyDecision);
+    if (agentProfile.supportInquiryEnabled === true) {
+      needInquiry=supportCycles.invite(auth.participant.id,policyScopeKey,generation,{
+        sceneType:sceneType||resolved.sceneType||'slide',evidence:inquiryContext,signal,decisionId,profile:agentProfile,profileRevision:engineeringControl?.revision||0});
+      if(needInquiry){
+        evidence.needInquiry={id:needInquiry.id,stage:"awaiting_student_confirmation",cue:needInquiry.inquiry};
+        policyDecision={...policyDecision,displayAllowed:false,deliveryDecision:"stay_silent",
+          reasonCodes:[...policyDecision.reasonCodes,"need_confirmation_offered"]};
+        renderedDecision=proactiveSilentAssistantDecision(policyDecision);
+      } else {
+        // A pending/declined/cooling inquiry must never fall through to an
+        // unsolicited legacy knowledge hint when the learner chose ask first.
+        policyDecision={...policyDecision,displayAllowed:false,deliveryDecision:"stay_silent",
+          reasonCodes:[...policyDecision.reasonCodes,"need_confirmation_unavailable"]};
+        renderedDecision=proactiveSilentAssistantDecision(policyDecision);
+      }
     }
   }
   if(evidence.delayedTask?.status==="ready") {
@@ -4849,10 +4883,15 @@ async function handleManagedProactiveIntervention({
     evidence.delayedTask.status=delivered?"delivered":"cancelled";
   }
   if(policyDecision.displayAllowed && renderedDecision.intervene) {
-    const adapter=proactivePolicy.adapterForChapter(resolved.unit.chapterId);
+    const adapter=verificationAdapter(resolved.unit.chapterId,auth.participant.id);
+    const sceneGuide=!resolved.isQuiz&&!optionalOpportunity&&policyDecision.action!=='switch_representation'&&require('./lib/courseware/scene-support-guidance')(policyScopeKey,sceneType);
+    if(sceneGuide&&policyDecision.supportLevel!=='L5'){
+      const text=policyDecision.supportLevel==='L3'?sceneGuide.steps.join(' '):sceneGuide.focus;
+      renderedDecision={...renderedDecision,body:text,assistantPrompt:text,contentVersion:'scene-support-guidance-r30'};
+    }
     if(resolved.isQuiz&&resolved.quizSubmitted){
       const questionContext=learningAssistant.quizQuestionContext(resolved,renderedDecision.questionId);
-      const scaffold=require('./lib/courseware/quiz-scaffolds-r16').forQuestion(questionContext?.questionId,policyDecision.supportLevel);
+      const scaffold=learningAssistant.authoredScaffolds(resolved).forQuestion(questionContext?.questionId,policyDecision.supportLevel);
       if(scaffold){
         renderedDecision={...renderedDecision,body:scaffold.text,assistantPrompt:scaffold.text,
           questionContext,questionId:questionContext.questionId,contentVersion:scaffold.version};
@@ -4884,7 +4923,9 @@ async function handleManagedProactiveIntervention({
       receiptId:receipt?.id||"",permissionId:receipt?.permission_id||"",reversibleAction:"expand_hint_only"};
     evidence.authority=renderedDecision.authority;
     if(!resolved.isQuiz&&policyDecision.action!=='switch_representation') {
-      renderedDecision.activity=require('./lib/support-activity').create({scope:policyScopeKey,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:policyDecision.supportLevel}});
+      renderedDecision.activity=require('./lib/support-activity').create({scope:policyScopeKey,sceneType,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:policyDecision.supportLevel}});
+      renderedDecision.assistanceActions=['A2','A3','A4'].includes(authorityLevel)?require('./lib/agent-assistance-actions').list(policyScopeKey):[];
+      renderedDecision.toolActions=[];
     }
     renderedDecision.supportSpec=require('./lib/support-spec').create({id:decisionId,run:threeArmStudy.get(auth.participant.id),scope:policyScopeKey,sceneType,
       profileRevision:engineeringControl?.revision,profile:agentProfile,content:renderedDecision,supportLevel:policyDecision.supportLevel,
@@ -5051,6 +5092,7 @@ async function handleManagedProactiveIntervention({
         contractVersion: proactiveStudyConfig.contractVersion,
         adapterVersion: proactiveStudyConfig.adapterVersion,
         candidateKind: signal.kind,
+        interventionPurpose:policyDecision.interventionPurpose||null,
         policyDecision: policyDecision.decision,
         deliveryDecision: policyDecision.deliveryDecision,
         action: policyDecision.action,
@@ -5112,7 +5154,7 @@ async function handleApi(req, res, url) {
     if(auth&&regulationTransfer.protects(auth.participant.id)){sendJson(res,409,{ok:false,code:'regulation_transfer_protected',message:'调节任务期间暂停原学习帮助与回顾，请使用任务内的规定材料。'});return;}
   }
 
-    if(/^\/api\/learning\/(assistant|support-cycle|agent-runtime|proactive)\b/.test(url.pathname)){
+    if(/^\/api\/learning\/(assistant|support-cycle|agent-runtime|proactive)\b/.test(url.pathname)&&url.pathname!=='/api/learning/proactive/participation'){
       const owner=authenticate(req);if(owner&&threeArmStudy.protects(owner.participant.id)){sendJson(res,409,{ok:false,code:'configuration_judgment_protected',message:'配置判断任务正在独立作答，完成后恢复学习帮助。'});return;}
     }
     if (await researchSitesHttp.handle(req, res, url)) return;
@@ -5138,6 +5180,19 @@ async function handleApi(req, res, url) {
       } else sendJson(res, 200, { ok: true, data: errorMonitoring.status() });
       return;
     }
+    if(req.method==='POST'&&url.pathname==='/api/team-test/participant-invitation'){
+      if(!teamInvitations.bridgeAuthorized(req)){sendJson(res,403,{ok:false});return;}
+      try {sendJson(res,200,{ok:true,data:teamInvitations.issue(threeArmStudy,db,await readJsonBody(req),basePath)});}
+      catch(e){sendJson(res,e.status||500,{ok:false,message:e.message});}
+      return;
+    }
+    if(req.method==='POST'&&url.pathname==='/api/team-test/start'){
+      if(teamTest.channel!=='sequence'||!canUseTestChannel(req)){sendJson(res,404,{ok:false});return;}
+      const consent=threeArmStudy.issueConsentCode({receiptRef:'team-'+crypto.randomUUID(),version:'team-test-synthetic',sessionId:'团队内测',verified:true});
+      const token=db.createRegistrationLink(consent.code,Date.now()+24*3600000);
+      res.writeHead(303,{Location:basePath+'/?study=assigned&registration='+encodeURIComponent(token),'Cache-Control':'no-store','Referrer-Policy':'strict-origin'});
+      res.end();return;
+    }
     if (req.method === "GET" && url.pathname === "/api/health") {
       sendJson(res, 200, {
         ok: true,
@@ -5161,11 +5216,15 @@ async function handleApi(req, res, url) {
 
     if (req.method === "GET" && url.pathname === "/api/admin/auth/status") {
       const localBypass = isLoopbackAdminRequest(req);
+      const openAccess = false;
       sendJson(res, 200, {
         ok: true,
         data: {
           authenticated: checkAdmin(req),
           localBypass,
+          openAccess,
+          authMode: 'protected',
+          passwordSalt: process.env.ADMIN_PASSWORD_SALT || undefined,
           tokenRequired: !localBypass
         }
       });
@@ -5201,8 +5260,31 @@ async function handleApi(req, res, url) {
         sendJson(res, 404, { ok: false, message: "未找到课件检视路线。" });
         return;
       }
+      res.setHeader('Cache-Control', 'no-store');
       send(res, 200, flowTestRouteJson, "application/json; charset=utf-8");
       return;
+    }
+
+    if (["/api/course/flow-test-materials", "/api/teacher-review", "/api/teacher-review/signature"].includes(url.pathname)
+      && !canReviewMaterials(req)) {
+      sendJson(res, 403, {ok:false, message:"请输入教师审阅口令。"}); return;
+    }
+    if (url.pathname === '/api/course/flow-test-materials' && req.method === 'GET') {
+      const catalog=require('./lib/flow-test-materials').build({route:learningRoute,protocol:threeArmStudy.protocol()});
+      sendJson(res,200,{ok:true,data:catalog});return;
+    }
+    if (url.pathname === '/api/teacher-review' && ['GET','POST'].includes(req.method)) {
+      try {
+        const catalog=require('./lib/flow-test-materials').build({route:learningRoute,protocol:threeArmStudy.protocol()});
+        const store=require('./lib/teacher-collaboration').createStore({db});
+        const data=req.method==='GET'?store.state(catalog):store.mutate(catalog,await readJsonBody(req));
+        sendJson(res,200,{ok:true,data});
+      } catch(error){sendJson(res,error.status||500,{ok:false,message:error.message});}
+      return;
+    }
+    if(url.pathname === '/api/teacher-review/signature' && req.method==='GET'){
+      try {const saved=require('./lib/teacher-collaboration').createStore({db}).signature(url.searchParams.get('id'));sendJson(res,200,{ok:true,data:saved});}
+      catch(error){sendJson(res,error.status||500,{ok:false,message:error.message});}return;
     }
 
     if (req.method === "GET" && url.pathname === "/api/course/openmaic-audio-map") {
@@ -5229,11 +5311,59 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/api/admin/registration-invites") {
+      if (!checkAdmin(req)) { sendJson(res, 403, {ok:false, message:"需要管理员身份。"}); return; }
+      const {count} = await readJsonBody(req);
+      if (!Number.isInteger(count) || count < 1 || count > 100) {
+        sendJson(res, 400, {ok:false, message:"每批可发放 1–100 个邀请码。"}); return;
+      }
+      const expiresMs = Date.now() + 24 * 3600000;
+      const codes = db.createRegistrationInvites(count, expiresMs);
+      db.saveNow();
+      sendJson(res, 200, {ok:true, data:{codes, expiresAt:new Date(expiresMs).toISOString()}}); return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/admin/participant-password") {
+      if (!checkAdmin(req)) { sendJson(res, 403, {ok:false, message:"需要管理员身份。"}); return; }
+      const {participantId} = await readJsonBody(req);
+      const user = typeof participantId === "string" && db.getUser(participantId);
+      if (!user || user.id.startsWith("study_") || user.id.startsWith("reviewer-local-")) {
+        sendJson(res, 404, {ok:false, message:"找不到该学习账号，请核对原账号 ID。"}); return;
+      }
+      const password = crypto.randomBytes(18).toString("base64url");
+      const ts = nowIso();
+      db.authTransaction(() => {
+        db.updateUserProfile(user.id, {passwordHash:hashPassword(password), passwordUpdatedAt:ts});
+        db.revokeOtherSessions(user.id, "", ts);
+        db.clearAuthFailure(authBucket("login",user.id));
+        db.clearAuthFailure(authBucket("change",user.id));
+        db.insertEvent({id:crypto.randomUUID(), user_id:user.id, type:"admin_password_reset", payload:{}, created_at:ts});
+      });
+      db.saveNow();
+      sendJson(res, 200, {ok:true, data:{password}}); return;
+    }
+
     if (req.method === "POST" && url.pathname === "/api/auth/register") {
       const body = await readJsonBody(req);
-      const nickname = cleanNickname(body.nickname);
+      const registrationToken = String(body.registrationToken || "").trim();
+      const linkedRegistration = registrationToken && registrationLinksEnabled ? db.getRegistrationLink(registrationToken) : null;
+      if (registrationToken && !linkedRegistration) {
+        sendJson(res, 403, {ok:false, field:"registrationToken", message:"注册链接无效、已使用或已过期。"}); return;
+      }
+      const experimentRegistration = req.headers['x-study-arm'] === 'assigned' || Boolean(linkedRegistration);
+      const inputNickname = cleanNickname(body.nickname);
+      const nickname = linkedRegistration ? String(linkedRegistration.cqCode).toUpperCase()
+        : experimentRegistration ? inputNickname.toUpperCase() : inputNickname;
       const email = cleanEmail(body.email);
-      const password = String(body.password || "");
+      const code = String(body.inviteCode || "").trim().toLowerCase();
+      const needsInvite = !linkedRegistration && (experimentRegistration || !isLocalDevelopmentRequest(req) || Boolean(code));
+      if (needsInvite && !db.validRegistrationInvite(code)) {
+        sendJson(res, 403, {ok:false, field:"inviteCode", message:"请向实验员领取有效的一次性注册邀请码。"}); return;
+      }
+      const password = body.password;
+      if (experimentRegistration && !linkedRegistration && !/^CQ-[0-9A-F]{20}$/.test(nickname)) {
+        sendJson(res, 400, {ok:false, field:'nickname', message:'请把主试发放的 CQ 编号填在昵称栏。'}); return;
+      }
       if (!nickname && !email) {
         sendJson(res, 400, { ok: false, message: "请至少填写昵称或邮箱。", field: "identity" });
         return;
@@ -5246,43 +5376,35 @@ async function handleApi(req, res, url) {
         sendJson(res, 400, { ok: false, message: "邮箱格式不正确。", field: "email" });
         return;
       }
-      if (!isUsablePassword(password)) {
-        sendJson(res, 400, { ok: false, message: "密码需要 8-72 个字符。", field: "password" });
+      if (!isUsablePassword(password, nickname, email, 12)) {
+        sendJson(res, 400, { ok: false, message: passwordGuidance, field: "password" });
         return;
       }
       const timestamp = nowIso();
       const nicknameNorm = normalizeIdentity(nickname);
       const emailNorm = normalizeEmail(email);
-      const { nicknameOwners, emailOwners } = usersForIdentity(nicknameNorm, emailNorm);
-      const ownerConflict = registrationOwnerConflict(nicknameOwners, emailOwners);
-      if (ownerConflict?.message) {
-        sendJson(res, 409, { ok: false, message: ownerConflict.message, field: ownerConflict.field || "identity" });
-        return;
-      }
-      const legacyAccount = ownerConflict?.owner || null;
-      const participantId = legacyAccount?.id || participantIdForIdentity(nicknameNorm, emailNorm);
+      const conflict = profileConflict(nicknameNorm, emailNorm);
+      if (conflict) { sendJson(res, 409, {ok:false, ...conflict}); return; }
+      const participantId = "participant-" + crypto.randomUUID();
+      let token;
       try {
-        db.upsertUser(participantId, nickname, legacyAccount?.created_at || timestamp, timestamp, {
-          nickname,
-          nicknameNorm,
-          email,
-          emailNorm,
-          passwordHash: hashPassword(password),
-          passwordUpdatedAt: timestamp,
-          profileUpdatedAt: legacyAccount?.profile_updated_at || ""
+        db.authTransaction(() => {
+          if (linkedRegistration) {
+            const consumedCode=db.consumeRegistrationLink(registrationToken);
+            if (consumedCode !== nickname) throw Object.assign(new Error("注册链接无效、已使用或已过期。"),{status:403});
+          } else if (needsInvite) db.consumeRegistrationInvite(code);
+          db.upsertUser(participantId, nickname, timestamp, timestamp, {
+            nicknameNorm, email, emailNorm, passwordHash:hashPassword(password), passwordUpdatedAt:timestamp
+          });
+          if (experimentRegistration) threeArmStudy.claimRegistrationCode(participantId, nickname);
+          token = issueSession(participantId, timestamp);
+          db.insertEvent({id:crypto.randomUUID(), user_id:participantId, type:"register",
+            payload:{nickname, hasEmail:Boolean(email)}, created_at:timestamp});
         });
       } catch (error) {
         if (sendIdentityConstraintError(res, error)) return;
         throw error;
       }
-      const token = issueSession(participantId, timestamp);
-      db.insertEvent({
-        id: crypto.randomUUID(),
-        user_id: participantId,
-        type: legacyAccount ? "register_upgrade" : "register",
-        payload: { nickname, hasEmail: Boolean(email) },
-        created_at: timestamp
-      });
       const user = db.getUser(participantId);
       db.saveNow();
       sendJson(res, 200, { ok: true, participant: publicParticipantForRequest(req,user), token });
@@ -5297,48 +5419,21 @@ async function handleApi(req, res, url) {
         sendJson(res, 400, { ok: false, message: "请填写昵称或邮箱，并输入密码。", field: !identifier ? "identifier" : "password" });
         return;
       }
-      const authLimit = checkAuthAttemptLimit(req, identifier);
-      if (!authLimit.ok) {
-        sendJson(res, 429, {
-          ok: false,
-          message: "尝试次数过多，请稍后再试。",
-          retryAfterSeconds: authLimit.retryAfterSeconds
-        });
-        return;
-      }
       const timestamp = nowIso();
       const user = findUserByIdentifier(identifier);
-      if (!user) {
-        recordFailedAuthAttempt(req, identifier);
-        sendJson(res, 404, {
-          ok: false,
-          code: "account_not_found",
-          field: "identifier",
-          message: "没有找到这个账号，请检查昵称或邮箱，或先注册账号。"
-        });
+      const bucket = authBucket("login", user?.id || normalizeIdentity(identifier));
+      if (authThrottled(res, bucket)) return;
+      const verified = password.length <= 144 && verifyPassword(password, user?.password_hash || dummyPasswordHash);
+      if (!verified || !user?.password_hash) {
+        db.recordAuthFailure(bucket, Date.now(), authAttemptWindowMs);
+        sendJson(res, 401, {ok:false, code:"invalid_credentials", message:"账号或密码不正确。如需恢复原账号，请联系实验员。"});
         return;
       }
-      if (!user.password_hash) {
-        recordFailedAuthAttempt(req, identifier);
-        sendJson(res, 409, {
-          ok: false,
-          code: "password_not_set",
-          field: "identifier",
-          message: "这个历史账号尚未设置密码。请切换到“注册”，使用同一昵称设置密码，原有学习记录会保留。"
-        });
-        return;
+      if (!isUsablePassword(password, user.nickname, user.email)) {
+        db.recordAuthFailure(bucket, Date.now(), authAttemptWindowMs);
+        sendJson(res, 403, {ok:false, message:"原密码安全性不足，请联系实验员核验身份并恢复原账号。"}); return;
       }
-      if (!verifyPassword(password, user.password_hash)) {
-        recordFailedAuthAttempt(req, identifier);
-        sendJson(res, 401, {
-          ok: false,
-          code: "password_incorrect",
-          field: "password",
-          message: "密码不正确，请重新输入。"
-        });
-        return;
-      }
-      clearAuthAttemptLimit(req, identifier);
+      db.clearAuthFailure(bucket);
       db.upsertUser(user.id, user.nickname || "", user.created_at || timestamp, timestamp, {
         nickname: user.nickname || "",
         nicknameNorm: user.nickname_norm || normalizeIdentity(user.nickname || ""),
@@ -5435,22 +5530,24 @@ async function handleApi(req, res, url) {
       const body = await readJsonBody(req);
       const auth = authenticate(req, body);
       if (!auth) { sendJson(res, 401, { ok: false, message: "请先登录。" }); return; }
-      const attemptKey = `password-change:${auth.participant.id}`;
-      const limit = checkAuthAttemptLimit(req, attemptKey);
-      if (!limit.ok) { sendJson(res, 429, { ok: false, message: "尝试次数过多，请稍后再试。", retryAfterSeconds: limit.retryAfterSeconds }); return; }
+      const attemptKey = authBucket("change", auth.participant.id);
+      if (authThrottled(res, attemptKey)) return;
       const currentPassword = String(body.currentPassword || ""), newPassword = String(body.newPassword || "");
       if (!verifyPassword(currentPassword, auth.participant.password_hash)) {
-        recordFailedAuthAttempt(req, attemptKey);
+        db.recordAuthFailure(attemptKey, Date.now(), authAttemptWindowMs);
         sendJson(res, 400, { ok: false, message: "当前密码不正确。" }); return;
       }
-      if (!isUsablePassword(newPassword) || newPassword === currentPassword) {
-        sendJson(res, 400, { ok: false, message: "请设置与原密码不同的 8–72 字符新密码。" }); return;
+      if (!isUsablePassword(newPassword, auth.participant.nickname, auth.participant.email) || newPassword === currentPassword) {
+        sendJson(res, 400, { ok: false, message: "新密码必须与原密码不同。" + passwordGuidance }); return;
       }
       const timestamp = nowIso();
-      db.updateUserProfile(auth.participant.id, { passwordHash: hashPassword(newPassword), passwordUpdatedAt: timestamp });
-      db.revokeOtherSessions(auth.participant.id, auth.token, timestamp);
-      db.insertEvent({ id: crypto.randomUUID(), user_id: auth.participant.id, type: "password_changed", payload: {}, created_at: timestamp });
-      db.saveNow(); clearAuthAttemptLimit(req, attemptKey);
+      db.authTransaction(() => {
+        db.updateUserProfile(auth.participant.id, { passwordHash: hashPassword(newPassword), passwordUpdatedAt: timestamp });
+        db.revokeOtherSessions(auth.participant.id, auth.token, timestamp);
+        db.insertEvent({ id: crypto.randomUUID(), user_id: auth.participant.id, type: "password_changed", payload: {}, created_at: timestamp });
+        db.clearAuthFailure(attemptKey);
+      });
+      db.saveNow();
       sendJson(res, 200, { ok: true, message: "密码已更新，其他登录会话已退出。账号和学习记录保持不变。" }); return;
     }
 
@@ -5682,9 +5779,8 @@ async function handleApi(req, res, url) {
 
     if(req.method==="POST"&&url.pathname==="/api/learning/reset"){const auth=authenticate(req);sendJson(res,auth?403:401,{ok:false,code:"student_reset_disabled",message:auth?"学习记录会持续保存，学生端不提供重置。":"请先登录。"});return;}
     if (req.method === "POST" && url.pathname === "/api/admin/learning/reset") {
-      // Maintenance requires both the administrator secret and a valid learner session.
-      // A student token alone can never invoke this operation, including on localhost.
-      if(!getAdminToken()||req.headers['x-admin-token']!==getAdminToken()){sendJson(res,403,{ok:false,message:"仅管理员可维护学习记录"});return;}
+      const maintenanceAllowed=isSameOriginAdminRequest(req) && Boolean(getAdminToken() && req.headers['x-admin-token']===getAdminToken());
+      if(!maintenanceAllowed){sendJson(res,403,{ok:false,message:"仅管理员可维护学习记录"});return;}
       const body = await readJsonBody(req);
       const auth = authenticate(req, body);
       if (!auth) { sendJson(res, 401, { ok: false, message: "请先登录。" }); return; }
@@ -5984,17 +6080,143 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if(url.pathname.startsWith('/api/admin/study-data/')){
+      require('./lib/study-data-http').serve(req,res,url,{db,checkAdmin,sendJson,channel:teamTest.channel});
+      return;
+    }
+    if(url.pathname.startsWith('/api/three-arm-rater/')){
+      res.setHeader('Cache-Control','no-store');
+      if(!isSameOriginAdminRequest(req)){sendJson(res,403,{ok:false,message:'评分请求来源无效。'});return;}
+      try{
+        const token=bearerToken(req);let data;
+        if(req.method==='GET'&&url.pathname==='/api/three-arm-rater/queue')data=threeArmRaters.queue(token);
+        else if(req.method==='GET'&&url.pathname==='/api/three-arm-rater/packet')data=threeArmRaters.packet(token,url.searchParams.get('case'));
+        else if(req.method==='POST'&&url.pathname==='/api/three-arm-rater/submit')data=threeArmRaters.submit(token,await readJsonBody(req));
+        else {sendJson(res,404,{ok:false,message:'评分接口不存在。'});return;}
+        sendJson(res,200,{ok:true,data});
+      }catch(error){if(!error.status)throw error;sendJson(res,error.status,{ok:false,message:error.message});}return;
+    }
     if(url.pathname.startsWith('/api/admin/three-arm')){
       if(!checkAdmin(req)){sendJson(res,403,{ok:false,message:'需要管理员身份'});return;}
       res.setHeader('Cache-Control','no-store');
       try{let data;
-        if(req.method==='GET'&&url.pathname==='/api/admin/three-arm/consents')data=threeArmStudy.consentRecords();
-        else if(req.method==='GET'&&url.pathname.endsWith('/export'))data={...threeArmStudy.exportData(),regulationTransfer:regulationTransfer.exportRecords()};
+        if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/team-invitation'){
+          const input=await readJsonBody(req);
+          if(teamTest.channel==='jump')throw Object.assign(new Error('请从团队顺序测试或学校管理员页面发链接。'),{status:400});
+          data=teamTest.channel==='sequence'?teamInvitations.issue(threeArmStudy,db,input,basePath):await teamInvitations.issueFromSchool(input);
+        }
+        else if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/wjx-code')data=threeArmStudy.issueConsentCode(await readJsonBody(req));
+        else if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/registration-link'&&registrationLinksEnabled){
+          const consent=threeArmStudy.issueConsentCode(await readJsonBody(req));
+          if(consent.claimed)throw Object.assign(new Error('该 CQ 编号已绑定账号，不能再次生成注册链接。'),{status:409});
+          const expiresMs=Date.now()+24*3600000;
+          const token=db.createRegistrationLink(consent.code,expiresMs);
+          data={...consent,expiresAt:new Date(expiresMs).toISOString(),registrationUrl:`${basePath}/?study=assigned&registration=${encodeURIComponent(token)}`};
+        }
+        else if(req.method==='GET'&&url.pathname==='/api/admin/three-arm/consents')data=threeArmStudy.consentRecords();
+        else if(req.method==='GET'&&url.pathname==='/api/admin/three-arm/raters')data=threeArmRaters.list();
+        else if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/raters')data=threeArmRaters.issue(await readJsonBody(req));
+        else if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/raters/revoke'){const input=await readJsonBody(req);data=threeArmRaters.revoke(input.id);}
+        else if(req.method==='GET'&&url.pathname.endsWith('/catalog'))data=require('./lib/admin-study-catalog').build(db.getDbSync(),threeArmStudy.protocol(),Boolean(teamTest.channel));
+        else if(req.method==='GET'&&url.pathname.endsWith('/regulation-export')){
+          const raw=regulationTransfer.exportRecords();
+          const mode=url.searchParams.get('mode')||'',fingerprint=url.searchParams.get('fingerprint')||'';
+          const purpose=url.searchParams.get('purpose')==='adjudicate'?'adjudicate':'blind',rater=url.searchParams.get('rater')||'';
+          const cohorts=require('./lib/study-cohorts');
+          const allowedRuns=new Map(threeArmStudy.exportData().runs.filter(r=>r.status!=='withdrawn'&&(!mode||cohorts.matchesSource(r,mode,Boolean(teamTest.channel)))&&(!fingerprint||r.protocolFingerprint===fingerprint)).map(r=>[r.id,r]));
+          const filteredSessions=raw.sessions.filter(s=>allowedRuns.has(s.runId));
+          const filteredRatings=raw.ratings.filter(r=>allowedRuns.has(r.runId));
+          const filteredFinals=raw.finalScores.filter(f=>allowedRuns.has(f.runId));
+          const counts=new Map();
+          for(const item of filteredRatings){if(!counts.has(item.runId))counts.set(item.runId,new Set());counts.get(item.runId).add(item.rater);}
+          data={
+            ...raw,
+            sessions:filteredSessions.map(s=>({...s,raterCount:(counts.get(s.runId)||new Set()).size})),
+            ratings:purpose==='adjudicate'?filteredRatings:(rater?filteredRatings.filter(r=>r.rater===rater):[]),
+            finalScores:purpose==='adjudicate'?filteredFinals:filteredFinals.map(f=>({runId:f.runId,status:f.status,behaviorScore:f.behaviorScore,behaviorMaxScore:f.behaviorMaxScore,scenarioScore:f.scenarioScore,scenarioMaxScore:f.scenarioMaxScore}))
+          };
+        }
+        else if(req.method==='GET'&&url.pathname.endsWith('/data-summary')){const bundle=threeArmStudy.exportData();data={...require('./lib/admin-study-catalog').build(db.getDbSync(),bundle.protocol,bundle.dataUse==='team_test'),manifest:bundle.manifest};}
+        else if(req.method==='GET'&&url.pathname.endsWith('/data-table')){
+          const mode=url.searchParams.get('mode'),fingerprint=url.searchParams.get('fingerprint'),table=url.searchParams.get('table');
+          if(!['formal','preview','human_pilot'].includes(mode)||!fingerprint)throw Object.assign(new Error('请选择正式或体验记录以及协议版本'),{status:400});
+          const bundle=threeArmStudy.exportData();
+          if(!bundle.protocols.some(p=>p.fingerprint===fingerprint)||!Object.hasOwn(bundle.tables,table))throw Object.assign(new Error('找不到所选协议或数据表'),{status:404});
+          const ids=new Set(bundle.runs.filter(r=>r.status!=='withdrawn'&&require('./lib/study-cohorts').matchesSource(r,mode,bundle.dataUse==='team_test')&&r.protocolFingerprint===fingerprint).map(r=>r.id));data=bundle.tables[table].filter(r=>ids.has(r.user_id));
+        }
+        else if(req.method==='GET'&&url.pathname.endsWith('/export')){
+          const modeFilter=url.searchParams.get('mode')||'';
+          const cohortFilter=url.searchParams.get('cohort')||'';
+          const fpFilter=url.searchParams.get('fingerprint')||'';
+          const rawBundle=threeArmStudy.exportData();
+          const teamDb=rawBundle.dataUse==='team_test';
+          const {targetDataUse}=require('./lib/three-arm-rater-access').resolveScopeFilters({mode:modeFilter,cohort:cohortFilter,teamDatabase:teamDb});
+          const regRecords=regulationTransfer.exportRecords();
+          const mathRecs=studyMathRatings.exportRecords();
+          const scenarioRecs=studyScenarioRatings.exportRecords();
+          const analysisVersions=require('./lib/analysis-code-version').current(root);
+          const provenance=threeArmRaters.exportProvenance({mode:modeFilter,cohort:cohortFilter,protocolFingerprint:fpFilter});
+          if(!targetDataUse&&!fpFilter){
+            data={...rawBundle,regulationTransfer:regRecords,mathRatings:mathRecs,scenarioRatings:scenarioRecs,raterProvenance:provenance,analysisVersions};
+          }else{
+            const cohortMod=require('./lib/study-cohorts');
+            const filteredRuns=rawBundle.runs.filter((r)=>
+              (!targetDataUse||cohortMod.forRun(r,teamDb)===targetDataUse)
+              &&(!modeFilter||cohortMod.matchesSource(r,modeFilter,teamDb))
+              &&(!fpFilter||r.protocolFingerprint===fpFilter)
+            );
+            const runIds=new Set(filteredRuns.map((r)=>r.id));
+            const filteredTables=Object.fromEntries(Object.entries(rawBundle.tables||{}).map(([name,rows])=>[name,(rows||[]).filter((row)=>!row.user_id||runIds.has(row.user_id))]));
+            const filteredRecords=(rawBundle.records||[]).filter((r)=>runIds.has(r.run_id));
+            const filteredWithdrawn=(rawBundle.withdrawnCounts||[]).filter((row)=>
+              (!targetDataUse||row.dataUse===targetDataUse)
+              &&(!modeFilter||(modeFilter==='preview'?row.dataUse==='team_test':(row.mode==='formal'&&row.dataUse===modeFilter)))
+              &&(!fpFilter||row.protocolFingerprint===fpFilter)
+            );
+            const scopedBundle={
+              ...rawBundle,
+              protocols:fpFilter?(rawBundle.protocols||[]).filter((p)=>p.fingerprint===fpFilter):rawBundle.protocols,
+              runs:filteredRuns,
+              records:filteredRecords,
+              tables:filteredTables,
+              withdrawnCounts:filteredWithdrawn,
+              phaseHelpSummaries:(rawBundle.phaseHelpSummaries||[]).filter((s)=>runIds.has(s.runId))
+            };
+            data={
+              ...scopedBundle,
+              manifest:require('./lib/three-arm-data-summary').build(scopedBundle,nowIso()),
+              regulationTransfer:{
+                ...regRecords,
+                sessions:(regRecords.sessions||[]).filter((s)=>runIds.has(s.runId)),
+                ratings:(regRecords.ratings||[]).filter((r)=>runIds.has(r.runId)),
+                finalScores:(regRecords.finalScores||[]).filter((f)=>runIds.has(f.runId))
+              },
+              mathRatings:{
+                ratings:(mathRecs.ratings||[]).filter((r)=>runIds.has(r.runId)),
+                finalScores:(mathRecs.finalScores||[]).filter((f)=>runIds.has(f.runId))
+              },
+              scenarioRatings:{
+                ratings:(scenarioRecs.ratings||[]).filter((r)=>runIds.has(r.runId)),
+                finalScores:(scenarioRecs.finalScores||[]).filter((f)=>runIds.has(f.runId))
+              },
+              raterProvenance:provenance,
+              analysisVersions
+            };
+          }
+        }
+        else if(req.method==='GET'&&url.pathname.endsWith('/analysis'))data=require('./lib/three-arm-analysis').build({...threeArmStudy.exportData(),regulationTransfer:regulationTransfer.exportRecords(),mathRatings:studyMathRatings.exportRecords(),scenarioRatings:studyScenarioRatings.exportRecords()},{mode:url.searchParams.get('mode')||'formal',protocolFingerprint:url.searchParams.get('fingerprint')||undefined});
+        else if(req.method==='GET'&&url.pathname.endsWith('/scenario-rating'))data=studyScenarioRatings.packet(url.searchParams.get('runId'),url.searchParams.get('itemId'),{purpose:url.searchParams.get('purpose')==='adjudicate'?'adjudicate':'blind',rater:url.searchParams.get('rater')||''});
+        else if(req.method==='POST'&&url.pathname.endsWith('/scenario-rating'))data=studyScenarioRatings.rate(await readJsonBody(req));
+        else if(req.method==='POST'&&url.pathname.endsWith('/scenario-finalize'))data=studyScenarioRatings.finalize(await readJsonBody(req));
+        else if(req.method==='GET'&&url.pathname.endsWith('/math-rating'))data=studyMathRatings.packet(url.searchParams.get('runId'),url.searchParams.get('recordId'),{purpose:url.searchParams.get('purpose')==='adjudicate'?'adjudicate':'blind',rater:url.searchParams.get('rater')||''});
+        else if(req.method==='POST'&&url.pathname.endsWith('/math-rating')){const input=await readJsonBody(req);threeArmRaters.assertAdminRating(input,'math');data=studyMathRatings.rate(input);}
+        else if(req.method==='POST'&&url.pathname.endsWith('/math-finalize')){const input=await readJsonBody(req);threeArmRaters.assertAdminFinalize(input,'math');data=studyMathRatings.finalize(input);}
         else if(req.method==='GET'&&url.pathname.endsWith('/regulation-rating'))data=regulationTransfer.ratingPacket(url.searchParams.get('runId'));
-        else if(req.method==='POST'&&url.pathname.endsWith('/regulation-rating')){const input=await readJsonBody(req);data=regulationTransfer.rate(input.runId,input);}
+        else if(req.method==='POST'&&url.pathname.endsWith('/regulation-rating')){const input=await readJsonBody(req);threeArmRaters.assertAdminRating(input,'regulation');data=regulationTransfer.rate(input.runId,input);}
+        else if(req.method==='POST'&&url.pathname.endsWith('/regulation-finalize')){const input=await readJsonBody(req);threeArmRaters.assertAdminFinalize(input,'regulation');data=regulationTransfer.finalize(input.runId,input);}
         else if(req.method==='GET'&&url.pathname.endsWith('/replay'))data=threeArmStudy.replay({mode:url.searchParams.get('mode')||'formal',fingerprint:url.searchParams.get('fingerprint')||undefined});
         else if(req.method==='GET'&&url.pathname.endsWith('/timeline'))data=require('./lib/study-interaction-timeline').build(threeArmStudy.exportData(),{mode:url.searchParams.get('mode')||'formal',protocolFingerprint:url.searchParams.get('fingerprint'),runId:url.searchParams.get('runId')||undefined});
-        else if(req.method==='GET'&&url.pathname.endsWith('/rating'))data=threeArmStudy.ratingCases();
+        else if(req.method==='GET'&&url.pathname.endsWith('/rating'))data=threeArmStudy.ratingCases({mode:url.searchParams.get('mode')||undefined,fingerprint:url.searchParams.get('fingerprint')||undefined,purpose:url.searchParams.get('purpose')==='adjudicate'?'adjudicate':'blind',rater:url.searchParams.get('rater')||''});
         else if(req.method==='POST'&&url.pathname.endsWith('/rating'))data=threeArmStudy.rateJudgment(await readJsonBody(req));
         else if(req.method==='POST'&&url.pathname.endsWith('/baseline'))data=threeArmStudy.approveBaseline(await readJsonBody(req));
         else if(req.method==='POST'&&url.pathname.endsWith('/observation')){
@@ -6004,19 +6226,38 @@ async function handleApi(req, res, url) {
           if(previous&&(previous.category!==input.category||previous.operator!==String(input.operator).trim().slice(0,100)||previous.note!==String(input.note).trim().slice(0,2000)))throw Object.assign(new Error('该记录已保存且内容不同，请刷新后核对，勿覆盖原记录'),{status:409});
           data=threeArmStudy.record(run.id,'staff_observation',input.requestId,{category:input.category,operator:String(input.operator).trim().slice(0,100),note:String(input.note).trim().slice(0,2000),reportedAt:String(input.reportedAt||'').slice(0,40)});
         }
-        else if(req.method==='GET')data={protocol:threeArmStudy.protocol()};
+        else if(req.method==='GET')data={protocol:threeArmStudy.protocol(),registrationLinksEnabled};
         else throw Object.assign(new Error('接口不存在'),{status:404});
         sendJson(res,200,{ok:true,data});
       }catch(e){sendJson(res,e.status||400,{ok:false,message:e.message});}return;
+    }
+    if(url.pathname==='/api/rehearsal/start'&&req.method==='POST'){
+      if(!canUseTestChannel(req)||!rehearsal.local(req)){sendJson(res,404,{ok:false});return;}
+      const input=await readJsonBody(req),arm=['A','B','C'].includes(input.arm)?input.arm:'B';
+      const round=/^[a-f0-9-]{36}$/.test(input.round||'')?input.round:crypto.randomUUID();
+      const id='reviewer-local-'+arm+'-'+round,at=nowIso();
+      if(!db.getUser(id))db.upsertUser(id,'教师体验 '+arm,at,at,{nicknameNorm:id,email:'',emailNorm:'',passwordHash:''});
+      const account=db.getUser(id),token=issueSession(id,at);let run=threeArmStudy.resolve(account,arm);
+      if(run.protocolFingerprint!==threeArmStudy.protocol().fingerprint)run=threeArmStudy.startCurrentPreview(account,run.id);
+      sendJson(res,200,{ok:true,token,participant:{...safePublicParticipant(account),participantId:run.id,study:threeArmStudy.publicRun(run)}});return;
     }
     if(url.pathname.startsWith('/api/study/')){
       res.setHeader('Cache-Control','no-store');
       try{
         const auth=authenticate(req);if(!auth){sendJson(res,401,{ok:false,message:'请先登录'});return;}
-        const user=auth.participant.id,generation=db.currentLearningGeneration(user),run=threeArmStudy.get(user);
+        const user=auth.participant.id,run=threeArmStudy.get(user);
+        if(run?.status==='withdrawn'){
+          if(req.method==='GET'&&url.pathname==='/api/study/state'){
+            sendJson(res,200,{ok:true,data:{run:{...threeArmStudy.publicRun(run),regulationActive:false},withdrawn:true,
+              preparation:{stage:'withdrawn'},orientation:null,posttestComplete:false,probe:null,judgment:null,regulation:null,
+              finalFeedback:{available:false,reason:'你已退出本次研究，当前学习轮次已结束。'}}});return;
+          }
+          sendJson(res,409,{ok:false,code:'study_withdrawn',message:'你已退出本次研究，当前学习轮次已结束。'});return;
+        }
+        const generation=db.currentLearningGeneration(user);
         const body=req.method==='POST'?await readJsonBody(req):{};
         if(url.pathname==='/api/study/enrollment-document'&&req.method==='GET'){
-          sendJson(res,200,{ok:true,data:threeArmStudy.consentStatus(null)});return;
+          sendJson(res,200,{ok:true,data:{...threeArmStudy.consentStatus(null),registrationReady:Boolean(threeArmStudy.registrationCodeForOwner(user))}});return;
         }
         if(url.pathname==='/api/study/enroll'&&req.method==='POST'){
           sendJson(res,200,{ok:true,data:threeArmStudy.publicRun(threeArmStudy.enroll(auth.account,body))});return;
@@ -6030,6 +6271,13 @@ async function handleApi(req, res, url) {
           if(body.previousRunId!==user)throw Object.assign(new Error('当前体验轮次已变化，请重新打开'),{status:409});
           sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.startCurrentPreview(auth.account,user))}});return;
         }
+        if(url.pathname==='/api/study/rehearse'&&req.method==='POST'){
+          if(!canUseTestChannel(req)||!rehearsal.local(req)||!rehearsal.is(run))throw Object.assign(new Error('只在本地审核环境开放'),{status:403});
+          cancelLearnerSupport(user,generation);
+          if(body.destination==='regulation')regulationTransfer.resumeRehearsal(user);else if(regulationTransfer.protects(user))regulationTransfer.endRehearsal(user);
+          const active=activeProactiveOutcomeSession(user);if(active)db.expireProactiveOutcomeSession({userId:user,sessionId:active.id,reason:'review_navigation',endedAt:nowIso()});
+          sendJson(res,200,{ok:true,data:threeArmStudy.rehearse(user,body.destination)});return;
+        }
         recordFirstSessionLimit(user);
         if(url.pathname==='/api/study/regulation'){
           if(req.method==='POST'&&body.action==='start'&&!regulationTransfer.protects(user)){
@@ -6039,27 +6287,39 @@ async function handleApi(req, res, url) {
           sendJson(res,200,{ok:true,data:req.method==='POST'?regulationTransfer.action(user,body):regulationTransfer.state(user)});return;
         }
         if(req.method==='POST'&&url.pathname!=='/api/study/judgment')assertFirstSessionOpen(user);
-        const cycles=publicSupportCycles(user,generation);
+        const cycles=publicSupportCycles(user,generation,{deliver:false});
         if(url.pathname==='/api/study/state'&&req.method==='GET'){
           const feedback=studyFinalFeedback(user);
-          sendJson(res,200,{ok:true,data:{run:{...threeArmStudy.publicRun(run),regulationActive:regulationTransfer.protects(user)},preparation:ordinaryPreparation(user),posttestComplete:proactiveAssessmentCompletion(user,'post').ready,probe:threeArmStudy.probe(user,cycles),judgment:run.regulationVersion?null:threeArmStudy.judgmentState(user),regulation:run.regulationVersion?regulationTransfer.state(user):null,finalFeedback:{available:feedback.available,reason:feedback.available?'独立任务已结束，可以查看教学反馈。':feedback.reason}}});return;
+          sendJson(res,200,{ok:true,data:{run:{...threeArmStudy.publicRun(run),regulationActive:regulationTransfer.protects(user)},preparation:ordinaryPreparation(user),orientation:threeArmStudy.orientation(user),posttestComplete:proactiveAssessmentCompletion(user,'post').ready,probe:threeArmStudy.probe(user,cycles),judgment:run.regulationVersion?null:threeArmStudy.judgmentState(user),regulation:run.regulationVersion?regulationTransfer.state(user):null,finalFeedback:{available:feedback.available,reason:feedback.available?'独立任务已结束，可以查看教学反馈。':feedback.reason}}});return;
         }
         if(url.pathname==='/api/study/final-feedback'&&req.method==='GET'){
           const feedback=studyFinalFeedback(user);
           sendJson(res,feedback.available?200:409,{ok:feedback.available,...(feedback.available?{data:feedback}:{code:'study_feedback_locked',message:feedback.reason})});return;
         }
+        if(url.pathname==='/api/study/orientation'&&req.method==='POST'){
+          if(!['orientation','configuration','ready'].includes(ordinaryPreparation(user).stage))throw Object.assign(new Error('请先完成基线问卷和数学前测'),{status:409});
+          const orientation=threeArmStudy.completeOrientation(user,body);
+          sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.get(user)),orientation,preparation:ordinaryPreparation(user)}});return;
+        }
+        if(url.pathname==='/api/study/configuration-time'&&req.method==='POST'){
+          if(!['open','pause'].includes(body.action))throw Object.assign(new Error('配置计时操作无效'),{status:400});
+          if(body.action==='open'&&!rehearsal.is(run)&&ordinaryPreparation(user).stage!=='configuration'&&!run.pendingConfiguration)throw Object.assign(new Error('当前不是配置环节'),{status:409});
+          const timing=threeArmStudy.configurationTime(user,body);
+          sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.get(user)),timing,preparation:ordinaryPreparation(user)}});return;
+        }
         if(url.pathname==='/api/study/confirm-defaults'&&req.method==='POST'){
-          if(run.arm!=='A'||ordinaryPreparation(user).stage!=='configuration')throw Object.assign(new Error('请先完成前测，再确认本组默认设置'),{status:409});
+          if(run.arm!=='A'||(!rehearsal.is(run)&&ordinaryPreparation(user).stage!=='configuration'))throw Object.assign(new Error('请先完成前测，再确认本组默认设置'),{status:409});
           sendJson(res,200,{ok:true,data:threeArmStudy.publicRun(threeArmStudy.confirm(user))});return;
         }
         if(url.pathname==='/api/study/survey'){
           const stage=String(body.stage||url.searchParams.get('stage')||'');
-          if(req.method==='POST'&&stage==='final'&&!proactiveAssessmentCompletion(user,'post').ready)throw Object.assign(new Error('请先完成后测'),{status:409});
+          if(stage==='followup'&&!rehearsal.is(run)&&!['submitted','expired'].includes(regulationTransfer.completionStatus(user)))throw Object.assign(new Error('请先完成三天后的调节任务'),{status:409});
+          if(req.method==='POST'&&stage==='final'&&!rehearsal.is(run)&&!proactiveAssessmentCompletion(user,'post').ready)throw Object.assign(new Error('请先完成后测'),{status:409});
           const data=req.method==='POST'?threeArmStudy.submitSurvey(user,stage,body):{run:threeArmStudy.publicRun(threeArmStudy.get(user)),items:threeArmStudy.surveyItems(user,stage),saved:threeArmStudy.readRecord(user,'survey',stage)};
           sendJson(res,200,{ok:true,data});return;
         }
         if(url.pathname==='/api/study/judgment'){
-          if(run.regulationVersion)throw Object.assign(new Error('本轮使用14分钟调节任务，请从后续任务进入。'),{status:409});
+          if(run.regulationVersion)throw Object.assign(new Error('本轮使用新情境调节任务，请从后续任务进入。'),{status:409});
           if(req.method==='POST'&&body.action==='start'){if(pilotProtection(user,generation))throw Object.assign(new Error('请先完成当前独立测量'),{status:409});cancelLearnerSupport(user,generation);}
           sendJson(res,200,{ok:true,data:req.method==='POST'?threeArmStudy.judgment(user,body):threeArmStudy.judgmentState(user)});return;
         }
@@ -6069,17 +6329,35 @@ async function handleApi(req, res, url) {
           if(!previous||previous.ownerId!==auth.account.id)throw Object.assign(new Error('没有可查看的上一轮记录'),{status:404});
           sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(previous),readOnly:true,results:db.getQuizResultsByUser(previous.id).map(assessmentReceipt)}});return;
         }
+        if(url.pathname==='/api/study/followup-focus'&&req.method==='POST'){
+          const phase=String(body.phase||''),event=String(body.event||''),eventId=String(body.eventId||'');
+          if(!optionOrder.enabled(run)||!['retention','transfer','regulation','followup'].includes(phase)
+            || !['visible','hidden','blur','focus'].includes(event)||!/^[-a-f0-9]{36}$/i.test(eventId))
+            throw Object.assign(new Error('随访记录格式有误。'),{status:400});
+          const outcome=proactiveOutcomeState(user,proactiveStudyConfig.chapterId);
+          if(!rehearsal.is(run)&&(!outcome.retentionWindow?.unlockAt||Date.now()<Date.parse(outcome.retentionWindow.unlockAt)))
+            throw Object.assign(new Error('随访尚未开放。'),{status:409});
+          threeArmStudy.record(user,'followup_focus',eventId,{phase,event});
+          sendJson(res,200,{ok:true});return;
+        }
+        if(url.pathname==='/api/study/phase-effort'&&req.method==='POST'){
+          sendJson(res,200,{ok:true,data:threeArmStudy.phaseEffort(user,body)});return;
+        }
+        if(url.pathname==='/api/study/phase-clock'&&req.method==='POST'){
+          sendJson(res,200,{ok:true,data:threeArmStudy.phaseClock(user,body.unitId)});return;
+        }
         if(url.pathname==='/api/study/review'&&req.method==='GET'){
+          if(optionOrder.enabled(run)&&!rehearsal.is(run)&&!threeArmStudy.readRecord(user,'phase_effort','S1'))throw Object.assign(new Error('请先完成第一阶段的心理努力评分。'),{status:409,code:'study_phase_effort_required'});
           const results=db.getQuizResultsByUser(user),submitted=studyStages.order.filter(id=>studyStages.completed({points:[id]},results)).map(id=>id+'-formative');
           if(proactiveAssessmentCompletion(user,'pre').ready)submitted.push('V14-C1-pre');
           if(proactiveAssessmentCompletion(user,'post').ready)submitted.push('V14-C1-post');
           const current=parseStoredJson(db.getLearningSnapshotState(user,nowIso()).snapshot?.data||'{}',{}).currentUnitId||'';
           const window=studyStages.reviewWindow(run,submitted,current);
-          if(!window.allowed)throw Object.assign(new Error(window.message),{status:409});
+          if(!window.allowed&&!rehearsal.is(run))throw Object.assign(new Error(window.message),{status:409});
           sendJson(res,200,{ok:true,data:threeArmStudy.review(user,cycles)});return;
         }
         if(url.pathname==='/api/study/review'&&req.method==='POST'){
-          if(body.stage==='final'&&!proactiveAssessmentCompletion(user,'post').ready)throw Object.assign(new Error('请先完成后测，再回顾两阶段学习'),{status:409});
+          if(body.stage==='final'&&!rehearsal.is(run)&&!proactiveAssessmentCompletion(user,'post').ready)throw Object.assign(new Error('请先完成后测，再回顾两阶段学习'),{status:409});
           sendJson(res,200,{ok:true,data:threeArmStudy.completeReview(user,body,cycles)});return;
         }
         if(url.pathname==='/api/study/review-pulse'&&req.method==='POST'){
@@ -6092,7 +6370,7 @@ async function handleApi(req, res, url) {
           sendJson(res,200,{ok:true,data:threeArmStudy.claimProbe(user,body,cycles)});return;
         }
         sendJson(res,404,{ok:false,message:'实验接口不存在'});
-      }catch(e){sendJson(res,e.status||400,{ok:false,message:e.message,...(e.code?{code:e.code}:{})});}return;
+      }catch(e){sendJson(res,e.status||400,{ok:false,message:e.message,...(e.code?{code:e.code}:{}),...(e.itemFeedback?{itemFeedback:e.itemFeedback}:{})});}return;
     }
     if(url.pathname==='/api/learning/entry'&&req.method==='POST'){
       const auth=authenticate(req);if(!auth){sendJson(res,401,{ok:false,message:'请先登录'});return;}
@@ -6107,7 +6385,7 @@ async function handleApi(req, res, url) {
         const run=threeArmStudy.get(user);
         const window=threeArmStudy.editWindow(run,snapshot,pilotProtection(user,generation))||require('./lib/learner-journey').editWindow(e,snapshot,db.getQuizResultsByUser(user));
         const preparation=ordinaryPreparation(user);
-        const enabled=researchControlStore.canEdit(user)&&(!preparation.required||!['entry','baseline','pretest'].includes(preparation.stage))&&(!e||(e.status==='active'&&e.generation===generation&&e.arm==='configurable'&&['configuration','ready'].includes(e.stage)))&&window.allowed;
+        const enabled=researchControlStore.canUseSupport(user)&&(!preparation.required||!['entry','baseline','pretest','orientation'].includes(preparation.stage))&&(!e||(e.status==='active'&&e.generation===generation&&e.arm==='configurable'&&['configuration','ready'].includes(e.stage)))&&window.allowed;
         if(req.method==='POST'){
           assertFirstSessionOpen(user);
           if(!enabled)throw Object.assign(new Error(preparation.stage==='pretest'?'请先完成知识前测，再设置学习方式。':window.message||'当前预试条件不能修改学习偏好'),{status:403});
@@ -6200,7 +6478,7 @@ async function handleApi(req, res, url) {
       const auth=authenticate(req);
       if(!auth){sendJson(res,401,{ok:false,message:"请先登录。"});return;}
       const user=auth.participant.id,generation=db.currentLearningGeneration(user);
-      if(!researchControlStore.canEdit(user)){sendJson(res,403,{ok:false,message:"当前协议未开放多目标支持；正式研究需另行冻结条件。"});return;}
+      if(!researchControlStore.canUseSupport(user)){sendJson(res,403,{ok:false,message:"当前协议未开放多目标支持；正式研究需另行冻结条件。"});return;}
       if(req.method==="GET"){
         const protectedMeasure=activeProactiveOutcomeSession(user)||mainLearningStudy.manages(user)||studyWorkbench.protects(user);
         sendJson(res,200,{ok:true,data:{cycles:protectedMeasure?[]:publicSupportCycles(user,generation),goals:supportGoals.GOALS,strategies:supportGoals.STRATEGIES,needs:supportGoals.NEEDS}});return;
@@ -6208,7 +6486,7 @@ async function handleApi(req, res, url) {
       const body=await readJsonBody(req),scope=boundedLearningText(body.scope,180),unitId=boundedLearningText(body.unitId,180);
       if(rejectUnpreparedLearner(res,user))return;
       try {
-        if(pilotStudy.activeProbe(user,generation)&&["report","advance"].includes(body.action))throw Object.assign(new Error("请先回答或跳过这次预试记录，再继续请求帮助。"),{status:409});
+        if(pilotStudy.activeProbe(user,generation)&&(["report","advance"].includes(body.action)||(body.action==='feedback'&&body.requestMore===true)))throw Object.assign(new Error("请先回答或跳过这次预试记录，再继续请求帮助。"),{status:409});
         const resolved=learningAssistant.resolveAssistantContext({index:assistantIndexForUser(auth.participant.id),chapterId:proactiveStudyConfig.chapterId,
           unitId,sceneType:boundedLearningText(body.sceneType,80),contextRef:{kind:"lesson",scope:"lesson"},quizSubmitted:false});
         if(resolved.isQuiz || (resolved.unit.knowledgePointId||resolved.unit.id)!==scope || !supportGoals.CURRICULUM[scope])throw Object.assign(new Error("请在对应知识点的学习任务中使用帮助"),{status:409});
@@ -6217,44 +6495,64 @@ async function handleApi(req, res, url) {
           || db.listProactivePolicyStates(user,proactiveStudyConfig.experimentId).some(hasPendingProactiveCheck));
         const finishingCheck=["submit_check","skip_check"].includes(body.action);
         if(protectedNow() && (!finishingCheck || activeProactiveOutcomeSession(user) || mainLearningStudy.manages(user) || studyWorkbench.protects(user)))throw Object.assign(new Error("独立测量期间暂停学习帮助"),{status:409});
+        if(body.action==='tool'&&(supportCycles.protects(user,generation)||regulationTransfer.protects(user)))throw Object.assign(new Error('独立测量期间暂停学习辅助操作'),{status:409});
         const record=researchControlStore.read(user),profile={...researchControls.defaults,...record?.profile},revision=record?.revision||0;
-        const adapter=proactivePolicy.adapterForChapter(proactiveStudyConfig.chapterId);
-        supportCycles.leaveScene(user,scope,generation,boundedLearningText(body.sceneType,80)||'slide');
+        const adapter=verificationAdapter(proactiveStudyConfig.chapterId,user);
         let cycle;
         if(body.action==="report") {
           if(learnerEnrollment(user)?.experiencePolicy && !body.inquiryId)throw Object.assign(new Error('请在知点当前的询问中选择你需要的帮助。'),{status:409});
-          if(supportCycles.protects(user,generation))throw Object.assign(new Error("请先完成或跳过独立检查"),{status:409});
+          if(supportCycles.protects(user,generation))throw Object.assign(new Error("请先完成独立检查，或结束本轮帮助"),{status:409});
           cycle=supportCycles.report(user,scope,generation,{...body,sceneType:body.sceneType||'slide'},profile,revision);
           db.closeOpenProactiveInterventionsForUser({userId:user,experimentId:proactiveStudyConfig.experimentId,
             resolution:"ignored",resolvedAt:nowIso(),followupOutcome:{outcome:"student_confirmed_different_support"}});
         } else if(body.action!=="advance") {
           const owned=supportCycles.current(user,scope,generation);
           if(!owned || owned.id!==body.id)throw Object.assign(new Error("帮助记录与当前知识点不匹配"),{status:409});
+          if(body.action==='tool'&&owned.profileRevision!==revision)throw Object.assign(new Error('设置已变化，请先打开当前学习帮助。'),{status:409});
           if(body.action==="start_check" && supportCycles.protects(user,generation))throw Object.assign(new Error("请先完成已有的独立检查"),{status:409});
           cycle=supportCycles.act(user,body.id,generation,body,{adapter});
           if(cycle.checkResult && finishingCheck)agentRuntime.remember({user,scope,generation,sourceId:`support-cycle:${cycle.id}:${cycle.checkResult.checkId}`,
             outcome:{...cycle.checkResult,success:cycle.checkResult.correct},reviewHours:profile.reviewAfterHours});
         }
-        if(["report","advance"].includes(body.action)) {
+        const requestedFollowup=body.action==='feedback'&&cycle?.status==='queued'&&Boolean(cycle.followupRequestedAt);
+        const supportModelKey=JSON.stringify([user,scope,generation]);
+        if(body.action==='close'){
+          const active=activeSupportModelRequests.get(supportModelKey);
+          if(active&&active.cycleId===cycle?.id)active.controller.abort(Object.assign(new Error('Help round closed'),{code:'MODEL_CANCELLED',name:'AbortError'}));
+        }
+        if(["report","advance"].includes(body.action)||requestedFollowup) {
           const pendingInquiry=supportCycles.current(user,scope,generation);
+          const explicitRequest=body.action==='report'||Boolean(pendingInquiry?.followupRequestedAt);
           if(body.action==="advance"&&pendingInquiry?.status==="awaiting_confirmation"){
-            const fresh=proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:pendingInquiry.inquiry.basis==="repeated_task_failures"?"task_difficulty":"quiet_dwell"},policyState:{},now:Date.now()});
+            const basis=pendingInquiry.inquiry.basis;
+            const fresh=proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:['repeated_task_failures','core_task_error'].includes(basis)?"task_difficulty":"quiet_dwell"},policyState:{},now:Date.now()});
             const disabled=proactiveStudentPreference(user,scope)==="off"||!require('./lib/support-cycle').inquiryAllowed(profile,pendingInquiry.inquiry)
               ||proactiveStudyConfig.mode!=="active"||proactiveExperimentRuntime()?.status==="paused";
             const latestCheck=agentRuntime.state(user,generation).memory.find(r=>r.scope===scope);
-            const resolvedGap=fresh.commonProbe?.correct===true||Boolean(latestCheck?.payload.outcome.success===true&&Date.parse(latestCheck.created_at)>Date.parse(pendingInquiry.createdAt))||(pendingInquiry.inquiry.basis==="unresolved_recorded_answer"&&Number(fresh.confirmedGapCount||0)===0)||(pendingInquiry.inquiry.basis==="repeated_task_failures"&&Number(fresh.assistedTaskFailures||0)<2);
+            const optional=['reflection_opportunity','enrichment_opportunity'].includes(pendingInquiry.inquiry.purpose);
+            const task=fresh.classroomOpportunity;
+            const nativeV2=require('./lib/proactive-policy/classroom-opportunity-rules').isNativeV2(task);
+            const stageRecovered=nativeV2
+              ? task.latestCorrect===true&&task.stageId===pendingInquiry.inquiry.stage?.stageId&&task.latestAt>Date.parse(pendingInquiry.createdAt)
+              : task?.correct===true;
+            const resolvedGap=!optional&&(fresh.commonProbe?.correct===true||Boolean(latestCheck?.payload.outcome.success===true&&Date.parse(latestCheck.created_at)>Date.parse(pendingInquiry.createdAt))||(basis==="unresolved_recorded_answer"&&Number(fresh.confirmedGapCount||0)===0)||(basis==="repeated_task_failures"&&Number(fresh.assistedTaskFailures||0)<2)||(basis==='core_task_error'&&stageRecovered));
             if(disabled||resolvedGap||revision!==pendingInquiry.profileRevision)supportCycles.retractInquiry(user,scope,generation,
-              disabled?"student_or_protocol_disabled":resolvedGap?"evidence_resolved":"configuration_changed");
+              disabled?"student_or_protocol_disabled":revision!==pendingInquiry.profileRevision?"configuration_changed":"evidence_resolved");
           }
           const budget=checkAssistantRateLimit(user);
           if(!budget.ok)throw Object.assign(new Error("请求较频繁，请稍后再试"),{status:429});
           let automaticBudgetReserved=false;
-          cycle=await supportCycles.advance(user,scope,generation,{
+          const modelController=new AbortController();
+          const cancelModel=()=>{if(!res.writableEnded)modelController.abort(Object.assign(new Error('Learner request disconnected'),{code:'MODEL_CANCELLED',name:'AbortError'}));};
+          res.once('close',cancelModel);if(res.destroyed)cancelModel();
+          try{cycle=await supportCycles.advance(user,scope,generation,{
             guard:()=>{
-              const fresh=supportCycles.current(user,scope,generation), explicit=body.action==="report";
-              const evidence=proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:"quiet_dwell"},sceneType:body.sceneType,policyState:{},now:Date.now()});
+              const fresh=supportCycles.current(user,scope,generation), explicit=explicitRequest;
+              // A student-confirmed request already supplies the explicit boundary.
+              // Only automatic delivery needs to rebuild the courseware evidence.
+              const evidence=explicit?null:proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:"quiet_dwell"},sceneType:body.sceneType,policyState:{},now:Date.now()});
               return {protected:protectedNow() || supportCycles.protects(user,generation),
-                contextKey:(()=>{const raw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;const s=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};return `${s.currentUnitId||scope}:${s.learningSurface==='slide'?'slide':s.selectedKnowledgeScenes?.[s.currentUnitId]||body.sceneType||'slide'}`;})(),
+                contextKey:(()=>{const raw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;const s=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};return s.currentUnitId||scope;})(),
                 boundaryToken:explicit ? `explicit:${fresh?.id}` : evidence.boundaryToken,
                 profileRevision:researchControlStore.read(user)?.revision||0,
                 disabled:db.currentLearningGeneration(user)!==generation || proactiveStudyConfig.mode!=="active" || proactiveExperimentRuntime()?.status==="paused"
@@ -6264,20 +6562,22 @@ async function handleApi(req, res, url) {
             },
             memory:agentRuntime.state(user,generation).memory.filter(r=>r.scope===scope).slice(0,3).map(r=>({sourceId:r.source_id,outcome:r.payload.outcome,at:r.created_at})),
             generate:async input=>{
+              if(modelController.signal.aborted)throw modelController.signal.reason;
               const at=new Date(), live=assistantProviderInfo().live;
-              if(body.action!=="report" && !consumeAssistantInterventionBudget(user,at).ok)throw Object.assign(new Error("今日主动建议预算已用完，可以主动选择当前需要"),{status:429});
-              automaticBudgetReserved=body.action!=="report";
+              if(!explicitRequest && !consumeAssistantInterventionBudget(user,at).ok)throw Object.assign(new Error("今日主动建议预算已用完，可以主动选择当前需要"),{status:429});
+              automaticBudgetReserved=!explicitRequest;
               const reserved=assistantRequestConsumesQuota();
               if(reserved && !consumeAssistantQuota(user,at).ok)throw Object.assign(new Error("今日模型调用额度已用完，请稍后再试"),{status:429});
-              const content=await supportGoals.generateSupport(input,{complete:llm.completeChat,live,model:process.env.LEARNING_ASSISTANT_MODEL});
-              if(reserved && content.audit.fallback)releaseAssistantQuota(user,at);
-              return content;
+              let content;
+              activeSupportModelRequests.set(supportModelKey,{user,cycleId:supportCycles.current(user,scope,generation)?.id,controller:modelController});
+              try{content=await supportGoals.generateSupport(input,{complete:llm.completeChat,live,model:process.env.LEARNING_ASSISTANT_MODEL,signal:modelController.signal,configErrorCode:llm.runtimeInfo().configErrorCode});return content;}
+              finally{if(activeSupportModelRequests.get(supportModelKey)?.controller===modelController)activeSupportModelRequests.delete(supportModelKey);if(reserved&&(!content||content.audit.fallback))releaseAssistantQuota(user,at);}
             }
-          });
+          });}finally{res.removeListener('close',cancelModel);}
         }
         const cycles=publicSupportCycles(user,generation);
         db.saveNow();sendJson(res,200,{ok:true,data:{cycle:cycles.find(c=>c.id===cycle?.id)||null,cycles}});
-      }catch(error){sendJson(res,error.status||400,{ok:false,message:error.message});}return;
+      }catch(error){if(!res.destroyed&&!res.writableEnded)sendJson(res,error.status||400,{ok:false,code:error.code||undefined,message:error.message});}return;
     }
 
     if (["GET","POST"].includes(req.method) && url.pathname === "/api/learning/agent-runtime") {
@@ -6374,6 +6674,9 @@ async function handleApi(req, res, url) {
       }
       const action = boundedLearningText(body.action, 40).toLowerCase();
       const recordedAt = nowIso();
+      if(action!=='withdraw'&&threeArmStudy.protects(auth.participant.id)){
+        sendJson(res,409,{ok:false,code:'configuration_judgment_protected',message:'配置判断任务期间暂停其他研究操作。'});return;
+      }
       if (action === "enroll") {
         const existing = proactiveParticipationForUser(
           auth.participant.id,
@@ -6481,6 +6784,10 @@ async function handleApi(req, res, url) {
         const withdrawalReason = withdrawalReasons.has(requestedReason)
           ? requestedReason
           : "student_withdrawal";
+        // Only the explicitly selected, authenticated study run is ended.
+        // Ordinary-course withdrawal must not accidentally end another run
+        // owned by the same account.
+        const withdrawnStudyRun=auth.study?threeArmStudy.withdraw(auth.study.id,{at:recordedAt,reason:withdrawalReason}):null;
         const withdrawal = db.withdrawProactiveParticipation({
           user_id: auth.participant.id,
           experiment_id: proactiveStudyConfig.experimentId,
@@ -6492,7 +6799,10 @@ async function handleApi(req, res, url) {
           created_at: recordedAt,
           updated_at: recordedAt
         });
-        const closure = withdrawal.idempotent
+        if (withdrawnStudyRun) {
+          regulationTransfer.withdraw(withdrawnStudyRun.id, recordedAt);
+        }
+        const closure = withdrawal.idempotent&&!withdrawnStudyRun
           ? {
               closedInterventions: 0,
               closedLifecycleEpisodes: 0,
@@ -6500,7 +6810,7 @@ async function handleApi(req, res, url) {
             }
           : closeProactiveSupportForStudyWithdrawal(
               auth.participant.id,
-              recordedAt
+              withdrawnStudyRun?.withdrawnAt||recordedAt
             );
         if (!withdrawal.idempotent) {
           db.insertEvent({
@@ -7203,7 +7513,11 @@ async function handleApi(req, res, url) {
           responses: Object.fromEntries(
             grade.results.map((result) => [result.itemId, result.response])
           ),
-          item_results: grade.results,
+          item_results: grade.results.map(result => {
+            const item = instrument.publicStage(stageId).items.find(item=>item.id===result.itemId);
+            const order = optionOrder.project(auth.study, item)?.presentedOptionOrder;
+            return order ? {...result,presentedOptionOrder:order} : result;
+          }),
           score: grade.score,
           max_score: grade.maxScore,
           accuracy: grade.accuracy,
@@ -7604,7 +7918,23 @@ async function handleApi(req, res, url) {
       if(!access.ok||protectedCheck||!acceptedOpen||!intervention||!['offered','shown','accepted'].includes(intervention.status)||decision.action==='switch_representation'||revision!==(record?.revision||0)||record?.profile?.proactivity==='reactive'||!['A2','A3','A4'].includes(record?.profile?.authorityLevel)||body.unitId!==decision.unit_id||body.chapterId!==decision.chapter_id||body.sceneType!==decision.scene_type||snapshot.currentUnitId!==body.unitId||scene!==body.sceneType){
         sendJson(res,409,{ok:false,message:'学习位置、帮助权限或本轮状态已变化，请回到当前任务。'});return;
       }
-      const activity=require('./lib/support-activity').create({scope,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:decision.support_level}});
+      if(body.action==='tool'){
+        if(body.unitId!==scope){sendJson(res,409,{ok:false,message:'请在知识点课件中使用辅助演示。'});return;}
+        try{
+          const presentation=parseStoredJson(intervention.presentation||'{}',{});
+          if(!presentation.assistanceActions?.some(tool=>tool.id===body.toolId))throw new Error('当前提示没有提出该操作');
+          const previous=parseStoredJson(intervention.followup_outcome_json||'{}',{}).toolActions||[];
+          const result=require('./lib/support-cycle').applyAssistanceTool(scope,previous,body,{round:1,at:nowIso()});
+          if(result.changed){
+            db.updateProactiveInterventionFollowup({userId:user,interventionId:intervention.id,followupOutcome:{toolActions:result.actions},updatedAt:nowIso()});
+            db.insertEvent({id:crypto.randomUUID(),user_id:user,type:'interaction',payload:{schemaVersion:1,eventType:`proactive_support_tool_${result.receipt.status}`,source:'support_activity_server',chapterId:decision.chapter_id,unitId:decision.unit_id,sceneType:decision.scene_type,data:{decisionId,receipt:result.receipt}},created_at:nowIso()});
+            await db.flush();
+          }
+          sendJson(res,200,{ok:true,data:{toolActions:result.actions}});
+        }catch(error){sendJson(res,400,{ok:false,message:error.message});}
+        return;
+      }
+      const activity=require('./lib/support-activity').create({scope,sceneType:decision.scene_type,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:decision.support_level}});
       const prior=db.recentInteractionEventsForUnit(user,body.unitId,800).filter(r=>Number(r.learning_generation||1)===generation).find(r=>r.payload?.eventType==='proactive_support_activity_interaction'&&r.payload?.data?.decisionId===decisionId);
       let applied;try{applied=require('./lib/support-activity').apply(activity,prior?.payload?.data?.activityState,body);}catch(error){sendJson(res,400,{ok:false,message:error.message});return;}
       if(activity.kind==='range'&&applied.state.delta!==null)applied.state.feedback=require('./lib/support-activity').rangeFeedback(applied.state.delta);
@@ -7653,9 +7983,10 @@ async function handleApi(req, res, url) {
         later: "snoozed",
         snooze: "snoozed",
         snoozed: "snoozed",
+        cue_closed: "cue_closed",
         alternative_requested: "alternative_requested"
       };
-      const resolution = resolutionAliases[String(body.resolution || "").trim()] || "";
+      let resolution = resolutionAliases[String(body.resolution || "").trim()] || "";
       if (!resolution) {
         sendJson(res, 400, {
           ok: false,
@@ -7710,9 +8041,17 @@ async function handleApi(req, res, url) {
           message: "展示记录的测量信息无效。" });
         return;
       }
-      const priorFollowup = parseStoredJson(
-        db.getProactiveInterventionForDecision(auth.participant.id, decisionId)?.followup_outcome_json || "{}", {}
-      );
+      const issuedIntervention=db.getProactiveInterventionForDecision(auth.participant.id,decisionId);
+      const directCue=require('./lib/proactive-policy/intervention-resolution').isDirectCue(
+        parseStoredJson(issuedIntervention?.presentation || '{}',{}));
+      if(resolution==='cue_closed'&&!directCue){
+        sendJson(res,400,{ok:false,code:'proactive_resolution_invalid',message:'只有直接显示的提示可以收起。'});
+        return;
+      }
+      // Older clients used the rejection action for closing an already-visible
+      // direct cue. Interpret it using the authoritative issued presentation.
+      if(resolution==='dismissed'&&directCue)resolution='cue_closed';
+      const priorFollowup = parseStoredJson(issuedIntervention?.followup_outcome_json || "{}", {});
       const result = db.resolveProactiveIntervention({
         userId: auth.participant.id,
         decisionId,
@@ -7889,7 +8228,7 @@ async function handleApi(req, res, url) {
         if(existing){
           const saved=publicProactivePolicyState(existing);
           if(existing.scope_key===scopeKey && saved.checkContext?.unitId===unitId && saved.checkContext?.sceneType===(sceneType||'slide')){sendJson(res,200,{ok:true});return;}
-          sendJson(res,409,{ok:false,code:'independent_check_in_progress',message:'请先完成或跳过已有的独立检查。',checkContext:saved.checkContext});return;
+          sendJson(res,409,{ok:false,code:'independent_check_in_progress',message:'请先完成独立检查，或结束本轮帮助。',checkContext:saved.checkContext});return;
         }
         const life=proactivePolicy.lifecycle.normalize(parseStoredJson(policyState?.lifecycle_json||'{}',{}));
         const decision=db.getProactiveDecisionForUser(auth.participant.id,life.activeDecisionId);
@@ -7901,7 +8240,7 @@ async function handleApi(req, res, url) {
         }
         const at=nowIso(),next=proactivePolicy.lifecycle.afterStudentResponse({lifecycle:life,interventionId:life.activeInterventionId,respondedAt:at});
         const presentation=parseStoredJson(intervention.presentation||'{}',{});
-        const check=proactivePolicy.adapterForChapter(chapterId)?.nextVerificationCheck?.(scopeKey,next.supportLevel,life.lastVerificationCheckId,supportCycles.issuedChecks(auth.participant.id,scopeKey,db.currentLearningGeneration(auth.participant.id)),presentation.questionId||presentation.questionContext?.questionId||'');
+        const check=verificationAdapter(chapterId,auth.participant.id)?.nextVerificationCheck?.(scopeKey,next.supportLevel,life.lastVerificationCheckId,supportCycles.issuedChecks(auth.participant.id,scopeKey,db.currentLearningGeneration(auth.participant.id)),presentation.questionId||presentation.questionContext?.questionId||'');
         if(!check){sendJson(res,409,{ok:false,message:'当前没有可用的独立检查。'});return;}
         next.activeVerificationCheckId=check.id;
         db.upsertProactivePolicyState(proactivePolicyStateRecord(policyState,{userId:auth.participant.id,scopeKey,updatedAt:at,lastReasonCode:'student_requested_check',lifecycle:next}));
@@ -7972,9 +8311,7 @@ async function handleApi(req, res, url) {
         return;
       }
 
-      const adapter = proactivePolicy.adapterForChapter(
-        proactiveStudyConfig.chapterId
-      );
+      const adapter = verificationAdapter(proactiveStudyConfig.chapterId,auth.participant.id);
       const declined = String(body.resolution || "") === "declined";
       const grade = declined
         ? null
@@ -8001,7 +8338,7 @@ async function handleApi(req, res, url) {
       const verificationResult = {
         attemptId,
         at: submittedAt, unitId, sceneType:sceneType||'slide', questionId:publicState.checkContext?.questionId||'',
-        prompt:expectedCheck.prompt,response:grade?.response??null,responseLabel:grade?.responseLabel||'',
+        prompt:expectedCheck.prompt,presentedOptionOrder:expectedCheck.presentedOptionOrder,response:grade?.response??null,responseLabel:grade?.responseLabel||'',
         correctLabel:grade?.correctLabel||'',explanation:grade?.explanation||'',
         checkId: expectedCheck.id,
         stage: expectedCheck.stage,
@@ -8120,6 +8457,7 @@ async function handleApi(req, res, url) {
       if (![
         "task_difficulty",
         "exploration_reflection",
+        "mastery_enrichment",
         "repeated_parameter",
         "quiz_review",
         "quiet_dwell",
@@ -8893,6 +9231,7 @@ async function handleApi(req, res, url) {
         ? String(body.assistantIntent).trim()
         : "";
       const proactiveInterventionId = boundedLearningText(body.proactiveInterventionId, 180);
+      const requestedSupportCycleId = boundedLearningText(body.supportCycleId,180);
       const inputOrigin=['manual_submit','action_button','suggested_draft','programmatic'].includes(body.inputOrigin)?body.inputOrigin:'unrecorded';
       const inputActionLabel=boundedLearningText(body.inputActionLabel,120);
       const unitId = String(body.unitId || "").trim();
@@ -8937,14 +9276,37 @@ async function handleApi(req, res, url) {
           &&!resolved.contextRef?.questionId&&resolved.contextRef?.scope!=='quiz'
           &&Boolean(proactivePolicy.adapterForChapter(resolved.unit.chapterId)?.knowledgePoint(resolved.unit.knowledgePointId||resolved.unit.id))}))return;
       attachAssistantQuizAttempt(resolved, quizResults);
-      const proactiveIntervention = proactiveInterventionId
+      let associatedSupportCycle=null;
+      if(requestedSupportCycleId){
+        const user=auth.participant.id,generation=db.currentLearningGeneration(user);
+        const scope=resolved.unit.knowledgePointId||resolved.unit.id;
+        const cycle=supportCycles.current(user,scope,generation),run=threeArmStudy.get(user);
+        const snapshotRaw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;
+        const snapshot=typeof snapshotRaw==='string'?parseStoredJson(snapshotRaw,{}):snapshotRaw||{};
+        const confirmed=cycle?.confirmedAt || cycle?.initiation==='student_confirmed_need'&&cycle.need?.source==='student_confirmed';
+        const sameRun=run?cycle?.supportSpec?.runId===run.id:!cycle?.supportSpec?.runId;
+        const valid=!proactiveInterventionId&&!resolved.isQuiz&&resolved.unit.type==='knowledge'&&scope===unitId
+          &&snapshot.currentUnitId===unitId&&cycle?.id===requestedSupportCycleId&&cycle.scope===scope
+          &&cycle.generation===generation&&cycle.experimentId===proactiveStudyConfig.experimentId&&sameRun
+          &&cycle.profileRevision===(researchControlStore.read(user)?.revision||0)
+          &&['offered','engaged'].includes(cycle.status)&&confirmed&&Boolean(cycle.content)&&Number.isInteger(cycle.rounds)&&cycle.rounds>0;
+        if(!valid){sendJson(res,409,{ok:false,code:'assistant_support_cycle_mismatch',message:'当前帮助已变化，请在这轮帮助中重新发送回复。'});return;}
+        associatedSupportCycle=cycle;
+        resolved.contextRef={...resolved.contextRef,supportCycleId:cycle.id,supportRound:cycle.rounds,supportScope:scope};
+      }
+      let proactiveIntervention = proactiveInterventionId
         ? getAssistantIntervention(auth.participant.id, unitId, proactiveInterventionId)
         : null;
+      if (proactiveInterventionId && !proactiveIntervention) {
+        const restored = restoreAcceptedSupportPrompt(auth.participant.id, resolved, sceneType);
+        if (restored?.interventionId === proactiveInterventionId)
+          proactiveIntervention = getAssistantIntervention(auth.participant.id, unitId, proactiveInterventionId);
+      }
       const independentCheckState = db.getProactivePolicyState(
         auth.participant.id, proactiveStudyConfig.experimentId, resolved.unit.knowledgePointId || resolved.unit.id
       );
       if (hasPendingProactiveCheck(independentCheckState)) {
-        sendJson(res, 409, { ok: false, code: "independent_check_in_progress", message: "请先完成或跳过当前独立检查，之后再继续使用学习帮助。" });
+        sendJson(res, 409, { ok: false, code: "independent_check_in_progress", message: "完成独立检查或结束本轮帮助后，可以继续提问。" });
         return;
       }
       if (proactiveInterventionId && !proactiveIntervention) {
@@ -9100,7 +9462,8 @@ async function handleApi(req, res, url) {
             resolved.threadKey,
             assistantHistoryMessageLimit,
             conversation.id
-          ).filter((row) => quizSubmitted || Number(row.quiz_submitted || 0) !== 1);
+          ).filter((row) => (quizSubmitted || Number(row.quiz_submitted || 0) !== 1)
+            && (!associatedSupportCycle||parseAssistantContextJson(row.context_json).supportCycleId===associatedSupportCycle.id));
       const history = historyRows.map((row) => ({
         role: row.role,
         content: row.content,
@@ -9110,6 +9473,10 @@ async function handleApi(req, res, url) {
       }));
       const askedAt = requestedAt.toISOString();
       const userMessageId = crypto.randomUUID();
+      if(associatedSupportCycle?.status==='offered'){
+        associatedSupportCycle=supportCycles.act(auth.participant.id,associatedSupportCycle.id,associatedSupportCycle.generation,
+          {action:'accept',source:'in_task_reply'},{adapter:verificationAdapter(resolved.unit.chapterId,auth.participant.id)});
+      }
 
       if (proactiveIntervention) {
         getAssistantIntervention(
@@ -9139,12 +9506,21 @@ async function handleApi(req, res, url) {
         quota
       });
       const requestController=new AbortController();
+      const requestUser=auth.participant.id;
+      if(!activeAssistantModelRequests.has(requestUser))activeAssistantModelRequests.set(requestUser,new Set());
+      const activeRequests=activeAssistantModelRequests.get(requestUser);activeRequests.add(requestController);
       const requestStarted=Date.now();let executionStarted=null;
-      const requestEvidence=(status,extra={})=>db.insertEvent({id:crypto.randomUUID(),user_id:auth.participant.id,type:'interaction',created_at:nowIso(),payload:{eventType:status==='started'?'assistant_request_started':'assistant_request_finished',source:'assistant_server',chapterId,unitId,sceneType,data:{requestId:userMessageId,conversationId:conversation.id,questionId:resolved.contextRef?.questionId||'',inputOrigin,inputActionLabel,status,...extra}}});
+      const requestEvidence=(status,extra={})=>db.insertEvent({id:crypto.randomUUID(),user_id:auth.participant.id,type:'interaction',created_at:nowIso(),payload:{eventType:status==='started'?'assistant_request_started':'assistant_request_finished',source:'assistant_server',chapterId,unitId,sceneType,data:{requestId:userMessageId,conversationId:conversation.id,questionId:resolved.contextRef?.questionId||'',inputOrigin,inputActionLabel,status,
+        ...(associatedSupportCycle?{supportCycleId:associatedSupportCycle.id,supportRound:associatedSupportCycle.rounds,supportScope:associatedSupportCycle.scope}:{}),...extra}}});
       requestEvidence('started');
-      const cancelRequest=()=>{if(!res.writableEnded)requestController.abort();};
+      const cancelRequest=()=>{if(!res.writableEnded)requestController.abort(Object.assign(new Error('Learner request disconnected'),{code:'MODEL_CANCELLED',name:'AbortError'}));};
       res.once('close',cancelRequest);
-      const generated = await generateAssistantTurn({
+      if(res.destroyed)cancelRequest();
+      // Periodic NDJSON frames keep an idle response visible to the proxy;
+      // the client ignores heartbeat frames and continues reading the turn.
+      const heartbeat=setInterval(()=>writeNdjson(res,{type:'heartbeat'}),10000);
+      let generated,generationError;
+      try{generated = await generateAssistantTurn({
         signal:requestController.signal,
         onQueue:({position})=>{if(!position)executionStarted??=Date.now();writeNdjson(res,{type:'status',phase:position?'queued':'generating',position,message:position?`知点正在依次回答，你在等待队列中排第 ${position} 位。可以停止等待，继续学习。`:'知点正在组织这一步的解释…'});},
         resolved,
@@ -9156,29 +9532,36 @@ async function handleApi(req, res, url) {
         learningMemory: learningMemoryFor(auth.participant.id,chapterId),
         supportContext: (()=>{
           const profile=researchControlStore.read(auth.participant.id)?.profile||{},scope=resolved.unit.knowledgePointId||resolved.unit.id;
-          const cycle=supportCycles.current(auth.participant.id,scope,db.currentLearningGeneration(auth.participant.id));
-          const activeCycle=cycle&&cycle.sceneType===(sceneType||'slide')&&['offered','engaged'].includes(cycle.status)?cycle:null;
+          const activeCycle=associatedSupportCycle;
           const life=parseStoredJson(independentCheckState?.lifecycle_json||'{}',{});
           const acceptedDecision=life.activeDecisionId&&db.getProactiveDecisionForUser(auth.participant.id,life.activeDecisionId);
           const acceptedHere=life.phase==='accepted_pending_response'&&acceptedDecision?.unit_id===resolved.unit.id&&(acceptedDecision.scene_type||'slide')===(sceneType||'slide');
           const focusQuestionId=resolved.contextRef?.questionId||'';
-          const recentCheck=agentRuntime.state(auth.participant.id,db.currentLearningGeneration(auth.participant.id)).memory
+          const recentCheck=activeCycle?null:agentRuntime.state(auth.participant.id,db.currentLearningGeneration(auth.participant.id)).memory
             .filter(row=>row.scope===scope&&row.payload?.outcome?.unitId===resolved.unit.id&&(!focusQuestionId||row.payload.outcome.questionId===focusQuestionId))
             .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]?.payload?.outcome;
           return {phase:activeCycle?.status||(acceptedHere?life.phase:'free_question'),
+            ...(activeCycle?{supportCycleId:activeCycle.id,supportRound:activeCycle.rounds,helpOriginScene:activeCycle.sceneType,
+              previousSupport:{message:boundedLearningText(activeCycle.content?.message,1600,true),nextStep:boundedLearningText(activeCycle.content?.nextStep,500,true)}}:{}),
             lastCompletedCheck:recentCheck?{checkId:recentCheck.checkId,sourceQuestionId:recentCheck.questionId,prompt:recentCheck.prompt,response:recentCheck.responseLabel,correctAnswer:recentCheck.correctLabel,explanation:recentCheck.explanation,status:recentCheck.status}:null,
             scaffoldLevel:activeCycle?.plan?.knowledgeScaffoldLevel||(acceptedHere?life.supportLevel:null),
             preferences:{maximumLevel:profile.maxSupportLevel||null,dose:profile.supportDose||null,format:profile.presentationFormat||null},
             confirmedNeed:activeCycle?{need:activeCycle.need?.need,note:activeCycle.need?.note||''}:null,
             availableActions:['return_to_courseware','continue_conversation']};
         })()
-      });
-      res.removeListener('close',cancelRequest);
-      if(requestController.signal.aborted||res.destroyed){
+      });}catch(error){generationError=error;}finally{clearInterval(heartbeat);res.removeListener('close',cancelRequest);activeRequests.delete(requestController);if(!activeRequests.size)activeAssistantModelRequests.delete(requestUser);}
+      const withdrawn=threeArmStudy.get(requestUser)?.status==='withdrawn';
+      if(requestController.signal.aborted||res.destroyed||withdrawn){
         requestEvidence('cancelled',{queueMs:(executionStarted||Date.now())-requestStarted,executionMs:executionStarted?Date.now()-executionStarted:0,totalMs:Date.now()-requestStarted});
-        if(quotaReserved)releaseAssistantQuota(auth.participant.id,requestedAt);await db.flush();return;
+        if(quotaReserved)releaseAssistantQuota(auth.participant.id,requestedAt);await db.flush();
+        if(!res.destroyed&&!res.writableEnded){if(withdrawn)writeNdjson(res,{type:'error',code:'study_withdrawn',message:'本轮研究学习已结束。'});res.end();}return;
       }
-      requestEvidence(generated.fallback?'fallback':'completed',{queueMs:generated.modelAudit?.queueMs??null,executionMs:generated.modelAudit?.executionMs??null,totalMs:Date.now()-requestStarted,requestedModel:generated.modelAudit?.requestedModel||'',reportedModel:generated.modelAudit?.reportedModel||''});
+      if(generationError||!generated){
+        requestEvidence('failed',{failureCode:generationError?.code||generationError?.name||'ASSISTANT_GENERATION_FAILED',totalMs:Date.now()-requestStarted});
+        if(quotaReserved)releaseAssistantQuota(requestUser,requestedAt);await db.flush();
+        writeNdjson(res,{type:'error',code:'assistant_generation_failed',message:'这次回答未完成，问题已保留，可以重新发送。'});if(!res.destroyed&&!res.writableEnded)res.end();return;
+      }
+      requestEvidence(generated.fallback?'fallback':'completed',{responseProvider:generated.provider||'',identityMatch:generated.modelAudit?.identityMatch||'',responseValidationValid:generated.modelAudit?.responseValidation?.valid??null,queueMs:generated.modelAudit?.queueMs??null,executionMs:generated.modelAudit?.executionMs??null,totalMs:Date.now()-requestStarted,requestedModel:generated.modelAudit?.requestedModel||'',reportedModel:generated.modelAudit?.reportedModel||'',failureCode:generated.modelAudit?.failureCode||'',httpStatus:generated.modelAudit?.httpStatus??null,networkFailureCode:generated.modelAudit?.transport?.networkFailureCode||'',connectionRetryCode:generated.modelAudit?.transport?.connectionRetryCode||'',attempts:generated.modelAudit?.transport?.attempts??null});
       const countedMock = generated.provider === 'mock' && process.env.LEARNING_ASSISTANT_COUNT_MOCK_USAGE === 'true';
       if ((generated.fallback && !countedMock || ['grounding-guard','conversation-control'].includes(generated.provider)) && quotaReserved) {
         quota = releaseAssistantQuota(auth.participant.id, requestedAt);
@@ -9403,9 +9786,27 @@ async function handleApi(req, res, url) {
       const chapterId = String(body.chapterId || "").trim();
       const phase = String(body.phase || "").trim();
       const studyRun=threeArmStudy.get(auth.participant.id);
-      if(studyRun&&phase!=='pre'&&studyRun.pendingConfiguration){sendJson(res,409,{ok:false,code:'study_configuration_required',message:'请先保存本次回顾后的帮助设置，再继续独立检测。'});return;}
-      if(studyRun&&studyStages.reviews.some(s=>studyStages.crosses(s,unitId)&&!(studyRun.reviewedStages||[]).includes(s.id))){sendJson(res,409,{ok:false,code:'study_review_required',message:'请先完成上一段学习回顾，再继续下一段。'});return;}
-      if(studyRun&&phase==='post'){
+      if(['common-core-tasks-r41','common-original-scenes-r43','common-original-scenes-r44'].includes(studyRun?.runtimeManifest?.learningRoutePolicy)&&!rehearsal.is(studyRun)&&phase==='formative'){
+        const point=String(unitId).replace(/-formative$/,'');
+        const core=require('./app/shared/core-learning-task');
+        const events=db.coreLearningTaskSubmissionRows(auth.participant.id,point);
+        if(core.definitions[point]&&!events.some(event=>core.verifyAttempt(point,event.data)?.completed===true)
+          &&!core.summarizeOriginal(point,events)?.completed){
+          sendJson(res,409,{ok:false,code:'core_learning_task_required',message:'请先完成本节课件中的核心互动，再进入知识点检测。'});return;
+        }
+      }
+      if(studyRun&&!rehearsal.is(studyRun)&&phase!=='pre'&&studyRun.pendingConfiguration){sendJson(res,409,{ok:false,code:'study_configuration_required',message:'请先保存本次回顾后的帮助设置，再继续独立检测。'});return;}
+      if(optionOrder.enabled(studyRun)&&!rehearsal.is(studyRun)&&phase==='post'&&!threeArmStudy.readRecord(auth.participant.id,'phase_effort','S2')){
+        sendJson(res,409,{ok:false,code:'study_phase_effort_required',message:'请先完成第二阶段的心理努力评分。'});return;
+      }
+      if(studyRun&&!rehearsal.is(studyRun)&&studyStages.reviews.some(s=>studyStages.crosses(s,unitId)&&!(studyRun.reviewedStages||[]).includes(s.id))){sendJson(res,409,{ok:false,code:'study_review_required',message:'请先完成上一段学习回顾，再继续下一段。'});return;}
+      if (studyRun && !rehearsal.is(studyRun) && phase==='formative' && studyStages.followsTableCore(unitId)) {
+        const core=studyStages.tableCoreQuestion(mathInstruments.formative(3,mathVersionFor(auth.participant.id)));
+        if (core && !db.getQuizResultsByUserUnit(auth.participant.id, studyStages.tableCheckUnit).some(row=>row.question_id===core.id)) {
+          sendJson(res,409,{ok:false,code:'study_table_core_required',message:'先完成第四课的读表检测，再提交这节课的检测。'});return;
+        }
+      }
+      if(studyRun&&!rehearsal.is(studyRun)&&phase==='post'){
         const results=db.getQuizResultsByUser(auth.participant.id);
         const pending=studyStages.stages.some(s=>!studyStages.completed(s,results))||studyStages.reviews.some(s=>!(studyRun.reviewedStages||[]).includes(s.id));
         if(pending){sendJson(res,409,{ok:false,code:'study_review_required',message:'请先完成六个知识点的共同检测及阶段学习回顾，再提交后测。'});return;}
@@ -9515,13 +9916,14 @@ async function handleApi(req, res, url) {
           sendJson(res, 400, { ok: false, message: "“我不会”不能与其他选项同时选择。" });
           return;
         }
-        if (!unknown && response!=="__skip__" && question.type !== "short_answer"
+        const unanswered=question.allowBlankOnSubmit===true&&response==="__unanswered__";
+        if (!unanswered && !unknown && response!=="__skip__" && question.type !== "short_answer"
           && (Array.isArray(response) ? response : [response]).some(value => !(question.options || []).some(option => option.value === value))) {
           sendJson(res, 400, { ok: false, message: "选择了无效选项。" });
           return;
         }
         const skipped=response==='__skip__';
-        const scored = skipped ? {isCorrect:null,score:null,maxScore,status:'skipped'} : unknown
+        const scored = skipped ? {isCorrect:null,score:null,maxScore,status:'skipped'} : (unknown||unanswered)
           ? { isCorrect: false, score: 0, maxScore, status: "incorrect" }
           : question.type === "short_answer"
           ? { isCorrect: null, score: 0, maxScore, status: "pending_review" }
@@ -9571,6 +9973,10 @@ async function handleApi(req, res, url) {
             instrumentVersion: result.instrumentVersion,
             assessmentOrder: studyRun?.assessmentOrder || "XY",
             form: result.entry.question.form || null,
+            presentedOptionOrder: optionOrder.enabled(studyRun) && result.questionType !== 'short_answer'
+              ? [...optionOrder.orderedOptions(studyRun,result.questionId,result.entry.question.options)
+                  .filter(option=>!['__unknown__','__skip__'].includes(option.value)).map(option=>option.value),'__unknown__']
+              : undefined,
             responseKind: result.response === "__skip__" ? "skipped" : result.response === "__unknown__" ? "dont_know" : "answer",
             scoringPolicy: result.questionType === "short_answer" ? "blind_teacher_rubric_required" : "server_objective",
             questionDigest: crypto.createHash("sha256")
@@ -9579,7 +9985,11 @@ async function handleApi(req, res, url) {
           }
         });
       });
-      if(phase==='pre'&&chapterId===proactiveStudyConfig.chapterId)pilotStudy.recordPretest(auth.participant.id,learningGeneration,prepared.map(result=>result.id));
+      if(phase==='formative'&&studyRun)threeArmStudy.phaseCompleted(auth.participant.id,unitId);
+      if(phase==='pre'&&chapterId===proactiveStudyConfig.chapterId){
+        threeArmStudy.assignAfterPretest(auth.participant.id,prepared.filter(result=>result.questionType!=='short_answer'&&result.isCorrect===true).length);
+        pilotStudy.recordPretest(auth.participant.id,learningGeneration,prepared.map(result=>result.id));
+      }
       db.saveNow();
 
       sendJson(res, 200, {
@@ -10410,7 +10820,7 @@ async function handleApi(req, res, url) {
 // 网关复用空闲连接两分钟；后端提前关闭会使思考后的提交偶发 502。
 const batchedAdmissionPaths = new Set([
   '/api/auth/register', '/api/auth/login', '/api/study/state',
-  '/api/study/confirm-defaults', '/api/study/survey',
+  '/api/study/confirm-defaults', '/api/study/survey', '/api/study/orientation', '/api/study/configuration-time',
   '/api/learning/learner-preferences', '/api/learning/quiz/submit',
   '/api/learning/snapshot', '/api/learning/events', '/api/learning/assistant/intervention'
 ]);
@@ -10439,6 +10849,12 @@ const server = http.createServer({ keepAliveTimeout: 130000 }, (req, res) => {
     rawUrl = rest || "/";
   }
   const url = new URL(rawUrl, `http://${req.headers.host || "localhost"}`);
+  if (teamInvitations.join(req,res,url.pathname,{db,send,readJsonBody})) return;
+  const internalIssue=url.pathname==='/api/team-test/participant-invitation'&&teamInvitations.bridgeAuthorized(req);
+  if (!internalIssue && teamTest.access.guard(req,res,url.pathname,send,teamInvitations.learnerRequest)) return;
+  if (teamTest.access.origin && teamTest.channel==='sequence' && url.pathname===teamTest.access.root+'/'){
+    send(res,200,teamTest.page(basePath),'text/html; charset=utf-8');return;
+  }
   res.once("finish", () => {
     if (res.statusCode >= 500 && !url.pathname.includes("/monitoring")) {
       errorMonitoring.capture({ code: "api_5xx", route: url.pathname, status: res.statusCode });
@@ -10467,6 +10883,10 @@ const server = http.createServer({ keepAliveTimeout: 130000 }, (req, res) => {
     return;
   }
 
+  if(url.pathname==='/team-test'||url.pathname==='/team-test/'){
+    if(teamTest.channel!=='sequence'||!canUseTestChannel(req)){send(res,404,'Not found');return;}
+    send(res,200,teamTest.page(basePath),'text/html; charset=utf-8',{'Cache-Control':'no-store','Referrer-Policy':'strict-origin'});return;
+  }
   if (url.pathname === publicLearningRouteStaticPath) {
     if (!publicLearningRouteJson) {
       send(res, 404, "Not found");
@@ -10478,6 +10898,29 @@ const server = http.createServer({ keepAliveTimeout: 130000 }, (req, res) => {
 
   if (url.pathname === "/studies" || url.pathname === "/studies/") {
     res.writeHead(302, { Location: `${basePath}/studies/index/` }); res.end(); return;
+  }
+  if (url.pathname === '/admin/' || url.pathname === '/flow-test/') {
+    res.writeHead(302, { Location: basePath + url.pathname.slice(0, -1) + url.search }); res.end(); return;
+  }
+  const reviewDocuments = new Set(['experiment-review.html', 'materials-review.html', 'experiment-review.docx', 'materials-review.pdf', 'analysis-template.R', 'manifest.json', 'experiment-task-audit.html', 'website-task-audit.html', 'measurement-review-r27.docx', 'materials-review.docx','training.docx','decisions.docx']);
+  if (url.pathname.startsWith('/teacher-review/')) {
+    if (url.pathname === '/teacher-review/materials-review' || url.pathname === '/teacher-review/materials-review.html') {
+      res.writeHead(302, { Location: basePath + '/flow-test' });
+      res.end();
+      return;
+    }
+    if (!canReviewMaterials(req)) { send(res, 403, '完整教师材料包含答案，需要管理员身份；请从课件审阅目录打开。'); return; }
+    const name = url.pathname.slice('/teacher-review/'.length);
+    if (!reviewDocuments.has(name)) { send(res, 404, 'Not found'); return; }
+    if(name.endsWith('.html')||['materials-review.pdf','manifest.json','analysis-template.R'].includes(name)){res.writeHead(302,{Location:basePath+'/flow-test'});res.end();return;}
+    const file = path.join(root,'research','teacher-review-current',name==='training.docx'?'主试培训与现场操作手册.docx':name==='decisions.docx'?'请教师确认的七件事.docx':'实验流程与题目问卷审阅册.docx');
+    if (!fs.existsSync(file)) { send(res, 404, '教师审阅材料尚未生成。'); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    const content = fs.readFileSync(file);
+    if (name.endsWith('.html')) {
+      send(res, 200, content.toString('utf8').replace(/(["'])\/resources\//g, '$1' + basePath + '/resources/'), 'text/html; charset=utf-8');
+    } else send(res, 200, content, name.endsWith('.json') ? 'application/json; charset=utf-8' : name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.R') ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    return;
   }
   const filePath = safeStaticPath(url.pathname);
   if (!filePath) {
@@ -10527,8 +10970,18 @@ const server = http.createServer({ keepAliveTimeout: 130000 }, (req, res) => {
         return;
       }
 
-      const responseData = bridgeCourseware ? injectCoursewareBridge(data, filePath)
+      let responseData = bridgeCourseware ? injectCoursewareBridge(data, filePath)
         : filePath === path.join(root, "index.html") && learningRuntimeHtml ? learningRuntimeHtml : data;
+      if(filePath===path.join(root,'index.html')&&rehearsal.local(req)&&(canUseTestChannel(req)||isLocalTeamPortalNavigation(req)))responseData=Buffer.from(String(responseData).replace('<head>',"<head><script>window.LOCAL_REVIEW=true;var reviewArm=new URLSearchParams(location.search).get('study');if(!['A','B','C'].includes(reviewArm))location.replace('?study=B');var reviewRoundKey='teacher-rehearsal-round:'+reviewArm;window.LOCAL_REVIEW_ROUND=sessionStorage.getItem(reviewRoundKey)||crypto.randomUUID();sessionStorage.setItem(reviewRoundKey,window.LOCAL_REVIEW_ROUND);</script>"));
+      if(teamTest.channel&&[path.join(root,'index.html'),path.join(root,'flow-test.html')].includes(filePath)){
+        responseData=Buffer.from(String(responseData).replace('<head>', '<head><script>window.CQ_TEAM_CHANNEL='+JSON.stringify(teamTest.channel)+';window.CQ_TEAM_BASE='+JSON.stringify(basePath)+'</script><script src="'+basePath+'/app/shared/team-storage.js"></script>'));
+      }
+      if(teamTest.channel&&filePath===path.join(root,'index.html')){
+        const link=teamTest.portal(basePath);
+        const loginCode=teamTest.channel==='sequence'?'<span data-team-login-code></span>':'';
+        const back=teamInvitations.learnerRequest(req,url.pathname)?'':'　<a href="'+link+'">返回内测入口</a>';
+        responseData=Buffer.from(String(responseData).replace(/<body\b[^>]*>/i, match=>match+'<aside class="team-test-notice">内部学习测试 · 进度单独保存'+back+loginCode+'</aside>'));
+      }
       if (req.method === "HEAD") {
         res.writeHead(200, {
           "Content-Type": type,
@@ -10623,6 +11076,7 @@ db.getDb().then(() => {
   agentPreparationTimer.unref();
   systemAnnouncementApi.ensureSchema(db.getDbSync());
   freezeProactiveProtocol();
+  db.initializeAccountSecurity(nowIso());
   db.saveNow();
   // Migration: fix existing is_correct bug where pending short answers (-1) were stored as 1
  try {

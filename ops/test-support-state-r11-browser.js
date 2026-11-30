@@ -24,7 +24,7 @@ async function main(){
   current=await store.advance('synthetic','GH-01-K02',1,{guard:()=>({profileRevision:0,protected:false,boundary:true,disabled:false,occupied:false}),generate:input=>goals.generateSupport(input,{live:false})});
   await page.addScriptTag({content:`
     const global=window,state={participant:{participantId:'synthetic'}},exposureGeneration=1;
-    let proactiveCheckFeedback=null;const courseMeta=()=>window.fixture,proactiveScopeKey=m=>m.scopeKey,isSignedInNow=()=>true;
+    let proactiveCheckFeedback=null,pendingProactivePrompt=null,isOpen=true;const setOpen=value=>isOpen=value;const courseMeta=()=>window.fixture,proactiveScopeKey=m=>m.scopeKey,isSignedInNow=()=>true;
     const proactiveStudy={agentRuntime:{memory:[]},policyStates:[]};Object.defineProperty(proactiveStudy,'supportCycles',{get:()=>window.fixture?[fixture.supportCycle].filter(Boolean):[]});
     const setQuestionMathContent=(node,value)=>node.textContent=value;
     const render=()=>KnowledgeAssistant.refreshSupportSurface();
@@ -35,6 +35,7 @@ async function main(){
    window.fixture={ownerKey:'synthetic',generation:1,scopeKey:c.scope,unitId:c.scope,sceneType:'slide',unitType:'knowledge',signedIn:true,active:true,locked:false,check:null,taskReady:true,researchControls:{enabled:true},view:{placement:'inline',modality:'tip',format:'plain'},supportCycle:c,taskMessages:[],busy:false};
    window.LearningWorkspace={showTask(){}};
    window.KnowledgeAssistant={
+    createQuestionContext(id){const n=document.createElement('p');n.className='support-question-context';n.textContent='当前题：'+id;return n;},
     createSupportContent(){const f=document.createDocumentFragment();f.append(SupportCycleUI.render(fixture));if(fixture.feedback)f.append(proactiveCheckFeedbackNode(fixture.feedback));return f;},
     refreshSupportSurface(){fixture.feedback=currentCheckFeedback(fixture);fixture.supportBusy=SupportCycleUI.busy;TaskSupport.sync(fixture);},
     async supportCycleRequest(command){fixture.supportCycle=await applyRealCycle(command);this.refreshSupportSurface();},
@@ -51,14 +52,15 @@ async function main(){
   await page.getByRole('button',{name:'提交独立检查',exact:true}).click();
   await page.waitForFunction(()=>fixture.supportCycle.status==='closed'&&!SupportCycleUI.busy);
   const result=await page.evaluate(()=>({text:document.body.innerText,panels:document.querySelectorAll('.task-support-panel').length,cycle:fixture.supportCycle.status,correct:fixture.supportCycle.checkResult.correct}));
-  observe('真实存储已收到正确检查结果后，任务面板保留可见反馈',true,/本轮检查通过/.test(result.text),{serverClosed:current.status==='closed',serverProtects:store.protects('synthetic',1),panelCount:result.panels});
+  observe('真实存储已收到正确检查结果后，任务面板保留可见反馈',true,await page.locator('.knowledge-proactive-check-feedback[data-check-result=correct] .support-check-verdict').isVisible(),{serverClosed:current.status==='closed',serverProtects:store.protects('synthetic',1),panelCount:result.panels});
   await page.screenshot({path:out+'/检查提交后反馈消失.png'});
   await page.evaluate(()=>{window.completedFixture=fixture;fixture={...fixture,unitId:'other',scopeKey:'other',supportCycle:null};KnowledgeAssistant.refreshSupportSurface();});
   observe('切换知识点不把上一题反馈挂到新知识点',0,await page.locator('.knowledge-proactive-check-feedback').count());
   await page.evaluate(c=>{fixture={...completedFixture,supportCycle:c};KnowledgeAssistant.refreshSupportSurface();},store.current('synthetic','GH-01-K02',1));
-  observe('返回原知识点从持久记录恢复反馈',true,await page.getByText('本轮检查通过',{exact:true}).isVisible());
+  observe('返回原知识点从持久记录恢复反馈',true,await page.locator('.knowledge-proactive-check-feedback[data-check-result=correct] .support-check-verdict').isVisible());
   await page.getByRole('button',{name:'收起结果，继续学习',exact:true}).click();
   observe('明确收起后不再占据学习区',0,await page.locator('.knowledge-proactive-check-feedback').count());
+  observe('确认已读同时收起帮助栏',false,await page.evaluate(()=>isOpen));
   observe('收起只确认已读，历史解释仍可回看',true,await page.evaluate(()=>Boolean(checkFeedbackHistory(fixture)[0]?.explanation)));
   await page.evaluate(()=>{
    document.getElementById('quiz-cards').innerHTML='<article class="question-card" data-question="q1"><h3>第一题</h3></article><article class="question-card" data-question="q2"><h3>第二题</h3></article>';

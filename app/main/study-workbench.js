@@ -190,7 +190,7 @@
   document.querySelector("#start").onclick = async () => {
     try {
       if (!document.querySelector("#ack").checked) throw new Error("请先确认工程预演说明。");
-      const account = await api("auth/register", { nickname: `研究预演${Date.now()}`, password: crypto.randomUUID() });
+      const account = await api("auth/register", { inviteCode: document.querySelector("#preview-invite").value.trim(), nickname: `研究预演${Date.now()}`, password: crypto.randomUUID() });
       token = account.token; sessionStorage.setItem("study-workbench-token", token);
       state = (await api("learning/study-workbench/start", { acknowledged: true })).data; render();
     } catch (e) { showError(e); }

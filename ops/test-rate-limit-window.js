@@ -58,6 +58,7 @@ async function main() {
         HOST: "127.0.0.1",
         LLM_PROVIDER: "mock",
         NODE_ENV: "development",
+        AUTH_TRUSTED_PROXY_IP: "127.0.0.1",
         RATE_LIMIT_WINDOW_MS: "150",
         RATE_LIMIT_MAX: "3"
       },
@@ -73,7 +74,9 @@ async function main() {
       const response = await fetch(baseUrl + "/api/research/config", { headers });
       assert.equal(response.status, 200, `request ${index + 1} must remain inside the budget`);
     }
-    const exhausted = await fetch(baseUrl + "/api/research/config", { headers });
+    const exhausted = await fetch(baseUrl + "/api/research/config", {
+      headers: {"X-Forwarded-For": "198.51.100.8, 203.0.113.10"}
+    });
     assert.equal(exhausted.status, 429);
     const limited = await exhausted.json();
     assert.equal(limited.retryAfterSeconds, 1, "the short active window must report one remaining second");

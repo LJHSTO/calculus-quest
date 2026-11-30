@@ -55,9 +55,9 @@ async function main(){
   assert.equal(c.content.audit.fallback,true);assert.ok(c.content.message);
   c=store.act(user,c.id,1,{action:'feedback',result:'not_helped',requestMore:true},{adapter});
   if(a.D6.value==='followup'){
-   assert.equal(c.status,'queued');assert.equal(Date.parse(c.dueAt)-time,p.cooldownSeconds*1000);
-   await store.advance(user,scope,1,{guard,generate});assert.equal(calls,1);
-   time+=p.cooldownSeconds*1000;c=await store.advance(user,scope,1,{guard,generate});assert.equal(calls,2);
+   assert.equal(c.status,'queued');assert.equal(Date.parse(c.dueAt)-time,0,'an explicit request for the next step does not wait for the automatic reminder interval');
+   await store.advance(user,scope,1,{guard:()=>({...guard(),protected:true}),generate});assert.equal(calls,1,'an explicit request still respects independent-assessment protection');
+   c=await store.advance(user,scope,1,{guard,generate});assert.equal(calls,2);
    c=store.act(user,c.id,1,{action:'feedback',result:'not_helped',requestMore:true},{adapter});assert.equal(c.status,'engaged');
   }else {assert.equal(c.status,'engaged');assert.equal(calls,1);}
   store.act(user,c.id,1,{action:'close'},{adapter});

@@ -104,10 +104,42 @@ window.CQAdminAuth = {
   headers: (extra = {}) => adminRequestHeaders(extra)
 };
 
+const accessPanel = document.getElementById("participant-access");
+const accessResult = document.getElementById("participant-access-result");
+let accessDisplayVersion = 0;
+function clearAccessResult() {
+  accessDisplayVersion++;
+  accessResult.textContent = "";
+}
+document.getElementById("clear-access-result").addEventListener("click", clearAccessResult);
+accessPanel.addEventListener("toggle", () => { if (!accessPanel.open) clearAccessResult(); });
+window.addEventListener("pagehide", clearAccessResult);
+accessPanel.addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.target;
+  const invites = form.id === "invite-batch";
+  const body = invites ? {count:Number(form.elements.count.value)} : {participantId:form.elements.participantId.value.trim()};
+  const button = form.querySelector("button");
+  button.disabled = true;
+  clearAccessResult();
+  const version = accessDisplayVersion;
+  try {
+    const data = await adminApi(invites ? "/api/admin/registration-invites" : "/api/admin/participant-password",
+      {method:"POST", body:JSON.stringify(body)});
+    if (version !== accessDisplayVersion) return;
+    accessResult.textContent = invites
+      ? [`邀请码有效至 ${new Date(data.expiresAt).toLocaleString()}`, ...data.codes].join("\n")
+      : `请私下交给本人，登录后可在账号设置中修改密码。\n${data.password}`;
+    form.reset();
+  } catch (error) {
+    if (version === accessDisplayVersion) accessResult.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+
 async function checkAuth() {
   const result = await testAdminAuth();
   if (result.ok && result.authenticated) {
-    localAdminAuth = result.localBypass;
+    localAdminAuth = result.localBypass || result.openAccess;
     if (localAdminAuth) {
       adminToken = "";
       sessionStorage.removeItem("cq_admin_token");
@@ -130,9 +162,16 @@ async function checkAuth() {
 }
 
 function showLogin() {
+  window.StudyDataCenter?.reset();
+  clearAccessResult();
   document.getElementById("login-gate").classList.remove("hidden");
   document.getElementById("app").classList.add("hidden");
 }
+
+function openLinkedUserTab() {
+  if (window.location.hash === "#users" && hasAdminAccess()) document.querySelector('.tab[data-tab="users"]')?.click();
+}
+window.addEventListener("hashchange", openLinkedUserTab);
 
 function showApp() {
   document.getElementById("login-gate").classList.add("hidden");
@@ -141,7 +180,9 @@ function showApp() {
   // Initial load — no debounce, but abort any stale requests
   if (loadController) loadController.abort();
   loadController = new AbortController();
+  openLinkedUserTab();
   loadAll(loadController.signal);
+  window.StudyDataCenter?.refresh();
   window.CQAnnouncementAdmin?.load();
 }
 
@@ -156,7 +197,8 @@ async function testAdminAuth() {
       ok: r.ok && payload.ok === true,
       status: r.status,
       authenticated: Boolean(payload.data?.authenticated),
-      localBypass: Boolean(payload.data?.localBypass)
+      localBypass: Boolean(payload.data?.localBypass),
+      openAccess: Boolean(payload.data?.openAccess)
     };
   } catch (error) {
     return { ok: false, status: 0, error: error?.message || "网络请求失败" };
@@ -180,13 +222,19 @@ function adminConnectionError(result = {}) {
 }
 
 document.getElementById("login-btn").addEventListener("click", async () => {
-  const token = document.getElementById("admin-token-input").value.trim();
-  if (!token) return;
-  adminToken = token;
+  const field = document.getElementById("admin-token-input");
+  if (!field.value.trim()) return;
+  try {
+    adminToken = await window.adminLoginCredential(field.value.trim());
+  } catch (error) {
+    document.getElementById("login-error").classList.remove("hidden");
+    document.getElementById("login-error").textContent = error.message;
+    return;
+  } finally { field.value = ""; }
   const result = await testToken();
   if (result.ok) {
     localAdminAuth = false;
-    sessionStorage.setItem("cq_admin_token", token);
+    sessionStorage.setItem("cq_admin_token", adminToken);
     showApp();
   } else if (result.status === 0) {
     // Network error — keep token, show server-down message
@@ -2435,6 +2483,7 @@ function interactionTypeName(type) {
     knowledge_proactive_suggestion_shown: "显示知点主动建议",
     knowledge_proactive_suggestion_accepted: "接受知点主动建议",
     knowledge_proactive_suggestion_dismissed: "关闭知点主动建议",
+    knowledge_proactive_cue_closed: "收起已显示的知点提示",
     knowledge_proactive_suggestion_ignored: "隐式忽略知点主动建议",
     knowledge_proactive_suggestion_snoozed: "稍后处理知点主动建议",
     knowledge_proactive_alternative_offered: "知点提供替代表征",
@@ -2834,6 +2883,9 @@ function humanInteractionSummary(row) {
   }
   if (type === "knowledge_proactive_suggestion_dismissed") {
     return `学生关闭关于「${proactiveSuggestionKindName(data.suggestionKind)}」的主动建议；连续关闭 ${data.dismissStreak || 0} 次，冷却至 ${shortDateTime(data.cooldownUntil)}。`;
+  }
+  if (type === "knowledge_proactive_cue_closed") {
+    return `学生收起了关于「${proactiveSuggestionKindName(data.suggestionKind)}」的已显示提示。`;
   }
   if (type === "knowledge_proactive_suggestion_ignored") {
     return `学生继续操作并隐式忽略关于「${proactiveSuggestionKindName(data.suggestionKind)}」的主动建议；连续忽略 ${data.dismissStreak || 0} 次。`;
@@ -3699,6 +3751,7 @@ const proactiveResolutionLabels = {
   dismissed: "已关闭",
   ignored: "已忽略",
   snoozed: "稍后处理",
+  cue_closed: "已读收起提示",
   alternative_requested: "已请求换一种帮助",
   scope_muted: "已关闭知识点提醒",
   preference_off: "已关闭全局主动提示",
@@ -3771,6 +3824,23 @@ function proactiveReasonText(reasons) {
     natural_parameter_boundary: "处于自然操作边界",
     confirmed_quiz_error: "存在已确认错题",
     confirmed_formative_error: "形成性测验确认错误",
+    verified_core_task_error: "核心任务核验有待巩固",
+    corroborating_core_difficulty_evidence: "任务困难得到第二类证据支持",
+    core_task_corroborating_evidence_missing: "尚缺第二类困难证据",
+    verified_prediction_comparison_reflection: "预测与比较形成反思机会",
+    verified_completed_task_enrichment: "核心任务完成后的挑战机会",
+    classroom_opportunity_unverified: "当前学习机会的证据尚未核验",
+    classroom_opportunity_stage_unverified: "当前阶段证据尚未核验",
+    point_optional_opportunity_already_offered: "本知识点已有一次反思或拓展邀请",
+    point_help_cooling_down: "上一轮帮助冷却中",
+    point_help_active: "当前还有未结束的帮助",
+    classroom_opportunity_attempt_already_offered: "该次尝试已产生邀请",
+    classroom_opportunity_new_stage_absent: "等待帮助结束后的新任务证据",
+    point_help_already_offered: "本知识点已有帮助机会",
+    enrichment_completion_unverified: "尚未核验核心任务完成",
+    reflection_comparison_not_eligible: "尚未形成有效对照记录",
+    opportunity_second_evidence_missing: "尚缺第二类机会证据",
+    classroom_opportunity_boundary_absent: "等待本次活动的操作边界",
     quiz_submission_boundary: "测验已提交",
     quiet_dwell_with_confirmed_gap: "停留且存在已确认薄弱点",
     quiet_dwell_time_only: "只有停留证据",
@@ -5104,6 +5174,7 @@ document.querySelectorAll(".tab").forEach(tab => {
     document.querySelectorAll(".tab-content").forEach(c => c.classList.add("hidden"));
     const target = document.getElementById("tab-" + tab.dataset.tab);
     if (target) target.classList.remove("hidden");
+    window.StudyDataCenter?.placeRoster(tab.dataset.tab);
     revealActiveAdminTab(tab);
   });
 });

@@ -65,7 +65,8 @@ tools/_encoding_test.txt
 
 # Private local research and deployment notes; never publish to GitHub.
 docs/
-research/
+research/*
+!research/teacher-review-20261116/
 !app/research/
 !app/research/*.js
 !app/research/*.css
@@ -96,6 +97,7 @@ temp-ssh-askpass.cmd
 # Local presentation and script notes
 *.pptx
 *.docx
+!research/teacher-review-20261116/experiment-review.docx
 ppt_*.md
 qa.md
 script.md
@@ -103,3 +105,6 @@ script_paragraphs.txt
 assets/*.png
 assets/*.webp
 
+
+!research/teacher-review-r26-20261116/
+!research/teacher-review-r26-20261116/experiment-review.docx

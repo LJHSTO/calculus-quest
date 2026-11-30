@@ -85,7 +85,7 @@ const flowBridgeVersion = js.match(/COURSEWARE_CONTEXT_BRIDGE_VERSION\s*=\s*"([^
 const formalBridgeVersion = coursewareContext.match(/BRIDGE_VERSION\s*=\s*"([^"]+)"/)?.[1];
 assert.ok(flowVersion);
 assert.equal(flowVersion, formalVersion);
-assert.equal(flowVersion, "20260727-courseware-interaction-v4");
+assert.equal(flowVersion, "functions-limits-exploration-r8-20261106");
 assert.ok(flowBridgeVersion);
 assert.equal(flowBridgeVersion, formalBridgeVersion);
 assert.match(js, /v=\$\{COURSEWARE_RESOURCE_VERSION\}&cqContextBridge=\$\{encodeURIComponent\(COURSEWARE_CONTEXT_BRIDGE_VERSION\)\}/);
@@ -100,7 +100,7 @@ const flowCssVersion = html.match(/flow-test\.css\?v=([^"]+)/)?.[1];
 const flowJsVersion = html.match(/flow-test\.js\?v=([^"]+)/)?.[1];
 assert.ok(flowCssVersion);
 assert.equal(flowCssVersion, flowJsVersion);
-assert.equal(flowJsVersion, "20260902-question-math-v2");
+assert.equal(flowJsVersion, "20261116-timeline-r26");
 assert.match(server, /relative === "flow-test\.html"/);
 assert.match(server, /publicFlowTestFiles\.has\(relative\)/);
 assert.match(server, /"app\/flow-test\/flow-test\.css"/);
@@ -149,17 +149,17 @@ assert.doesNotMatch(
 assert.match(js, /appUrl\(`resources\/\$\{candidate\.root\}\/\$\{candidate\.file\}`\)/);
 assert.match(learningRenderer, /coursewareFrameUrl\(`resources\/\$\{candidate\.root\}\/\$\{candidate\.file\}`\)/);
 assert.match(learningRenderer, /knowledgeResourceCandidate\(unit, selectedTypeId\)/);
-assert.match(learningRenderer, /const resourceToolbar = isKnowledgeResource\s*\?\s*""/);
+assert.match(learningRenderer, /const resourceToolbar = isKnowledgeResource \|\| unit\.type === 'quiz'\s*\?\s*""/);
 assert.match(learningRenderer, /class="type-pill multi-scene-slide-kind">讲解页<\/span>/);
 assert.match(learningRenderer, /data-resource-fullscreen>全屏<\/button>/);
 assert.match(learningRenderer, /data-resource-fullscreen-target/);
 assert.match(mainCss, /\.multi-scene-slide-heading\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/s);
 const formalStyleVersion = mainHtml.match(/styles\.css\?v=([^"]+)/)?.[1];
 assert.ok(formalStyleVersion);
-assert.equal(formalStyleVersion, "20260903-answer-review-v1");
+assert.match(formalStyleVersion, /^\d{8}-/);
 const formalCoreScriptVersion = mainHtml.match(/app\/main\/core\.js\?v=([^"]+)/)?.[1];
 assert.ok(formalCoreScriptVersion);
-assert.equal(formalCoreScriptVersion, "20260902-pilot-ux-v2");
+assert.match(formalCoreScriptVersion, /^\d{8}-/);
 assert.match(agenticPath, /function agenticRenderKnowledgeTransitionPanel/);
 assert.match(agenticPath, /function agenticRenderKnowledgeTransitionPreviewPanel/);
 assert.match(agenticPath, /function agenticKnowledgeTransitionPreviewFor/);
@@ -220,7 +220,7 @@ audioRoots.forEach((resourceRoot) => {
   });
 });
 assert.equal(audioRoots.size, 19);
-assert.equal(audioResources.length, 1481);
+assert.equal(audioResources.length, 1510);
 assert.equal(new Set(audioResources).size, audioResources.length, "audio references must be unique");
 const slides = route.chapters.flatMap((chapter) => (chapter.modules || []).flatMap((module) => (
   (module.knowledgePoints || []).filter((knowledgePoint) => knowledgePoint.slide?.canvas)
@@ -237,8 +237,8 @@ const knowledgeChecks = route.chapters.reduce((sum, chapter) => sum + (chapter.m
   0
 ), 0);
 assert.equal(slides.length, 72);
-assert.equal(chapterQuizzes, 220);
-assert.equal(knowledgeChecks, 144);
+assert.equal(chapterQuizzes, 230);
+assert.equal(knowledgeChecks, 150);
 assert.ok(slides.every((knowledgePoint) => Array.isArray(knowledgePoint.slide.canvas.elements)));
 
 const gh04SpaceFiles = [

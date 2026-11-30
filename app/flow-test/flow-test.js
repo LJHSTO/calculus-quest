@@ -1,931 +1,224 @@
-(() => {
-  "use strict";
+(()=>{'use strict';
+let catalog,shared;const drafts=new Map(),$=s=>document.querySelector(s),base=location.pathname.replace(/\/flow-test(?:\.html)?\/?$/,'');
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+let reviewCredential=sessionStorage.getItem("cq_admin_token") || "";
+async function api(path,input){
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
+  try{
+    const r=await fetch(base+'/api/'+path,{signal:controller.signal,cache:'no-store',headers:{...(input?{'Content-Type':'application/json'}:{}),...(reviewCredential?{Authorization:'Bearer '+reviewCredential}:{})},...(input?{method:'POST',body:JSON.stringify(input)}:{})});
+    const result=await r.json();
+    if(!r.ok)throw Object.assign(new Error(result.message||'读取失败，请重试。'),{status:r.status});
+    return result.data;
+  }catch(error){
+    if(error.status)throw error;
+    throw new Error('连接中断，暂时未取得服务器回执。请刷新历史记录核对后重试。');
+  }finally{clearTimeout(timeout);}
+}
+const strings=v=>typeof v==='string'?v:typeof v==='number'?String(v):Array.isArray(v)?v.map(strings).join('；'):v?Object.entries(v).filter(([k])=>!['id','version','source'].includes(k)).map(([k,x])=>strings(x)).join('；'):'';
+const optionLabel=(o,i)=>typeof o==='string'?o:(/^[A-E]$/.test(String(o.value??''))?String(o.value)+' ':'')+(o.label||o.text||strings(o));
+const answerLabel=q=>{if(q.referenceAnswer)return q.referenceAnswer;const choices=q.question?.options||q.options||[],a=q.answer;const matched=choices.find(o=>typeof o==='object'&&String(o.value)===String(a));return matched?(/^[A-E]$/.test(String(a))?String(a)+' · ':'')+matched.label:strings(a);};
+function math(root){if(!window.katex)return;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];while(walker.nextNode()){const n=walker.currentNode;if(!n.parentElement.closest('textarea,input,script,.katex')&&/\$[^$]+\$/.test(n.textContent))nodes.push(n);}for(const n of nodes){const parts=n.textContent.split(/(\$[^$]+\$)/g),f=document.createDocumentFragment();for(const part of parts){if(part.startsWith('$')&&part.endsWith('$')){const span=el('span');katex.render(part.slice(1,-1),span,{throwOnError:false});f.append(span);}else f.append(document.createTextNode(part));}n.replaceWith(f);}}
+function table(parent,headers,rows){const t=el('table',undefined,'overview-table'),head=el('tr');headers.forEach(h=>head.append(el('th',h)));t.append(head);rows.forEach(row=>{const tr=el('tr');row.forEach(v=>tr.append(el('td',strings(v))));t.append(tr);});parent.append(t);}
+function figure(parent,q){const f=q.figure;if(f?.src){const img=el('img');img.src=base+'/'+f.src;img.alt=f.alt||'题目图示';img.loading='lazy';parent.append(img);}if(q.table)table(parent,q.table[0],q.table.slice(1));}
+function rubric(parent,r){if(!r)return;const box=el('section',undefined,'rubric');box.append(el('strong','教师评分依据'));if(r.criteria)for(const c of r.criteria){box.append(el('p',c.label));const list=el('ol');list.start=0;c.levels.forEach(v=>list.append(el('li',v)));box.append(list);}else box.append(el('p',strings(r)));if(r.guide)box.append(el('p',r.guide));if(r.mathKeys)for(const [key,v]of Object.entries(r.mathKeys))box.append(el('p',(key==='initial'?'初次尝试':'新题检查')+'：'+v.answer+'。'+v.analysis));if(r.missingPolicy)box.append(el('p',r.missingPolicy));parent.append(box);}
+const phaseTitle={attempt:'先作判断',support:'选择核对方式',check:'独立完成新题',reflect:'根据新记录决定下一步'};
+function multiChoiceInstruction(q){const labels=(q.exclusiveOptions||[]).map(value=>q.options[value-1]);return labels.length?'可以多选。'+labels.map(label=>'“'+label+'”单独选择。').join(''):'可以多选。';}
+function phaseCopy(p){return [p.notice,p.evidencePrompt,p.evidence?.map(o=>optionLabel(o)).join(' / '),p.invitation,p.actions?.map(o=>o.label).join(' / '),...(p.observations||[]),p.newEvidence,p.decisions?.map(o=>o.label).join(' / '),p.responsePrompt].filter(Boolean);}
+function question(parent,q){if(q.context)parent.append(el('p',q.context,'question-text'));const text=q.phases?.length?null:(q.question?.prompt||q.question||q.prompt||q.text||(!q.phase&&q.title));if(typeof text==='string'&&text!==q.context)parent.append(el('p',text,'question-text'));if(!q.phases?.length)figure(parent,q.question&&typeof q.question==='object'?q.question:q);const options=q.phases?.length?null:(q.question?.options||q.options);if(options){const list=el('ol',undefined,'item-options');options.forEach((o,i)=>list.append(el('li',optionLabel(o,i))));parent.append(list);}if(q.scale&&!options)parent.append(el('p',q.scale,'small'));if(q.responseLabels)parent.append(el('p',q.responseLabels.join(' · '),'small'));if(q.allowNotApplicable)parent.append(el('p','可选：'+q.notApplicableLabel,'small'));if(q.notApplicable)parent.append(el('p','可选：'+(typeof q.notApplicable==='string'?q.notApplicable:q.notApplicable.label),'small'));if(q.type==='multi_choice')parent.append(el('p',multiChoiceInstruction(q),'small'));if(q.source){const source=el('p','依据：'+q.source,'small');if(q.sourceUrl){const a=el('a','查看资料');a.href=q.sourceUrl;a.target='_blank';a.rel='noopener';source.append(document.createTextNode(' '),a);}parent.append(source);}if(q.showIf)parent.append(el('p','仅在相关经历适用时出现。','small'));if(q.answer!==undefined||q.analysis)parent.append(el('div','参考答案　'+answerLabel(q)+(q.analysis&&q.analysis!==q.referenceAnswer?'\n解析　'+q.analysis:''),'answer-box'));if(q.meaning&&q.meaning!==q.text)parent.append(el('p',q.meaning));if(q.example)parent.append(el('p',q.example));if(q.help)parent.append(el('div',q.help.text,'answer-box'));if(q.phases?.length)for(const phase of q.phases){const sub=el('section');sub.append(el('h4',phaseTitle[phase.phase]));question(sub,{...phase,context:phase.context===q.context?'':phase.context,phases:null});for(const line of phaseCopy(phase))sub.append(el('p',line));parent.append(sub);}if(q.dimensions){table(parent,['设置','当前情况','可讨论的选项'],q.dimensions.map(d=>[d.label,d.options.find(o=>o[0]===q.currentSettings[d.id])?.[1],d.options.map(o=>o[1]).join(' / ')]));parent.append(el('p','若选择调整，具体选择一至两项设置；也可以有依据地保持或先了解更多情况。'));}rubric(parent,q.rubric);if(q.rubric?.scoringProcedure)parent.append(el('p',q.rubric.scoringProcedure));if(q.rubric?.scoringAnchors)table(parent,['评分例子','观察到的记录','怎样评分'],q.rubric.scoringAnchors.map(a=>[a.case,a.example,a.rule]));if(q.rubric?.dimensionEvidence)table(parent,['维度','情境中的证据'],Object.entries(q.rubric.dimensionEvidence).map(([id,value])=>[q.dimensions?.find(d=>d.id===id)?.label||id,value]));}
+function editableText(q){let s=q.context?q.context+'\n\n':'';s+=q.phases?.length?'':strings(q.question?.prompt||q.question||q.prompt||q.text||(!q.phase&&q.title));const options=q.phases?.length?null:(q.question?.options||q.options);if(options)s+='\n'+options.map((o,i)=>`${i+1}. ${optionLabel(o,i)}`).join('\n');const figureData=q.question&&typeof q.question==='object'?q.question:q;if(!q.phases?.length&&figureData.table)s+='\n表格：\n'+figureData.table.map(row=>row.join(' | ')).join('\n');if(!q.phases?.length&&figureData.figure)s+='\n图形说明：'+figureData.figure.alt;if(q.scale)s+='\n量表：'+q.scale;if(q.source)s+='\n依据：'+q.source;if(q.type==='multi_choice')s+='\n'+multiChoiceInstruction(q);if(q.answer!==undefined)s+='\n参考答案：'+answerLabel(q);if(q.analysis)s+='\n解析：'+q.analysis;if(q.phases)for(const p of q.phases)s+='\n\n'+({attempt:'初次尝试',support:'帮助线索',check:'新题检查',reflect:'更新决定'}[p.phase])+'\n'+editableText({...p,context:p.context===q.context?'':p.context,phases:null})+'\n'+phaseCopy(p).join('\n');if(q.help)s+='\n'+q.help.text;if(q.rubric)s+='\n评分说明：'+strings(q.rubric);if(q.dimensions)s+='\n当前设置：'+q.dimensions.map(d=>d.label+'：'+d.options.find(o=>o[0]===q.currentSettings[d.id])?.[1]).join('；');return s;}
+function badge(key){const status=shared.edits[key]?.status||'pending';return el('span',({pending:'待确认',approved:'已确认',needs_changes:'需修改'})[status],'badge '+status);}
+function editor(parent,key,original){const saved=shared.edits[key];const sharedView=el('div');parent.append(sharedView);const showSaved=s=>{sharedView.replaceChildren();if(s){sharedView.append(el('h4','共同修订稿'),el('div',s.text,'shared-copy'),el('p',s.editor+' · '+new Date(s.at).toLocaleString('zh-CN'),'small'));if(s.note)sharedView.append(el('p','审阅意见：'+s.note));}};showSaved(saved);const details=el('details');details.append(el('summary','修改内容或填写审阅意见'));const form=el('form',undefined,'edit-form'),text=el('textarea'),note=el('textarea'),select=el('select');form.dataset.editKey=key;
+const who=el('input'),nameLabel=el('label','本条审阅人姓名');who.dataset.reviewer='';who.maxLength=80;who.required=true;who.autocomplete='name';who.value=$('#reviewer').value;who.placeholder='填写一次，全页通用';nameLabel.className='review-name';nameLabel.append(who);form.append(nameLabel);
+text.rows=9;text.value=drafts.get(key)?.text??saved?.text??original;note.rows=2;note.maxLength=3000;note.value=drafts.get(key)?.note??saved?.note??'';[['pending','继续讨论'],['approved','本条确认可用'],['needs_changes','本条需要修改']].forEach(([v,t])=>{const o=el('option',t);o.value=v;select.append(o);});select.value=drafts.get(key)?.status??saved?.status??'pending';for(const [label,node]of [['修订内容',text],['审阅意见',note],['本条结论',select]]){const l=el('label',label);l.append(node);form.append(l);}const row=el('div',undefined,'save-row'),save=el('button','保存到共享审阅','primary'),message=el('span',undefined,'save-state');message.setAttribute('role','status');row.append(save,message);form.append(row);let revision=saved?.revision||0;let baseline=saved;const cache=()=>{if(text.value===(baseline?.text??original)&&note.value===(baseline?.note??'')&&select.value===(baseline?.status??'pending'))drafts.delete(key);else drafts.set(key,{text:text.value,note:note.value,status:select.value});};text.oninput=note.oninput=cache;select.onchange=cache;form.onsubmit=async event=>{event.preventDefault();if(save.disabled)return;cache();for(const field of [save,text,note,select,who])field.disabled=true;save.textContent='正在保存…';announce(message,'正在提交本条修订…','pending');try{shared=await api('teacher-review',{key,text:text.value,note:note.value,status:select.value,editor:who.value.trim(),catalogDigest:catalog.sourceDigest,revision});epoch++;baseline=shared.edits[key];revision=baseline.revision;drafts.delete(key);showSaved(shared.edits[key]);receipt(message,'本条修订已保存 · '+baseline.editor+' · '+savedTime(baseline.at));parent.closest('.review-item')?.querySelector('.badge')?.replaceWith(badge(key));renderSignatures();}catch(e){announce(message,e.message,'error');if(e.status===409){let fresh;try{fresh=await api('teacher-review');}catch(failure){announce(message,failure.message,'error');return;}const latest=fresh.edits[key];if(latest){let conflict=form.querySelector('.shared-conflict');if(!conflict){conflict=el('div',undefined,'shared-conflict');form.prepend(conflict);}conflict.replaceChildren(el('strong','另一位教师的最新内容'),el('div',latest.text,'shared-copy'),el('p',latest.editor+' · '+(latest.note||'未附意见')));const merge=el('button','我已核对，将当前编辑作为合并结果');merge.type='button';merge.onclick=()=>{shared=fresh;baseline=latest;revision=latest.revision;conflict.remove();message.textContent='请合并后再次点击保存。';};conflict.append(merge);}}}finally{for(const field of [save,text,note,select,who])field.disabled=false;save.textContent='保存到共享审阅';}};details.append(form);parent.append(details);}
+function overview(){const o=catalog.overview,s=el('section',undefined,'review-section');s.id='overview';s.append(el('h2','实验流程概览'),el('p',o.introduction));const grid=el('div',undefined,'review-grid');o.arms.forEach(a=>{const x=el('article');x.append(el('h3',a[0]),el('p',a[1]));grid.append(x);});s.append(grid);if(o.contributions){s.append(el('h3','要检验的设计贡献'));o.contributions.forEach(x=>s.append(el('p',x)));}if(o.reviewDesign){s.append(el('h3','关联回顾怎样呈现'));table(s,['环节','设计'],o.reviewDesign);}table(s,['研究问题','核心问题','比较','关注结果'],o.questions);const flow=el('ol',undefined,'flowline');o.schedule.forEach(x=>{const li=el('li');li.append(el('strong',x[0]),el('p',x[1]));if(x[2])li.append(el('p','时间预算：'+x[2]));flow.append(li);});s.append(el('h3','参与者依次经历什么'),flow);table(s,['测量内容','时间','计分与方法','用途'],o.outcomes);s.append(el('h3','六项主动帮助设计'));const dims=el('ul');o.dimensions.forEach(x=>dims.append(el('li',x)));s.append(dims,el('h3','研究与分析安排'));const list=el('ul');o.methods.forEach(t=>list.append(el('li',t)));s.append(list);if(o.questionnaireMap){s.append(el('h3','问卷与研究用途'));table(s,['时间','内容','用途'],o.questionnaireMap);}if(o.measurementSeparation){s.append(el('h3','每类测量各自回答什么'));table(s,['测量','时间与数量','测什么','如何解释'],o.measurementSeparation);}if(o.itemBlueprint){const blueprint=el('details');blueprint.append(el('summary','前后测逐题对应与预试重点'));table(blueprint,['题位','目标','X卷任务','Y卷任务','核对重点'],o.itemBlueprint);s.append(blueprint);}if(o.teacherDecisions){s.append(el('h3','请教师确认的七件事'));table(s,['决定','需要确定的内容'],o.teacherDecisions);}if(o.timingNote)s.append(el('p',o.timingNote));if(o.sources){const source=el('details');source.append(el('summary','研究与测量依据'));o.sources.forEach(x=>{const p=el('p'),a=el('a',x.title);a.href=x.url;a.target='_blank';a.rel='noopener';p.append(a);source.append(p);});s.append(source);}editor(s,'overview',[o.introduction,...(o.contributions||[]),...(o.reviewDesign||[]).map(strings),...(o.questionnaireMap||[]).map(strings),...(o.measurementSeparation||[]).map(strings),...(o.itemBlueprint||[]).map(strings),...(o.teacherDecisions||[]).map(strings),...o.arms.map(strings),...o.questions.map(strings),...o.schedule.map(strings),...o.outcomes.map(strings),...o.methods].join('\n\n'));return s;}
+function reviewNumber(section,index){
+  const prefix={'form-x':'X','form-y':'Y',formative:'形成 ',retention:'保持 ',transfer:'迁移 ','support-checks':'支架 ','targeted-checks':'错题检查 ',regulation:'调节 ','baseline-survey':'B','final-survey':'P','followup-survey':'F'}[section];
+  if(section==='followup-survey'&&index>=3)return ['F04①','F04②','F05','F06'][index-3];
+  return prefix===undefined?String(index+1):prefix+String(index+1).padStart(2,'0');
+}
+function render(){const content=$('#content'),nav=$('#review-nav');content.replaceChildren();nav.replaceChildren();const add=(id,title)=>{const a=el('a',title);a.href='#'+id;nav.append(a);};add('signatures','提交总体意见');add('review-history','历史建议与修订');add('overview','实验流程与研究指标');content.append(overview());for(const section of catalog.sections){const s=el('section',undefined,'review-section');s.id='section-'+section.id;s.dataset.section=section.id;s.append(el('h2',section.title),el('p',section.time+' · '+section.items.length+' 条','section-meta'));if(section.note)s.append(el('p',section.note,'small'));section.items.forEach((q,i)=>{const key=section.id+':'+q.id,d=el('details',undefined,'review-item');d.dataset.key=key;d.dataset.group=q.reviewGroup||'A B C';d.dataset.search=[q.text,q.question,q.prompt,q.title,q.analysis,q.reviewChapter,q.reviewKnowledge].map(strings).join(' ');const summary=el('summary');summary.append(el('span',q.code||reviewNumber(section.id,i),'item-number'),el('span',strings(q.title||q.text||q.question?.prompt||q.question||q.prompt||'审核条目'),'item-summary'),badge(key));if(q.reviewChapter)summary.append(el('small',q.reviewChapter+' · '+q.reviewKnowledge,'item-coverage'));d.append(summary);d.addEventListener('toggle',()=>{if(!d.open||d.dataset.loaded)return;d.dataset.loaded='1';const body=el('div',undefined,'item-body');body.append(el('p','适用：'+d.dataset.group+' 组 · '+(q.reviewTime||section.time),'small'));if(section.id.endsWith('survey'))body.append(el('p','这一题了解什么：'+q.reviewPurpose,'small'));question(body,q);editor(body,key,editableText(q));d.append(body);math(body);});s.append(d);});content.append(s);add(s.id,section.title);}renderSignatures();filter();math(content);}
+function filter(){const term=$('#search').value.trim(),arm=$('#arm').value;for(const d of document.querySelectorAll('.review-item'))d.hidden=Boolean((arm&&!d.dataset.group.split(' ').includes(arm))||(term&&!d.dataset.search.includes(term)));for(const s of document.querySelectorAll('[data-section]'))s.hidden=![...s.querySelectorAll('.review-item')].some(d=>!d.hidden);}
+async function downloadSignature(s){const data=await api('teacher-review/signature?id='+encodeURIComponent(s.id));const paper=el('main');paper.append(el('h1','教师签名与审阅内容'),el('p','教师：'+data.editor+' · '+new Date(data.at).toLocaleString('zh-CN')),el('p',data.decision==='approved'?'确认可用于预试':'提出修改建议'));if(data.note)paper.append(el('p',data.note));const snap=data.snapshot;paper.append(el('h2','实验流程概览'),el('p',snap.edits.overview?.text||[snap.overview.introduction,...snap.overview.questions.map(strings),...snap.overview.schedule.map(strings),...snap.overview.outcomes.map(strings),...snap.overview.methods].join('\n\n')));for(const sec of snap.sections){paper.append(el('h2',sec.title),el('p',sec.time));for(const [i,q]of sec.items.entries()){const item=el('section');item.append(el('h3','第 '+(i+1)+' 条'));question(item,q);const edit=snap.edits[sec.id+':'+q.id];if(edit)item.append(el('h4','共同修订稿'),el('p',edit.text),el('p','审阅意见：'+edit.note));paper.append(item);}}math(paper);for(const img of paper.querySelectorAll('img'))img.src=new URL(img.getAttribute('src'),location.href).href;const html='<!doctype html><html lang=zh-CN><meta charset=utf-8><title>教师签名与审阅内容</title><link rel=stylesheet href='+new URL(base+'/lib/katex.min.css',location.href).href+'><style>body{max-width:900px;margin:40px auto;font:17px/1.7 sans-serif;padding:20px;color:#182433}p{white-space:pre-wrap}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:8px}img{max-width:100%}h2{border-top:1px solid #ddd;padding-top:24px}section{break-inside:avoid}</style>'+paper.outerHTML+'</html>';const blob=new Blob([html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='教师审阅签名与内容.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+const signForm=$('#sign-form');
+const signDraftKey='teacher-review-sign-draft:'+base;
+const dateFormatter=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+const savedTime=at=>dateFormatter.format(new Date(at));
+const editStatus={pending:'继续讨论',approved:'本条确认可用',needs_changes:'本条需要修改'};
+let lastHistoryMark=null,olderRecords=[],olderCursor=null,historyGeneration=0,previousHead,signPending=false;
+let submission=null,epoch=0,loadingOlder=false,lastReadHistory;
 
-  const TYPE_LABELS = {
-    slide: "Slide 讲解页",
-    simulation: "拖动实验",
-    game: "误解修复",
-    mindMap: "关系图",
-    diagram: "关系图",
-    visualization3d: "空间视角"
+function setName(value){
+  for(const node of document.querySelectorAll('[data-reviewer]'))if(node.value!==value)node.value=value;
+  try{localStorage.setItem('teacher-reviewer-name',value);}catch{}
+}
+function announce(node,text,tone){node.dataset.tone=tone;node.replaceChildren(document.createTextNode(text));}
+function receipt(node,text){
+  announce(node,text,'success');
+  const link=el('a','查看历史记录');link.href='#review-history';node.append(link);
+}
+function refreshSubmitLabel(){
+  signForm.querySelector('[type=submit]').textContent=signPending?'正在提交…':signForm.elements.decision.value==='approved'?'签名并确认材料':'签名并提交建议';
+}
+function storeDraft(){
+  const f=signForm.elements;
+  try{sessionStorage.setItem(signDraftKey,JSON.stringify({note:f.note.value,decision:f.decision.value,signature:f.signature.value,confirmed:f.confirmed.checked,submission}));}catch{}
+}
+function restoreForm(){
+  let draft={},name='';
+  try{draft=JSON.parse(sessionStorage.getItem(signDraftKey)||'{}')||{};name=localStorage.getItem('teacher-reviewer-name')||'';}catch{}
+  setName(draft.signature??name);
+  signForm.elements.note.value=draft.note||'';
+  signForm.elements.decision.value=draft.decision==='approved'?'approved':'changes_requested';
+  signForm.elements.confirmed.checked=draft.confirmed===true;
+  submission=draft.submission||null;
+  refreshSubmitLabel();
+}
+function newRequestId(){
+  if(window.crypto.randomUUID)return window.crypto.randomUUID();
+  const bytes=window.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=[...bytes].map(v=>v.toString(16).padStart(2,'0')).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+const historyKey=r=>r.id||r.key+':'+r.at+':'+r.after?.revision;
+function reviewItemName(entry){
+  if(entry.key==='overview')return '实验流程概览';
+  for(const section of catalog.sections){
+    const index=section.items.findIndex(q=>section.id+':'+q.id===entry.key);
+    if(index>=0)return section.title+' · 第 '+(index+1)+' 条';
+  }
+  return entry.after?.text?.split('\n')[0]?.slice(0,70)||'以往材料条目';
+}
+function historyCard(record,opened){
+  const s=record.value,signed=record.signed,card=el('article',undefined,'history-record');
+  card.dataset.record=record.id;
+  const title=signed?(s.decision==='approved'?'确认材料可用于预试':'总体修改建议'):reviewItemName(s);
+  card.append(el('h3',title));
+  const meta=el('p');meta.append(el('strong',s.editor+' · '));
+  const time=el('time',savedTime(s.at));time.dateTime=s.at;meta.append(time);card.append(meta);
+  const note=signed?s.note:s.after.note;
+  if(note)card.append(el('p',note,'history-note'));
+  if(signed){
+    card.append(el('p',s.current?'签名对应当前材料':'签名后材料已更新','small'));
+    const download=el('button','下载本次签名与审阅内容');download.type='button';
+    download.onclick=async()=>{download.disabled=true;try{await downloadSignature(s);}catch(e){announce($('#history-status'),e.message,'error');}finally{download.disabled=false;}};
+    card.append(download);
+  }else{
+    card.append(el('p',editStatus[s.after.status]||'已修订','small'));
+    const detail=el('details');detail.open=opened.has(record.id);
+    detail.append(el('summary','查看本次保存的修订稿'),el('div',s.after.text,'shared-copy'));
+    card.append(detail);
+  }
+  return card;
+}
+function renderSignatures(source=shared){
+  lastReadHistory=source;
+  const head=source.history[0];
+  const headKey=head?historyKey(head):'';
+  if(previousHead!==headKey){olderRecords=[];olderCursor=source.historyCursor??null;previousHead=headKey;historyGeneration++;}
+  const entries=new Map();
+  for(const s of source.signatures)entries.set('s:'+s.id,{value:s,id:'s:'+s.id,signed:true});
+  for(const h of [...source.history,...olderRecords]){
+    const id='e:'+historyKey(h);entries.set(id,{value:h,id,signed:false});
+  }
+  const list=[...entries.values()].sort((a,b)=>b.value.at.localeCompare(a.value.at));
+  const mark=JSON.stringify(list.map(r=>[r.id,r.value.current]));
+  const root=$('#signature-list');$('#older-history').hidden=!olderCursor;
+  if(mark===lastHistoryMark)return;
+  lastHistoryMark=mark;
+  const opened=new Set([...root.querySelectorAll('details[open]')].map(d=>d.closest('article').dataset.record));
+  root.replaceChildren(...list.map(r=>historyCard(r,opened)));
+  if(!list.length)root.append(el('p','还没有已保存的审阅记录。提交后，这里会显示姓名、时间和意见。','history-empty'));
+}
+function applyRead(next){
+  renderSignatures(next);
+  if(next.digest===shared.digest){shared=next;$('#sync-status').textContent='共享审阅已连接';return;}
+  const banner=$('#sync-status');banner.replaceChildren(el('span','共同修订稿已更新 '));
+  const read=el('button','读取最新内容');read.type='button';
+  read.onclick=async()=>{
+    if(drafts.size){announce(banner,'请先保存正在编辑的条目。若有冲突，可在条目内合并。','pending');return;}
+    try{shared=await api('teacher-review');epoch++;render();banner.textContent='已读取最新内容';}catch(e){announce(banner,e.message,'error');}
   };
-
-  const state = {
-    route: null,
-    graph: null,
-    chapter: null,
-    knowledgePoint: null,
-    resource: null,
-    quizQuestion: null,
-    resourceResults: new Map(),
-    slideZoom: 1,
-    answersVisible: false,
-    navigationCollapsed: true
-  };
-
-  const COURSEWARE_RESOURCE_VERSION = "20260727-courseware-interaction-v4";
-  const COURSEWARE_CONTEXT_BRIDGE_VERSION = "20260909-v10";
-  const FLOW_TEST_ADMIN_TOKEN_KEY = "cq-flow-test-admin-token";
-
-  const BASE_PATH = (() => {
-    const pathname = window.location.pathname.replace(/\/+/g, "/");
-    const match = pathname.match(/^(.*)\/flow-test(?:\.html)?\/?$/);
-    return match ? match[1].replace(/\/$/, "") : "";
-  })();
-
-  const els = {
-    chapterCount: document.getElementById("chapter-count"),
-    chapterList: document.getElementById("chapter-list"),
-    chapterId: document.getElementById("chapter-id"),
-    chapterTitle: document.getElementById("chapter-title"),
-    chapterMetrics: document.getElementById("chapter-metrics"),
-    phaseStrip: document.getElementById("phase-strip"),
-    knowledgeList: document.getElementById("knowledge-list"),
-    quizList: document.getElementById("quiz-list"),
-    quizCount: document.getElementById("quiz-count"),
-    modalityTabs: document.getElementById("modality-tabs"),
-    resourceKind: document.getElementById("resource-kind"),
-    resourceTitle: document.getElementById("resource-title"),
-    resourceMeta: document.getElementById("resource-meta"),
-    resourceFrame: document.getElementById("resource-frame"),
-    slideFrame: document.getElementById("slide-frame"),
-    quizPreview: document.getElementById("quiz-preview"),
-    frameEmpty: document.getElementById("frame-empty"),
-    slideZoomOut: document.getElementById("slide-zoom-out"),
-    slideZoomValue: document.getElementById("slide-zoom-value"),
-    slideZoomIn: document.getElementById("slide-zoom-in"),
-    slideZoomFit: document.getElementById("slide-zoom-fit"),
-    slideFullscreen: document.getElementById("slide-fullscreen"),
-    viewerPane: document.querySelector(".viewer-pane"),
-    frameShell: document.querySelector(".frame-shell"),
-    toggleNavigation: document.getElementById("toggle-navigation"),
-    checkResources: document.getElementById("check-resources"),
-    liveStatus: document.getElementById("live-status")
-  };
-
-  function escapeHtml(value = "") {
-    return String(value).replace(/[&<>'"]/g, (char) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"
-    })[char]);
+  banner.append(read);
+}
+async function readHistory(manual){
+  const started=epoch;
+  try{
+    const next=await api('teacher-review');if(started!==epoch)return;
+    applyRead(next);
+    if(manual)announce($('#history-status'),'已读取服务器上的最新记录。','success');
+  }catch(e){
+    if(manual)announce($('#history-status'),'读取失败，可再次刷新。'+e.message,'error');
+    else $('#sync-status').textContent='连接暂时中断，当前编辑仍保留。';
   }
-
-  function encodedPath(value = "") {
-    return String(value).replace(/\\/g, "/").split("/").filter(Boolean).map(encodeURIComponent).join("/");
+}
+$('#refresh-history').onclick=()=>readHistory(true);
+$('#older-history').onclick=async()=>{
+  if(!olderCursor||loadingOlder)return;
+  const generation=historyGeneration,b=$('#older-history');loadingOlder=true;b.disabled=true;
+  try{
+    const page=await api('teacher-review',{action:'read_history',before:olderCursor});
+    if(generation===historyGeneration){olderRecords.push(...page.history);olderCursor=page.historyCursor;renderSignatures(lastReadHistory);}
+  }catch(e){announce($('#history-status'),e.message,'error');}finally{b.disabled=false;loadingOlder=false;}
+};
+restoreForm();
+document.addEventListener('input',e=>{if(e.target.matches('[data-reviewer]')){setName(e.target.value);storeDraft();}});
+signForm.oninput=()=>{storeDraft();refreshSubmitLabel();};
+$('#arm').onchange=$('#search').oninput=filter;
+signForm.onsubmit=async e=>{
+  e.preventDefault();if(signPending||!shared)return;
+  const f=signForm.elements,status=$('#sign-status'),button=signForm.querySelector('[type=submit]');
+  if(drafts.size){
+    announce(status,'还有逐条修订尚未保存，请先核对。','error');
+    const firstKey=drafts.keys().next().value,target=[...document.querySelectorAll('form[data-edit-key]')].find(node=>node.dataset.editKey===firstKey);
+    if(target){const go=el('button','返回待保存的条目');go.type='button';go.onclick=()=>{for(let n=target;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;target.scrollIntoView({block:'center'});};status.append(go);}
+    return;
   }
-
-  function appUrl(value = "") {
-    const path = encodedPath(value);
-    return `${BASE_PATH}/${path}` || "/";
+  const name=f.signature.value.trim();
+  if(!name){announce(status,'请在上方签名框填写姓名。','error');f.signature.focus();return;}
+  setName(name);
+  const input={action:'sign',editor:name,signature:name,confirmed:f.confirmed.checked,decision:f.decision.value,note:f.note.value.trim(),digest:shared.digest};
+  const contentKey=JSON.stringify(input);
+  if(submission?.contentKey!==contentKey)submission={contentKey,id:newRequestId()};
+  input.requestId=submission.id;storeDraft();
+  signPending=true;button.disabled=true;refreshSubmitLabel();
+  for(const field of [f.signature,f.confirmed,f.decision,f.note])field.disabled=true;
+  announce(status,'正在保存到共享审阅…','pending');
+  try{
+    const next=await api('teacher-review',input),saved=next.signatures.find(s=>s.id===input.requestId);
+    if(!saved)throw new Error('未取得提交回执，请刷新历史记录核对。');
+    shared=next;epoch++;renderSignatures();
+    receipt(status,'已收到'+(saved.decision==='approved'?'签名确认':'修改建议')+' · '+saved.editor+' · '+savedTime(saved.at)+'（北京时间）');
+    f.note.value='';f.confirmed.checked=false;submission=null;
+    try{sessionStorage.removeItem(signDraftKey);}catch{}
+  }catch(error){
+    announce(status,error.message+' 本页保留了你填写的内容。','error');
+    if(error.status===409){f.confirmed.checked=false;storeDraft();await readHistory(false);}
+  }finally{
+    for(const field of [f.signature,f.confirmed,f.decision,f.note])field.disabled=false;
+    signPending=false;button.disabled=false;refreshSubmitLabel();
   }
-
-  function resourceUrl(candidate) {
-    if (!candidate || candidate.type === "slide") return "";
-    const url = appUrl(`resources/${candidate.root}/${candidate.file}`);
-    return `${url}${url.includes("?") ? "&" : "?"}v=${COURSEWARE_RESOURCE_VERSION}&cqContextBridge=${encodeURIComponent(COURSEWARE_CONTEXT_BRIDGE_VERSION)}`;
+};
+function loadReview(){return Promise.all([api('course/flow-test-materials'),api('teacher-review')]).then(([c,s])=>{
+  $('#review-access').hidden=true;catalog=c;shared=s;render();
+  const prior=submission&&s.signatures.find(r=>r.id===submission.id);
+  if(prior){
+    const fields=signForm.elements,unchanged=fields.note.value.trim()===prior.note&&fields.signature.value.trim()===prior.editor&&fields.decision.value===prior.decision;
+    if(unchanged){fields.note.value='';fields.confirmed.checked=false;}
+    submission=null;storeDraft();
+    receipt($('#sign-status'),'已收到上次提交 · '+prior.editor+' · '+savedTime(prior.at)+'（北京时间）');
   }
-
-  function resourceKey(candidate) {
-    if (!candidate) return "";
-    if (candidate.type !== "slide") return resourceUrl(candidate);
-    return `slide:${candidate.sceneOrder || 0}:${candidate.slide?.canvas?.id || candidate.title || "unknown"}`;
-  }
-
-  function resourceRootForKnowledgePoint(knowledgePoint) {
-    if (knowledgePoint?.resourceRoot) return knowledgePoint.resourceRoot;
-    const candidateRoot = knowledgePoint?.resourceCandidates?.find((candidate) => candidate?.root)?.root;
-    if (candidateRoot) return candidateRoot;
-    const entry = state.chapter
-      ? chapterKnowledgePoints(state.chapter).find((item) => item.knowledgePoint.id === knowledgePoint?.id)
-      : state.route?.chapters
-        ?.flatMap((chapter) => chapterKnowledgePoints(chapter))
-        .find((item) => item.knowledgePoint.id === knowledgePoint?.id);
-    return entry?.module?.source?.resourceRoot || "";
-  }
-
-  function slideResource(knowledgePoint) {
-    const slide = knowledgePoint?.slide;
-    if (!slide?.canvas) return null;
-    return {
-      type: "slide",
-      title: slide.title || `${knowledgePoint.name} · Slide 讲解页`,
-      sceneOrder: slide.sceneOrder || 0,
-      resourceRoot: resourceRootForKnowledgePoint(knowledgePoint),
-      slide
-    };
-  }
-
-  function resourcesForKnowledgePoint(knowledgePoint) {
-    return [slideResource(knowledgePoint), ...(knowledgePoint?.resourceCandidates || [])].filter(Boolean);
-  }
-
-  function setGate(name, status, text) {
-    if (name === "resources") {
-      els.checkResources.textContent = status === "busy"
-        ? `检查中 ${text}`
-        : status === "ok"
-          ? `检查完成 · ${text}`
-          : status === "error"
-            ? `检查完成 · ${text}`
-            : "检查全部资源";
-    }
-    const node = document.querySelector(`[data-gate="${name}"]`);
-    if (!node) return;
-    node.classList.remove("is-ok", "is-error", "is-busy");
-    if (status) node.classList.add(`is-${status}`);
-    node.querySelector("span:last-child").textContent = text;
-  }
-
-  function announce(text) {
-    els.liveStatus.textContent = text;
-  }
-
-  function setNavigationUi() {
-    document.body.classList.toggle("is-navigation-collapsed", state.navigationCollapsed);
-    els.toggleNavigation.textContent = state.navigationCollapsed ? "显示目录" : "隐藏目录";
-    els.toggleNavigation.setAttribute("aria-expanded", String(!state.navigationCollapsed));
-    scheduleSlidePreviewScale();
-  }
-
-  async function fetchJson(url) {
-    const response = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error(`${url} 返回状态码 ${response.status}`);
-    return response.json();
-  }
-
-  function flowTestAdminToken() {
-    try {
-      const pageUrl = new URL(window.location.href);
-      const fromQuery = pageUrl.searchParams.get("adminToken") || "";
-      if (fromQuery) {
-        sessionStorage.setItem(FLOW_TEST_ADMIN_TOKEN_KEY, fromQuery);
-        pageUrl.searchParams.delete("adminToken");
-        history.replaceState(
-          null,
-          "",
-          `${pageUrl.pathname}${pageUrl.search}${pageUrl.hash}`
-        );
-      }
-      return sessionStorage.getItem(FLOW_TEST_ADMIN_TOKEN_KEY)
-        || sessionStorage.getItem("cq_admin_token")
-        || "";
-    } catch {
-      return "";
-    }
-  }
-
-  async function fetchRoute() {
-    const token = flowTestAdminToken();
-    if (token) {
-      try {
-        const response = await fetch(appUrl("api/course/flow-test-route"), {
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${token}`
-          }
-        });
-        if (response.ok) {
-          state.answersVisible = true;
-          return response.json();
-        }
-        sessionStorage.removeItem(FLOW_TEST_ADMIN_TOKEN_KEY);
-        announce("管理员口令无效，已回退到隐藏答案的公开路线。");
-      } catch {
-        announce("完整路线暂时不可用，已回退到隐藏答案的公开路线。");
-      }
-    }
-    state.answersVisible = false;
-    return fetchJson(appUrl("data/multi-scene-learning-route.json"));
-  }
-
-  function graphMatchesRoute(route, graph) {
-    const routeIds = new Set((route.chapters || []).map((chapter) => chapter.id));
-    const graphIds = new Set((graph.chapters || []).map((chapter) => chapter.id));
-    return routeIds.size === graphIds.size && [...routeIds].every((id) => graphIds.has(id));
-  }
-
-  function chapterKnowledgePoints(chapter) {
-    return (chapter.modules || []).flatMap((module) => (
-      (module.knowledgePoints || []).map((knowledgePoint) => ({ module, knowledgePoint }))
-    ));
-  }
-
-  function renderChapters() {
-    const chapters = state.route?.chapters || [];
-    els.chapterCount.textContent = String(chapters.length);
-    els.chapterList.innerHTML = chapters.map((chapter) => `
-      <button class="chapter-button${state.chapter?.id === chapter.id ? " is-active" : ""}" type="button" data-chapter-id="${escapeHtml(chapter.id)}">
-        <span class="chapter-code">${chapter.extension ? "扩展" : `第 ${Number(chapter.order || 0)} 章`}</span>
-        <span class="chapter-label">${escapeHtml(chapter.title)}</span>
-      </button>
-    `).join("");
-    els.chapterList.querySelectorAll("[data-chapter-id]").forEach((button) => {
-      button.addEventListener("click", () => selectChapter(button.dataset.chapterId));
-    });
-  }
-
-  function quizCount(chapter, key) {
-    return (chapter.flow?.[key]?.questions || []).length;
-  }
-
-  function renderPhaseStrip(chapter, knowledgeCount) {
-    const phases = [
-      { label: `前测 ${quizCount(chapter, "preQuiz")}`, quiz: true, key: "preQuiz" },
-      { label: `知识点 ${knowledgeCount}`, quiz: false },
-      { label: `形成测验 ${quizCount(chapter, "formativeQuiz")}`, quiz: true, key: "formativeQuiz" },
-      { label: `后测 ${quizCount(chapter, "postQuiz")}`, quiz: true, key: "postQuiz" }
-    ];
-    els.phaseStrip.innerHTML = phases.map((phase, index) => {
-      const node = phase.quiz
-        ? `<button class="phase-node is-quiz" type="button" data-quiz-phase="${phase.key}">${escapeHtml(phase.label)}</button>`
-        : `<span class="phase-node">${escapeHtml(phase.label)}</span>`;
-      return `${index ? '<span class="phase-arrow">›</span>' : ""}${node}`;
-    }).join("");
-    els.phaseStrip.querySelectorAll("[data-quiz-phase]").forEach((button) => {
-      button.addEventListener("click", () => focusQuizPhase(button.dataset.quizPhase));
-    });
-  }
-
-  function renderKnowledgeList(chapter) {
-    els.knowledgeList.innerHTML = (chapter.modules || []).map((module) => `
-      <section class="module-section">
-        <h3 class="module-heading">${escapeHtml(module.title)}</h3>
-        ${(module.knowledgePoints || []).map((knowledgePoint) => `
-          <button class="knowledge-row${state.knowledgePoint?.id === knowledgePoint.id ? " is-active" : ""}" type="button" data-kp-id="${escapeHtml(knowledgePoint.id)}">
-            <span class="knowledge-name">${escapeHtml(knowledgePoint.name)}</span>
-            <span class="modality-count">${resourcesForKnowledgePoint(knowledgePoint).length} 种资源</span>
-          </button>
-        `).join("")}
-      </section>
-    `).join("");
-    els.knowledgeList.querySelectorAll("[data-kp-id]").forEach((button) => {
-      button.addEventListener("click", () => selectKnowledgePoint(button.dataset.kpId));
-    });
-  }
-
-  function quizQuestionText(question) {
-    return question?.question || question?.prompt || question?.title || question?.text || "未命名题目";
-  }
-
-  function formativeMidpointIndex(chapter) {
-    const knowledgePoints = chapterKnowledgePoints(chapter);
-    if (!knowledgePoints.length) return 0;
-    const fallback = Math.max(1, Math.ceil(knowledgePoints.length / 2));
-    const boundaries = [];
-    let seen = 0;
-    (chapter?.modules || []).forEach((module) => {
-      seen += (module.knowledgePoints || []).length;
-      if (seen > 0 && seen < knowledgePoints.length) boundaries.push(seen);
-    });
-    if (!boundaries.length) return fallback;
-    return boundaries.reduce((best, next) => (
-      Math.abs(next - fallback) < Math.abs(best - fallback) ? next : best
-    ), boundaries[0]);
-  }
-
-  function quizResourceAllowedForPhase(key, targetUnitId, chapter) {
-    if (key === "preQuiz") return false;
-    if (key === "postQuiz") return true;
-    if (key !== "formativeQuiz") return false;
-    const position = chapterKnowledgePoints(chapter)
-      .findIndex(({ knowledgePoint }) => knowledgePoint.id === targetUnitId);
-    return position >= 0 && position < formativeMidpointIndex(chapter);
-  }
-
-  function quizMarkerLabel(label, targetUnitId, chapter, allowed) {
-    const cleanLabel = String(label || "")
-      .replace(/^回看课件\s*[:：]?\s*/, "")
-      .replace(/\s*[:：]\s*(?:拖动实验|关系图|误解修复挑战|空间视角)\s*$/, "")
-      .trim();
-    const pointName = chapterKnowledgePoints(chapter)
-      .find(({ knowledgePoint }) => knowledgePoint.id === targetUnitId)
-      ?.knowledgePoint?.name;
-    const concept = pointName || cleanLabel || "对应内容";
-    return allowed ? `「${concept}」课件` : `对应知识点「${concept}」`;
-  }
-
-  function quizQuestionDisplayText(question, key, chapter) {
-    const markerRe = /\[\[cq-unit:([^|\]]+)\|([^|\]]*)\|([^\]]+)\]\]/g;
-    return quizQuestionText(question)
-      .replace(markerRe, (_marker, targetUnitId, _sceneType, label) => {
-        const allowed = quizResourceAllowedForPhase(key, targetUnitId, chapter);
-        return quizMarkerLabel(label, targetUnitId, chapter, allowed);
-      })
-      .replace(/请先回看(?=对应知识点)/g, "请根据");
-  }
-
-  function quizAnswerText(question) {
-    const values = Array.isArray(question?.answer) ? question.answer : question?.answer ? [question.answer] : [];
-    return values.map((value) => {
-      const option = (question.options || []).find((item) => item.value === value);
-      return option ? `${value}. ${option.label}` : String(value);
-    }).join("；") || "未提供标准答案";
-  }
-
-  function quizTypeLabel(type) {
-    return ({ single: "单选", multiple: "多选", text: "简答", short_answer: "简答" })[type] || type || "未知题型";
-  }
-
-  function quizPhaseLabel(key) {
-    return ({ preQuiz: "前测", formativeQuiz: "形成测验", postQuiz: "后测" })[key] || "测验";
-  }
-
-  function quizKnowledgePointLabels(question, chapter) {
-    const names = question?.knowledgePointNames || question?.knowledge_point_names || [];
-    if (Array.isArray(names) && names.length) {
-      return [...new Set(names.map((name) => String(name || "").trim()).filter(Boolean))];
-    }
-    const ids = question?.knowledgePointIds || question?.knowledge_point_ids || [];
-    const lookup = new Map(
-      chapterKnowledgePoints(chapter).map(({ knowledgePoint }) => [knowledgePoint.id, knowledgePoint.name])
-    );
-    const labels = (Array.isArray(ids) ? ids : [ids])
-      .map((id) => lookup.get(String(id || "").trim()))
-      .filter(Boolean);
-    return [...new Set(labels)];
-  }
-
-  function renderQuizList(chapter) {
-    const phases = [
-      ["preQuiz", "前测"],
-      ["formativeQuiz", "形成测验"],
-      ["postQuiz", "后测"]
-    ];
-    const total = phases.reduce((sum, [key]) => sum + quizCount(chapter, key), 0);
-    els.quizCount.textContent = `${total} 题`;
-    els.quizList.innerHTML = phases.map(([key, label]) => {
-      const quiz = chapter.flow?.[key] || {};
-      const questions = quiz.questions || [];
-      return `
-        <section class="quiz-phase" data-quiz-phase-section="${key}">
-          <div class="quiz-phase-heading"><strong>${escapeHtml(label)}</strong><span>${questions.length} 题</span></div>
-          <div class="quiz-question-list">
-            ${questions.map((question, index) => `
-              <button class="quiz-question-row${state.quizQuestion?.key === key && state.quizQuestion?.index === index ? " is-active" : ""}" type="button" data-quiz-key="${key}" data-quiz-index="${index}">
-                <span class="quiz-number">${index + 1}</span>
-                <span class="quiz-question-text">${escapeHtml(quizQuestionDisplayText(question, key, chapter))}</span>
-                <span class="quiz-type">${escapeHtml(quizTypeLabel(question.type))}</span>
-              </button>
-            `).join("")}
-          </div>
-        </section>
-      `;
-    }).join("");
-    els.quizList.querySelectorAll("[data-quiz-key]").forEach((button) => {
-      button.addEventListener("click", () => selectQuizQuestion(button.dataset.quizKey, Number(button.dataset.quizIndex)));
-    });
-  }
-
-  function focusQuizPhase(key) {
-    const target = els.quizList.querySelector(`[data-quiz-phase-section="${key}"]`);
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
-    target?.querySelector("[data-quiz-key]")?.focus();
-  }
-
-  function selectQuizQuestion(key, index) {
-    const questions = state.chapter?.flow?.[key]?.questions || [];
-    const question = questions[index];
-    if (!question) return;
-    const authoritative = state.route?.chapters
-      ?.flatMap((chapter) => chapter.flow?.[key]?.questions || [])
-      .find((candidate) => candidate.id === question.id) || question;
-    state.quizQuestion = { key, index, question: authoritative };
-    state.resource = null;
-    renderQuizList(state.chapter);
-    renderKnowledgeList(state.chapter);
-    renderResource();
-    announce(`${key} 第 ${index + 1} 题已加载。`);
-  }
-
-  function selectChapter(chapterId) {
-    const chapter = (state.route?.chapters || []).find((item) => item.id === chapterId);
-    if (!chapter) return;
-    state.chapter = chapter;
-    state.quizQuestion = null;
-    const knowledge = chapterKnowledgePoints(chapter);
-    els.chapterId.textContent = chapter.extension ? "扩展章节" : "主线章节";
-    els.chapterTitle.textContent = chapter.title;
-    els.chapterMetrics.innerHTML = `<span>${chapter.modules?.length || 0} 模块</span><span>${knowledge.length} 知识点</span>`;
-    renderPhaseStrip(chapter, knowledge.length);
-    renderChapters();
-    renderQuizList(chapter);
-    const preferredId = state.knowledgePoint && knowledge.some((item) => item.knowledgePoint.id === state.knowledgePoint.id)
-      ? state.knowledgePoint.id
-      : knowledge[0]?.knowledgePoint.id;
-    if (preferredId) selectKnowledgePoint(preferredId);
-    else {
-      state.knowledgePoint = null;
-      state.resource = null;
-      renderKnowledgeList(chapter);
-      renderResource();
-    }
-  }
-
-  function selectKnowledgePoint(knowledgePointId) {
-    const entry = chapterKnowledgePoints(state.chapter).find((item) => item.knowledgePoint.id === knowledgePointId);
-    if (!entry) return;
-    state.knowledgePoint = {
-      ...entry.knowledgePoint,
-      resourceRoot: entry.module?.source?.resourceRoot || ""
-    };
-    state.quizQuestion = null;
-    const resources = resourcesForKnowledgePoint(state.knowledgePoint);
-    state.resource = resources.find((candidate) => candidate.type === state.resource?.type) || resources[0] || null;
-    renderKnowledgeList(state.chapter);
-    renderQuizList(state.chapter);
-    renderResource();
-  }
-
-  function selectResource(index) {
-    const resource = resourcesForKnowledgePoint(state.knowledgePoint)[index];
-    if (!resource) return;
-    state.quizQuestion = null;
-    state.resource = resource;
-    renderQuizList(state.chapter);
-    renderResource();
-  }
-
-  function resourceState(candidate) {
-    return state.resourceResults.get(resourceKey(candidate)) || "pending";
-  }
-
-  function slideStructureState(candidate) {
-    const canvas = candidate?.slide?.canvas;
-    return canvas && Number(canvas.viewportSize) > 0 && Array.isArray(canvas.elements) ? "ok" : "error";
-  }
-
-  function safeSlideMarkup(value = "") {
-    return String(value).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
-  }
-
-  function renderInlineMath(value = "") {
-    const text = String(value ?? "");
-    if (typeof window.katex === "undefined") return escapeHtml(text);
-    const parts = [];
-    let last = 0;
-    const re = /\$([^$]+)\$/g;
-    let match;
-    while ((match = re.exec(text)) !== null) {
-      if (match.index > last) parts.push(escapeHtml(text.slice(last, match.index)));
-      try {
-        parts.push(window.katex.renderToString(match[1], {
-          throwOnError: false,
-          displayMode: false,
-          trust: false,
-          maxExpand: 1000
-        }));
-      } catch {
-        parts.push(escapeHtml(match[0]));
-      }
-      last = match.index + match[0].length;
-    }
-    if (last < text.length) parts.push(escapeHtml(text.slice(last)));
-    return parts.join("");
-  }
-
-  function renderQuestionMath(value = "") {
-    if (typeof window.QuestionMath === "undefined") return renderInlineMath(value);
-    return window.QuestionMath.renderToString(
-      String(value ?? ""),
-      typeof window.katex === "undefined" ? null : window.katex
-    );
-  }
-
-  function renderMathInHtml(value = "") {
-    const sanitized = safeSlideMarkup(value);
-    if (typeof window.katex === "undefined") return sanitized;
-    return sanitized.replace(/\$([^$]+)\$/g, (_, math) => {
-      try {
-        return window.katex.renderToString(math, {
-          throwOnError: false,
-          displayMode: false,
-          trust: false,
-          maxExpand: 1000
-        });
-      } catch {
-        return escapeHtml(`$${math}$`);
-      }
-    });
-  }
-
-  function renderSlideTextContent(value = "") {
-    const content = String(value ?? "");
-    return /<[a-zA-Z][^>]*>/.test(content)
-      ? renderMathInHtml(content)
-      : renderInlineMath(content);
-  }
-
-  function slideImageSrc(src = "", resourceRoot = "") {
-    if (!src) return "";
-    const raw = String(src);
-    const classroomMedia = raw.match(/^\/api\/classroom-media\/[^/]+\/media\/(.+)$/i);
-    if (classroomMedia && resourceRoot) return appUrl(`resources/${resourceRoot}/media/${classroomMedia[1]}`);
-    if (/^(data:|https?:|\/)/i.test(raw)) return raw;
-    if (resourceRoot && /^media\//i.test(raw)) return appUrl(`resources/${resourceRoot}/${raw}`);
-    if (resourceRoot && raw.startsWith("gen_img_")) return appUrl(`resources/${resourceRoot}/media/${raw}.png`);
-    if (raw.startsWith("gen_img_")) return appUrl(`resources/open-maic/${raw}.png`);
-    return appUrl(`resources/${resourceRoot || "open-maic"}/${raw}`);
-  }
-
-  function slideSvgId(value = "line") {
-    return String(value || "line").replace(/[^a-zA-Z0-9_-]/g, "-");
-  }
-
-  function renderSlideTable(element) {
-    const rows = element.data || [];
-    const border = element.outline?.color || "#d9d9d9";
-    const cellMinHeight = Math.max(slideNumber(element.cellMinHeight, 0), 0);
-    const colWidths = Array.isArray(element.colWidths) ? element.colWidths : [];
-    const naturalHeight = Math.max(slideNumber(element.height, 0), cellMinHeight * rows.length);
-    return `<table class="slide-table" style="border-color:${escapeHtml(border)};min-height:${naturalHeight}px">${colWidths.length
-      ? `<colgroup>${colWidths.map((width) => `<col style="width:${slideNumber(Number(width) * 100)}%" />`).join("")}</colgroup>`
-      : ""}<tbody>${rows.map((row) => `<tr${cellMinHeight ? ` style="height:${cellMinHeight}px"` : ""}>${(row || []).map((cell) => {
-        const style = cell?.style || {};
-        const cellStyle = `background:${escapeHtml(style.backcolor || "transparent")};color:${escapeHtml(style.color || "inherit")};text-align:${escapeHtml(style.align || "left")};font-weight:${style.bold ? 800 : 500};${style.fontsize ? `font-size:${slideNumber(style.fontsize, 16)}px;` : ""}${cellMinHeight ? `min-height:${cellMinHeight}px;` : ""}`;
-        const attrs = [`style="${cellStyle}"`];
-        if (cell?.colspan > 1) attrs.push(`colspan="${cell.colspan}"`);
-        if (cell?.rowspan > 1) attrs.push(`rowspan="${cell.rowspan}"`);
-        return `<td ${attrs.join(" ")}>${renderSlideTextContent(cell?.text || "")}</td>`;
-      }).join("")}</tr>`).join("")}</tbody></table>`;
-  }
-
-  function slideNumber(value, fallback = 0) {
-    const number = Number(value);
-    return Number.isFinite(number) ? Number(number.toFixed(3)) : fallback;
-  }
-
-  function renderSlidePreview(slide = {}, resourceRoot = "") {
-    const canvas = slide.canvas || {};
-    const width = slideNumber(canvas.viewportSize, 1000);
-    const height = slideNumber(width * slideNumber(canvas.viewportRatio, 0.5625), 562.5);
-    const background = canvas.background?.color || canvas.theme?.backgroundColor || "#fff";
-    const elements = (canvas.elements || []).map((element, index) => {
-      const left = slideNumber(element.left);
-      const top = slideNumber(element.top);
-      const w = Math.max(1, slideNumber(element.width, 1));
-      const h = Math.max(1, slideNumber(element.height, 1));
-      const rotate = slideNumber(element.rotate);
-      const style = `left:${left}px;top:${top}px;width:${w}px;height:${h}px;transform:rotate(${rotate}deg);color:${escapeHtml(element.defaultColor || "inherit")};`;
-      if (element.type === "text") {
-        return `<div class="flow-slide-element slide-element flow-slide-text slide-text" style="${style}"><div class="slide-fit-content slide-text-content" data-slide-fit>${renderSlideTextContent(element.content || "")}</div></div>`;
-      }
-      if (element.type === "shape") {
-        const viewBox = Array.isArray(element.viewBox) ? element.viewBox : [1, 1];
-        const outline = element.outline || {};
-        const dash = outline.style === "dashed" ? ' stroke-dasharray="6 4"' : "";
-        return `<svg class="flow-slide-element slide-element slide-shape" style="${style}" viewBox="0 0 ${slideNumber(viewBox[0], 1)} ${slideNumber(viewBox[1], 1)}" preserveAspectRatio="none" aria-hidden="true"><path d="${escapeHtml(element.path || "")}" fill="${escapeHtml(element.fill || "#e9edf5")}" stroke="${escapeHtml(outline.color || "none")}" stroke-width="${slideNumber(outline.width, 0)}"${dash}></path></svg>`;
-      }
-      if (element.type === "image") {
-        return `<img class="flow-slide-element slide-element" alt="" src="${escapeHtml(slideImageSrc(element.src, resourceRoot))}" style="${style};object-fit:contain;" />`;
-      }
-      if (element.type === "line") {
-        const start = Array.isArray(element.start) ? element.start : [0, 0];
-        const end = Array.isArray(element.end) ? element.end : [w, h];
-        const markerId = `flow-slide-arrow-${slideSvgId(element.id || `${left}-${top}-${index}`)}`;
-        const points = Array.isArray(element.points) ? element.points : ["", ""];
-        const markerStart = points[0] === "arrow" ? ` marker-start="url(#${markerId})"` : "";
-        const markerEnd = points[1] === "arrow" ? ` marker-end="url(#${markerId})"` : "";
-        const dash = element.style === "dashed" ? ' stroke-dasharray="8 6"' : "";
-        const marker = markerStart || markerEnd ? `<defs><marker id="${markerId}" markerWidth="4" markerHeight="4" refX="8.5" refY="5" viewBox="0 0 10 10" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10 Z" fill="${escapeHtml(element.color || "#94a3b8")}"></path></marker></defs>` : "";
-        return `<svg class="flow-slide-line slide-element slide-vector slide-line" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${marker}<line x1="${slideNumber((element.left || 0) + (start[0] || 0))}" y1="${slideNumber((element.top || 0) + (start[1] || 0))}" x2="${slideNumber((element.left || 0) + (end[0] || 0))}" y2="${slideNumber((element.top || 0) + (end[1] || 0))}" stroke="${escapeHtml(element.color || "#94a3b8")}" stroke-width="${Math.max(1, slideNumber(element.width, 2))}" stroke-linecap="round"${dash}${markerStart}${markerEnd}></line></svg>`;
-      }
-      if (element.type === "latex") {
-        let html = escapeHtml(element.latex || "");
-        if (element.latex && typeof window.katex !== "undefined") {
-          try {
-            html = window.katex.renderToString(element.latex, { throwOnError: false, displayMode: true, trust: false, maxExpand: 1000 });
-          } catch {
-            html = safeSlideMarkup(element.html || html);
-          }
-        } else {
-          html = safeSlideMarkup(element.html || html);
-        }
-        return `<div class="flow-slide-element slide-element flow-slide-latex slide-latex" style="${style}color:${escapeHtml(element.color || "inherit")};"><div class="slide-fit-content slide-latex-content" data-slide-fit>${html}</div></div>`;
-      }
-      if (element.type === "table") {
-        return `<div class="flow-slide-element slide-element flow-slide-table slide-table-wrap" style="${style}"><div class="slide-fit-content slide-table-content" data-slide-fit>${renderSlideTable(element)}</div></div>`;
-      }
-      return `<span class="flow-slide-unknown" data-order="${index}"></span>`;
-    }).join("");
-    return `<div class="flow-slide-wrap" data-slide-width="${width}" data-slide-height="${height}" style="--slide-render-width:${width}px;--slide-render-height:${height}px"><div class="flow-slide-stage" style="width:${width}px;height:${height}px;background:${escapeHtml(background)}">${elements}</div></div>`;
-  }
-
-  function fitSlidePreviewContents(wrap) {
-    wrap?.querySelectorAll?.("[data-slide-fit]").forEach((content) => {
-      const host = content.parentElement;
-      if (!host?.clientWidth || !host.clientHeight) return;
-      content.style.setProperty("--slide-content-scale", "1");
-      content.style.setProperty("--slide-content-x", "0px");
-      content.style.setProperty("--slide-content-y", "0px");
-      const naturalWidth = Math.max(content.scrollWidth, content.offsetWidth, 1);
-      const naturalHeight = Math.max(content.scrollHeight, content.offsetHeight, 1);
-      const scale = Math.min(1, host.clientWidth / naturalWidth, host.clientHeight / naturalHeight);
-      const centered = host.classList.contains("flow-slide-latex") || host.classList.contains("slide-latex");
-      const offsetX = centered ? Math.max(0, (host.clientWidth - naturalWidth * scale) / 2) : 0;
-      const offsetY = centered ? Math.max(0, (host.clientHeight - naturalHeight * scale) / 2) : 0;
-      content.style.setProperty("--slide-content-scale", String(Number(scale.toFixed(6))));
-      content.style.setProperty("--slide-content-x", `${slideNumber(offsetX)}px`);
-      content.style.setProperty("--slide-content-y", `${slideNumber(offsetY)}px`);
-    });
-  }
-
-  function viewerFullscreenActive() {
-    return (
-      document.fullscreenElement === els.frameShell
-      || els.frameShell.classList.contains("is-local-fullscreen")
-    );
-  }
-
-  function syncSlidePreviewScale() {
-    const wrap = els.slideFrame.querySelector(".flow-slide-wrap");
-    const stage = wrap?.querySelector(".flow-slide-stage");
-    if (!wrap || !stage || els.slideFrame.hidden) return;
-    const baseWidth = Number(wrap.dataset.slideWidth) || 1000;
-    const baseHeight = Number(wrap.dataset.slideHeight) || 562.5;
-    const frameStyle = getComputedStyle(els.slideFrame);
-    const horizontalPadding = (parseFloat(frameStyle.paddingLeft) || 0) + (parseFloat(frameStyle.paddingRight) || 0);
-    const verticalPadding = (parseFloat(frameStyle.paddingTop) || 0) + (parseFloat(frameStyle.paddingBottom) || 0);
-    const availableWidth = Math.max(120, els.slideFrame.clientWidth - horizontalPadding);
-    const availableHeight = Math.max(120, els.slideFrame.clientHeight - verticalPadding);
-    const maxFitScale = viewerFullscreenActive() ? 3 : 1.44;
-    const fitScale = Math.min(maxFitScale, availableWidth / baseWidth, availableHeight / baseHeight);
-    const scale = Math.max(0.25, Math.min(3, fitScale * state.slideZoom));
-    const renderWidth = Number((baseWidth * scale).toFixed(3));
-    const renderHeight = Number((baseHeight * scale).toFixed(3));
-    wrap.style.width = `${renderWidth}px`;
-    wrap.style.height = `${renderHeight}px`;
-    wrap.style.setProperty("--slide-render-width", `${renderWidth}px`);
-    wrap.style.setProperty("--slide-render-height", `${renderHeight}px`);
-    stage.style.setProperty("--flow-slide-scale", String(Number(scale.toFixed(6))));
-    fitSlidePreviewContents(wrap);
-    els.slideZoomValue.textContent = `${Math.round(state.slideZoom * 100)}%`;
-  }
-
-  function scheduleSlidePreviewScale() {
-    requestAnimationFrame(() => {
-      syncSlidePreviewScale();
-      requestAnimationFrame(syncSlidePreviewScale);
-    });
-    setTimeout(syncSlidePreviewScale, 120);
-  }
-
-  function setViewerControls({ slide = false, fullscreen = false } = {}) {
-    [els.slideZoomOut, els.slideZoomIn, els.slideZoomFit].forEach((button) => {
-      if (button) button.disabled = !slide;
-    });
-    if (els.slideFullscreen) els.slideFullscreen.disabled = !fullscreen;
-    if (els.slideZoomValue) els.slideZoomValue.textContent = `${Math.round(state.slideZoom * 100)}%`;
-  }
-
-  function changeSlideZoom(delta) {
-    if (els.slideFrame.hidden) return;
-    state.slideZoom = Math.max(0.5, Math.min(3, Number((state.slideZoom + delta).toFixed(2))));
-    syncSlidePreviewScale();
-  }
-
-  function clearLocalFullscreen() {
-    els.frameShell.classList.remove("is-local-fullscreen");
-    document.body.classList.remove("is-viewer-local-fullscreen");
-    els.slideFullscreen.textContent = "⛶";
-    els.slideFullscreen.setAttribute("aria-label", "全屏查看课件");
-    els.slideFullscreen.setAttribute("title", "全屏查看");
-  }
-
-  function setLocalFullscreen() {
-    els.frameShell.classList.add("is-local-fullscreen");
-    document.body.classList.add("is-viewer-local-fullscreen");
-    els.slideFullscreen.textContent = "×";
-    els.slideFullscreen.setAttribute("aria-label", "退出全屏");
-    els.slideFullscreen.setAttribute("title", "退出全屏");
-    scheduleSlidePreviewScale();
-  }
-
-  async function toggleViewerFullscreen() {
-    if (!state.resource && !state.quizQuestion) return;
-    if (els.frameShell.classList.contains("is-local-fullscreen")) {
-      clearLocalFullscreen();
-      return;
-    }
-    if (document.fullscreenElement === els.frameShell) {
-      await document.exitFullscreen?.();
-      return;
-    }
-    try {
-      if (typeof els.frameShell.requestFullscreen !== "function") throw new Error("当前浏览器不支持全屏功能");
-      await els.frameShell.requestFullscreen();
-    } catch (error) {
-      setLocalFullscreen();
-      announce(`浏览器全屏不可用，已切换为页面全屏：${error.message}`);
-    }
-    scheduleSlidePreviewScale();
-  }
-
-  function renderQuizPreview(question, key) {
-    const coverage = quizKnowledgePointLabels(question, state.chapter);
-    const options = (question.options || []).map((option) => `<li><b>${escapeHtml(option.value || "")}</b><span>${renderQuestionMath(option.label || "")}</span></li>`).join("");
-    const answer = quizAnswerText(question);
-    const hiddenNotice = "已隐藏：使用管理员口令打开流程检视后可见";
-    const answersVisible = state.answersVisible
-      || question.answer !== undefined
-      || question.analysis !== undefined;
-    return `
-      <article class="quiz-detail">
-        <div class="quiz-detail-meta"><span>${escapeHtml(quizTypeLabel(question.type))}</span><span>${escapeHtml(String(question.points ?? ""))} 分</span><span>${escapeHtml(question.id || "")}</span></div>
-        <h3>${renderQuestionMath(quizQuestionDisplayText(question, key, state.chapter))}</h3>
-        ${options ? `<ol class="quiz-options">${options}</ol>` : ""}
-        <div class="quiz-answer"><strong>标准答案</strong><p>${renderQuestionMath(answersVisible ? answer || "（空）" : hiddenNotice)}</p></div>
-        <div class="quiz-analysis"><strong>解析</strong><p>${renderQuestionMath(answersVisible ? question.analysis || "暂无解析" : hiddenNotice)}</p></div>
-        ${coverage.length ? `<div class="quiz-coverage"><strong>覆盖知识点</strong><p>${escapeHtml(coverage.join("、"))}</p></div>` : ""}
-      </article>
-    `;
-  }
-
-  function renderResource() {
-    if (state.quizQuestion) {
-      els.modalityTabs.innerHTML = "";
-      els.resourceKind.textContent = "Quiz 题目检查";
-      els.resourceTitle.textContent = `${quizPhaseLabel(state.quizQuestion.key)} · 第 ${state.quizQuestion.index + 1} 题`;
-      els.resourceMeta.innerHTML = "<span class=\"resource-path\">来自当前章节 route 的权威题目</span><span class=\"resource-state is-ok\">已载入</span>";
-      els.frameEmpty.hidden = true;
-      els.resourceFrame.hidden = true;
-      els.resourceFrame.removeAttribute("src");
-      els.slideFrame.hidden = true;
-      els.quizPreview.hidden = false;
-      els.quizPreview.innerHTML = renderQuizPreview(state.quizQuestion.question, state.quizQuestion.key);
-      setViewerControls({ fullscreen: true });
-      return;
-    }
-
-    const resources = resourcesForKnowledgePoint(state.knowledgePoint);
-    els.modalityTabs.innerHTML = resources.map((candidate, index) => `
-      <button class="modality-tab${candidate === state.resource ? " is-active" : ""}" type="button" role="tab" aria-selected="${candidate === state.resource}" data-resource-index="${index}">
-        ${escapeHtml(TYPE_LABELS[candidate.type] || candidate.title || candidate.type)}
-      </button>
-    `).join("");
-    els.modalityTabs.querySelectorAll("[data-resource-index]").forEach((button) => {
-      button.addEventListener("click", () => selectResource(Number(button.dataset.resourceIndex)));
-    });
-
-    if (!state.resource) {
-      els.resourceKind.textContent = "资源预览";
-      els.resourceTitle.textContent = state.knowledgePoint?.name || "选择一个知识点";
-      els.resourceMeta.innerHTML = "";
-      els.resourceFrame.hidden = true;
-      els.resourceFrame.removeAttribute("src");
-      els.slideFrame.hidden = true;
-      els.quizPreview.hidden = true;
-      els.frameEmpty.hidden = false;
-      setViewerControls();
-      return;
-    }
-
-    const url = resourceUrl(state.resource);
-    const status = state.resource.type === "slide" ? slideStructureState(state.resource) : resourceState(state.resource);
-    els.resourceKind.textContent = TYPE_LABELS[state.resource.type] || state.resource.type || "互动课件";
-    els.resourceTitle.textContent = state.resource.title || state.knowledgePoint.name;
-    els.resourceMeta.innerHTML = `
-      <span class="resource-path">${escapeHtml(state.resource.type === "slide" ? `route.slide.canvas · scene ${state.resource.sceneOrder || "?"}` : url)}</span>
-      <span class="resource-state${status === "ok" ? " is-ok" : status === "error" ? " is-error" : ""}">${status === "ok" ? "可用" : status === "error" ? "失败" : "载入中"}</span>
-    `;
-    els.frameEmpty.hidden = true;
-    els.quizPreview.hidden = true;
-    if (state.resource.type === "slide") {
-      els.resourceFrame.hidden = true;
-      els.resourceFrame.removeAttribute("src");
-      els.slideFrame.hidden = false;
-      els.slideFrame.innerHTML = renderSlidePreview(state.resource.slide, state.resource.resourceRoot);
-      setViewerControls({ slide: true, fullscreen: true });
-      scheduleSlidePreviewScale();
-      return;
-    }
-    setViewerControls({ fullscreen: true });
-    els.slideFrame.hidden = true;
-    els.resourceFrame.hidden = false;
-    if (els.resourceFrame.getAttribute("src") !== url) els.resourceFrame.src = url;
-  }
-
-  els.resourceFrame.addEventListener("load", () => {
-    if (!state.resource) return;
-    state.resourceResults.set(resourceKey(state.resource), "ok");
-    renderResource();
-  });
-  els.resourceFrame.addEventListener("error", () => {
-    if (!state.resource) return;
-    state.resourceResults.set(resourceKey(state.resource), "error");
-    renderResource();
-  });
-
-  function allResources() {
-    const resources = (state.route?.chapters || []).flatMap((chapter) => (
-      chapterKnowledgePoints(chapter).flatMap((entry) => resourcesForKnowledgePoint(entry.knowledgePoint))
-    ));
-    const unique = new Map();
-    resources.forEach((candidate) => unique.set(resourceKey(candidate), candidate));
-    return [...unique.values()];
-  }
-
-  async function checkResourceSet(items, check, onProgress) {
-    let cursor = 0;
-    let passed = 0;
-    const worker = async () => {
-      while (cursor < items.length) {
-        const item = items[cursor++];
-        try {
-          if (await check(item)) passed += 1;
-        } catch {}
-        onProgress(cursor, items.length);
-      }
-    };
-    await Promise.all(new Array(Math.min(10, items.length)).fill(null).map(worker));
-    return { passed, failed: items.length - passed, total: items.length };
-  }
-
-  async function checkAllResources() {
-    const resources = allResources();
-    if (!resources.length) return;
-    els.checkResources.disabled = true;
-    setGate("resources", "busy", `0/${resources.length}`);
-    try {
-      const result = await checkResourceSet(
-        resources,
-        async (candidate) => {
-          const key = resourceKey(candidate);
-          if (candidate.type === "slide") {
-            const ok = slideStructureState(candidate) === "ok";
-            state.resourceResults.set(key, ok ? "ok" : "error");
-            return ok;
-          }
-          const response = await fetch(resourceUrl(candidate), { method: "HEAD", cache: "no-store" });
-          state.resourceResults.set(key, response.ok ? "ok" : "error");
-          return response.ok;
-        },
-        (done, total) => setGate("resources", "busy", `${done}/${total}`)
-      );
-      setGate(
-        "resources",
-        result.failed ? "error" : "ok",
-        result.failed ? `${result.failed} 失败` : `${result.passed} 可用`
-      );
-      renderResource();
-      announce(`资源检查完成，${result.passed} 个可用，${result.failed} 个失败。`);
-    } finally {
-      els.checkResources.disabled = false;
-    }
-  }
-
-  els.checkResources.addEventListener("click", checkAllResources);
-  els.toggleNavigation.addEventListener("click", () => {
-    state.navigationCollapsed = !state.navigationCollapsed;
-    setNavigationUi();
-  });
-  window.addEventListener("resize", scheduleSlidePreviewScale);
-  if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(scheduleSlidePreviewScale).observe(els.slideFrame);
-  }
-  els.resourceFrame.setAttribute("allow", "fullscreen; autoplay");
-  document.addEventListener("fullscreenchange", () => {
-    if (document.fullscreenElement !== els.frameShell) clearLocalFullscreen();
-    const active = document.fullscreenElement === els.frameShell;
-    els.slideFullscreen.textContent = active ? "×" : "⛶";
-    els.slideFullscreen.setAttribute("aria-label", active ? "退出全屏" : "全屏查看课件");
-    els.slideFullscreen.setAttribute("title", active ? "退出全屏" : "全屏查看");
-    scheduleSlidePreviewScale();
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && els.frameShell.classList.contains("is-local-fullscreen")) clearLocalFullscreen();
-  });
-  els.slideZoomOut.addEventListener("click", () => changeSlideZoom(-0.25));
-  els.slideZoomIn.addEventListener("click", () => changeSlideZoom(0.25));
-  els.slideZoomFit.addEventListener("click", () => {
-    state.slideZoom = 1;
-    syncSlidePreviewScale();
-  });
-  els.slideFullscreen.addEventListener("click", toggleViewerFullscreen);
-
-  async function init() {
-    setNavigationUi();
-    setGate("route", "busy", "加载中");
-    try {
-      const [route, kgResponse] = await Promise.all([
-        fetchRoute(),
-        fetchJson(appUrl("data/knowledge-graph.json"))
-      ]);
-      state.route = route;
-      state.graph = kgResponse.kg || kgResponse;
-      const chapters = route.chapters || [];
-      setGate("route", chapters.length ? "ok" : "error", `${chapters.length} 章`);
-      const matches = graphMatchesRoute(route, state.graph || {});
-      setGate("kg", matches ? "ok" : "error", matches ? `${state.graph.nodes?.length || 0} 节点` : "章节失配");
-      if (!chapters.length) throw new Error("课程路线没有章节");
-      selectChapter(chapters[0].id);
-      announce("课程流程检视已加载，与学生学习状态相互独立。");
-    } catch (error) {
-      setGate("route", "error", "加载失败");
-      setGate("kg", "error", "不可用");
-      els.chapterTitle.textContent = "课程流程检视无法启动";
-      els.knowledgeList.innerHTML = `<div class="error-band">${escapeHtml(error.message)}</div>`;
-      announce(error.message);
-    }
-  }
-
-  init();
+  signForm.querySelector('[type=submit]').disabled=false;
+  $('#sync-status').textContent='共享审阅已连接';setInterval(()=>readHistory(false),15000);
+}).catch(e=>{if(e.status===403)$('#review-access').hidden=false;announce($('#sync-status'),e.message,'error');announce($('#sign-status'),'未连接到共享审阅。','error');});}
+$('#review-access').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,button=form.querySelector('button');
+  if(button.disabled)return;
+  button.disabled=true;
+  reviewCredential=form.elements.credential.value;
+  form.reset();
+  try{await loadReview();}finally{button.disabled=false;}
+};
+loadReview();
 })();

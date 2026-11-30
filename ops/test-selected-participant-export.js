@@ -185,6 +185,26 @@ async function main() {
   assert.equal(cycle.plan.primaryGoal,'motivational');
   assert.ok(exportedSupport.tables.events.some(e=>JSON.stringify(e).includes('support_cycle_need_confirmed')));
   assert.equal(exportedSupport.tables.learner_support_cycles[0].user_id,'selected-a');
+  // Account selection also includes its study-run records, without disclosing
+  // another account's study or the separately stored identity/assignment data.
+  const study=require('../lib/three-arm-study').createStore({db,preferences:learnerPreferences});
+  const selectedRun=study.resolve({id:'selected-a'},'B'),otherRun=study.resolve({id:'excluded'},'C');
+  for(const run of [selectedRun,otherRun]){study.record(run.id,'survey','baseline',{answers:{synthetic:3}});db.insertEvent({id:'run-event-'+run.id,user_id:run.id,type:'test',payload:{eventType:'synthetic-study'},created_at:'2026-11-16T00:00:00Z'});}
+  const regulation=require('../lib/regulation-transfer-session').createStore({db,study});regulation.exportRecords();
+  const mathRatings=require('../lib/study-math-rating').createStore({db,study});mathRatings.exportRecords();
+  raw.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[selectedRun.id,JSON.stringify({runId:selectedRun.id,status:'submitted'})]);
+  raw.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[otherRun.id,JSON.stringify({runId:otherRun.id,status:'submitted'})]);
+  require('../lib/study-scenario-rating').createStore({db,study}).exportRecords();
+  for(const run of [selectedRun,otherRun]){raw.run('INSERT INTO three_arm_scenario_ratings VALUES(?,?,?,?)',[run.id,'scenario_timing','one',JSON.stringify({runId:run.id})]);raw.run('INSERT INTO three_arm_scenario_final_scores VALUES(?,?,?)',[run.id,'scenario_timing',JSON.stringify({runId:run.id})]);}
+  const selectedStudy=buildSelectedParticipantPackage(raw,['selected-a']);
+  assert.deepEqual(selectedStudy.related_study_run_ids,[selectedRun.id]);
+  assert(selectedStudy.tables.events.some(e=>e.user_id===selectedRun.id));
+  assert(selectedStudy.tables.three_arm_records.some(r=>r.run_id===selectedRun.id&&r.kind==='survey'));
+  assert.equal(selectedStudy.tables.regulation_transfer_sessions.length,1);
+  assert.equal(selectedStudy.tables.three_arm_scenario_ratings.length,1);assert.equal(selectedStudy.tables.three_arm_scenario_final_scores.length,1);
+  assert(!JSON.stringify(selectedStudy).includes(otherRun.id));
+  assert.equal(selectedStudy.tables.three_arm_consents,undefined);
+  assert.deepEqual(buildSelectedParticipantPackage(raw,[selectedRun.id]).related_study_run_ids,[selectedRun.id]);
   console.log("选中人员导出通过：含多目标支持原记录与事件、用户隔离、旧库兼容、材料快照、凭据排除和数据指纹。");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -93,7 +93,8 @@ function writeDatabaseAtomically() {
   const data = db.export();
   const dir = path.dirname(DB_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(DB_PATH + ".tmp", data);
+  fs.writeFileSync(DB_PATH + ".tmp", data, { mode: 0o600 });
+  try { fs.chmodSync(DB_PATH + ".tmp", 0o600); } catch {}
   for (let attempt = 0; ; attempt++) {
     try { fs.renameSync(DB_PATH + ".tmp", DB_PATH); return; }
     catch (error) {
@@ -1179,6 +1180,127 @@ function updateUserProfile(id, fields = {}) {
 }
 
 // ---- Sessions ----
+
+function authTransaction(work) {
+  const d = getDbSync();
+  d.run("BEGIN IMMEDIATE");
+  try {
+    const result = work(d);
+    d.run("COMMIT");
+    scheduleSave();
+    return result;
+  } catch (error) {
+    d.run("ROLLBACK");
+    throw error;
+  }
+}
+
+function initializeAccountSecurity(timestamp) {
+  authTransaction(d => {
+    d.run("CREATE TABLE IF NOT EXISTS registration_invites (digest TEXT PRIMARY KEY, expires_ms INTEGER NOT NULL)");
+    d.run("CREATE TABLE IF NOT EXISTS registration_links (digest TEXT PRIMARY KEY, cq_code TEXT NOT NULL, expires_ms INTEGER NOT NULL)");
+    d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_registration_links_cq_code ON registration_links(cq_code)");
+    d.run("CREATE TABLE IF NOT EXISTS authentication_failures (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, until_ms INTEGER NOT NULL)");
+    d.run("CREATE INDEX IF NOT EXISTS idx_auth_failures_expiry ON authentication_failures(until_ms)");
+    d.run("CREATE TABLE IF NOT EXISTS auth_migrations (id TEXT PRIMARY KEY)");
+    const migration = "participant-auth-20261118";
+    if (queryOne("SELECT id FROM auth_migrations WHERE id=?", [migration])) return;
+    // Old sessions cannot establish that a password met the new policy.
+    d.run("UPDATE sessions SET revoked_at=? WHERE COALESCE(revoked_at,'')=''", [timestamp]);
+    // Immutable account IDs in the incident report, including the registration probe.
+    d.run("UPDATE users SET password_hash='' WHERE id IN (?,?,?)",
+      ["participant-1a7648bc484b", "participant-a5ccb1c538e3", "participant-53f59ef655cf"]);
+    d.run("INSERT INTO auth_migrations(id) VALUES (?)", [migration]);
+  });
+  saveNow();
+}
+
+function createRegistrationInvites(count, expiresMs) {
+  return authTransaction(d => {
+    d.run("DELETE FROM registration_invites WHERE expires_ms<=?", [Date.now()]);
+    return Array.from({length: count}, () => {
+      const code = crypto.randomBytes(10).toString("hex");
+      d.run("INSERT INTO registration_invites(digest, expires_ms) VALUES (?,?)", [inviteDigest(code), expiresMs]);
+      return code;
+    });
+  });
+}
+
+function inviteDigest(code) {
+  return crypto.createHash("sha256").update(code).digest("hex");
+}
+
+function validRegistrationInvite(code) {
+  return /^[0-9a-f]{20}$/.test(code) && Boolean(queryOne(
+    "SELECT 1 FROM registration_invites WHERE digest=? AND expires_ms>?", [inviteDigest(code), Date.now()]));
+}
+
+function consumeRegistrationInvite(code) {
+  const d = getDbSync();
+  d.run("DELETE FROM registration_invites WHERE digest=? AND expires_ms>?", [inviteDigest(code), Date.now()]);
+  if (d.getRowsModified() !== 1) throw Object.assign(new Error("邀请码无效、已使用或已过期。"), {status:403});
+}
+
+function registrationLinkDigest(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function createRegistrationLink(cqCode, expiresMs) {
+  const normalizedCode = String(cqCode || "").trim().toUpperCase();
+  if (!/^CQ-[0-9A-F]{20}$/.test(normalizedCode)) {
+    throw Object.assign(new Error("CQ 编号格式不正确。"), {status:400});
+  }
+  return authTransaction(d => {
+    d.run("CREATE TABLE IF NOT EXISTS registration_links (digest TEXT PRIMARY KEY, cq_code TEXT NOT NULL, expires_ms INTEGER NOT NULL)");
+    d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_registration_links_cq_code ON registration_links(cq_code)");
+    d.run("DELETE FROM registration_links WHERE expires_ms<=? OR cq_code=?", [Date.now(), normalizedCode]);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const token = crypto.randomBytes(24).toString("base64url");
+      try {
+        d.run("INSERT INTO registration_links(digest, cq_code, expires_ms) VALUES (?,?,?)", [registrationLinkDigest(token), normalizedCode, expiresMs]);
+        return token;
+      } catch (error) {
+        if (!/UNIQUE constraint failed: registration_links\.digest/i.test(String(error?.message || "")) || attempt === 4) throw error;
+      }
+    }
+    throw new Error("无法生成注册链接。");
+  });
+}
+
+function getRegistrationLink(token) {
+  const normalized = String(token || "").trim();
+  if (!/^[A-Za-z0-9_-]{32}$/.test(normalized)) return null;
+  return queryOne(
+    "SELECT cq_code AS cqCode, expires_ms AS expiresMs FROM registration_links WHERE digest=? AND expires_ms>?",
+    [registrationLinkDigest(normalized), Date.now()]
+  );
+}
+
+function consumeRegistrationLink(token) {
+  const normalized = String(token || "").trim();
+  const row = getRegistrationLink(normalized);
+  if (!row) throw Object.assign(new Error("注册链接无效、已使用或已过期。"), {status:403});
+  const d = getDbSync();
+  d.run("DELETE FROM registration_links WHERE digest=? AND expires_ms>?", [registrationLinkDigest(normalized), Date.now()]);
+  if (d.getRowsModified() !== 1) throw Object.assign(new Error("注册链接无效、已使用或已过期。"), {status:403});
+  return row.cqCode;
+}
+
+function authFailure(bucket, now) {
+  return queryOne("SELECT count, until_ms FROM authentication_failures WHERE bucket=? AND until_ms>?", [bucket, now]);
+}
+
+function recordAuthFailure(bucket, now, windowMs) {
+  const d = getDbSync();
+  d.run("DELETE FROM authentication_failures WHERE until_ms<=?", [now]);
+  d.run(`INSERT INTO authentication_failures(bucket,count,until_ms) VALUES (?,1,?)
+    ON CONFLICT(bucket) DO UPDATE SET count=count+1`, [bucket, now + windowMs]);
+  saveNow();
+}
+
+function clearAuthFailure(bucket) {
+  execute("DELETE FROM authentication_failures WHERE bucket=?", [bucket]);
+}
 
 function createSession(token, userId, createdAt, expiresAt = "") {
   execute(
@@ -2712,7 +2834,7 @@ function getOpenProactiveInterventionForScope(
        AND pd.experiment_id = ?
        AND COALESCE(NULLIF(pd.scope_key, ''), pd.unit_id) = ?
        AND pi.status IN ('offered', 'shown')
-       AND julianday(pd.expires_at) > julianday(?)
+       AND (pi.status = 'shown' OR julianday(pd.expires_at) > julianday(?))
      ORDER BY pd.created_at DESC, pi.id DESC
      LIMIT 1`,
     [userId, experimentId, scopeKey, at]
@@ -2726,7 +2848,7 @@ function expireProactiveInterventions({
   scopeKey = ""
 } = {}) {
   const clauses = [
-    "pi.status IN ('offered', 'shown')",
+    "pi.status = 'offered'",
     "julianday(pd.expires_at) <= julianday(?)"
   ];
   const params = [at];
@@ -2799,6 +2921,7 @@ function resolveProactiveIntervention({
       "dismissed",
       "ignored",
       "snoozed",
+      "cue_closed",
       "alternative_requested",
       "expired",
       "acted",
@@ -2822,7 +2945,7 @@ function resolveProactiveIntervention({
       );
     } else {
       if (
-        ["accepted", "dismissed", "snoozed", "alternative_requested"].includes(requested)
+        ["accepted", "dismissed", "snoozed", "alternative_requested", "cue_closed"].includes(requested)
         && row.status === "offered"
       ) {
         d.run("ROLLBACK");
@@ -5298,6 +5421,18 @@ function recentInteractionEventsForUnit(userId, unitId, limit = 500) {
     });
 }
 
+function coreLearningTaskSubmissionRows(userId, unitId) {
+  return queryAll(`SELECT payload FROM events
+    WHERE user_id=? AND learning_generation=? AND type='interaction'
+      AND json_valid(payload) AND json_extract(payload,'$.unitId')=?
+      AND ((json_extract(payload,'$.eventType')='courseware_challenge_result'
+        AND json_extract(payload,'$.data.evidence_scope')='core_task_v1')
+        OR (json_extract(payload,'$.data.core_scene_version') IN ('openmaic-core-v1','openmaic-core-v2')
+          AND json_extract(payload,'$.eventType') IN ('courseware_challenge_result','courseware_attempt_submitted','courseware_observable_evidence_captured')))
+    ORDER BY created_at ASC`,[userId,currentLearningGeneration(userId),unitId])
+    .map(row=>{try{return JSON.parse(row.payload);}catch{return null;}}).filter(Boolean);
+}
+
 function updateQuizResultAiGrading(questionId, userId, {
   aiScore,
   aiConfidence,
@@ -5841,9 +5976,32 @@ function mergeRecords(existing = [], incoming = [], keyFor) {
 function mergeAnalytics(existing = {}, incoming = {}) {
   const left = existing && typeof existing === "object" ? existing : {};
   const right = incoming && typeof incoming === "object" ? incoming : {};
+  const interactionEvidence={...(left.interactionEvidence||{}),...(right.interactionEvidence||{})};
+  for(const [point,prior] of Object.entries(left.interactionEvidence||{})){
+    const incoming=right.interactionEvidence?.[point]||{},merged=interactionEvidence[point]||{};
+    const drafts={...(incoming.nativeCoursewareDrafts||{})};
+    for(const [key,saved] of Object.entries(prior?.nativeCoursewareDrafts||{})){
+      if(!drafts[key]||(Number(saved?._savedAt)||0)>(Number(drafts[key]?._savedAt)||0))drafts[key]=saved;
+    }
+    if(Object.keys(drafts).length)merged.nativeCoursewareDrafts=Object.fromEntries(Object.entries(drafts).sort((a,b)=>(Number(b[1]?._savedAt)||0)-(Number(a[1]?._savedAt)||0)).slice(0,2));
+    const priorOriginal=prior?.coreOriginal,nextOriginal=incoming.coreOriginal;
+    if(priorOriginal&&(!nextOriginal||priorOriginal.owner===nextOriginal.owner)){
+      const events=new Map();
+      for(const event of [...(priorOriginal.events||[]),...(nextOriginal?.events||[])])if(event?.eventId)events.set(event.eventId,event);
+      merged.coreOriginal={...priorOriginal,...nextOriginal,events:[...events.values()].sort((a,b)=>String(a.at).localeCompare(String(b.at)))};
+    }
+    interactionEvidence[point]=merged;
+    const old=prior?.coreTask,next=right.interactionEvidence?.[point]?.coreTask;
+    if(!old||next&&old.owner!==next.owner)continue;
+    if(!next||Boolean(old.complete)>Boolean(next.complete)
+      ||Boolean(old.complete)===Boolean(next.complete)&&(Date.parse(old.updatedAt||'')||0)>(Date.parse(next.updatedAt||'')||0)){
+      interactionEvidence[point]={...interactionEvidence[point],coreTask:old};
+    }
+  }
   return {
     ...left,
     ...right,
+    interactionEvidence,
     visitedUnits: { ...(left.visitedUnits || {}), ...(right.visitedUnits || {}) },
     repeats: { ...(left.repeats || {}), ...(right.repeats || {}) },
     path: mergeRecords(left.path || [], right.path || [], (item) =>
@@ -7797,6 +7955,9 @@ module.exports = {
   getUserByEmailNorm,
   getUsersByEmailNorm,
   updateUserProfile,
+  authTransaction, initializeAccountSecurity, createRegistrationInvites, createRegistrationLink,
+  validRegistrationInvite, consumeRegistrationInvite, authFailure, recordAuthFailure, clearAuthFailure,
+  getRegistrationLink, consumeRegistrationLink,
   createSession,
   getSession,
   touchSession,
@@ -7926,6 +8087,7 @@ module.exports = {
   proactiveExperimentAnalysis,
   researchAnalysisSource,
   recentInteractionEventsForUnit,
+  coreLearningTaskSubmissionRows,
   updateQuizResultAiGrading,
   normalizeFailedPendingQuizReviews,
   normalizeLegacyPendingShortAnswerFlags,

@@ -1,7 +1,8 @@
 'use strict';
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),{pathToFileURL}=require('url'),{chromium}=require('playwright-core');
-const root=path.resolve(__dirname,'..'),out=path.join(root,'output/学习交互与游戏体验修复-2026-10-27'),M=require('../resources/open-maic/函数极限混合探索/game-model');
-async function main(){fs.mkdirSync(out,{recursive:true});const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true}),cases=[],errors=[];
+const root=path.resolve(__dirname,'..'),out=process.env.TEST_OUTPUT_DIR||path.join(root,'output/学习交互与游戏体验修复-2026-10-27'),M=require('../resources/open-maic/函数极限混合探索/game-model');
+const executablePath=[process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium','/usr/bin/google-chrome'].find(candidate=>candidate&&fs.existsSync(candidate));
+async function main(){assert.ok(executablePath,'Set PLAYWRIGHT_CHROMIUM_EXECUTABLE to an installed Chromium browser');fs.mkdirSync(out,{recursive:true});const browser=await chromium.launch({executablePath,headless:true}),cases=[],errors=[];
  try{const p=await browser.newPage({viewport:{width:1120,height:850}});p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>{window.records=[];window.OpenMaicLearningEvidence={recordChallenge:x=>records.push(x),emit:(type,data)=>records.push({type,data})};});
  const ids=['GH-01-K01','GH-01-K02','GH-01-K03','GH-02-K01','GH-02-K02','GH-02-K03'];
  for(const [kind,id]of ids.entries()){

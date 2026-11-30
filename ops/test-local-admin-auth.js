@@ -55,6 +55,8 @@ async function runCase(root, dbPath, expected, overrides = {}) {
   const token = "local-admin-auth-test";
   const childEnv = {
     ...process.env,
+    NODE_ENV: "test",
+    LOCAL_REVIEW_MODE: "false",
     DB_PATH: dbPath,
     HOST: "127.0.0.1",
     LLM_PROVIDER: "mock",

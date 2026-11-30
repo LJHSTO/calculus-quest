@@ -809,8 +809,16 @@ async function answerAndStartCheck(
   assert.equal(wrongUnit.response.status,409,"不能跨课件开始检查");
   const requested = await requestJson(baseUrl,"POST","/api/learning/proactive/check",start,token);
   assert.equal(requested.response.status,200,JSON.stringify(requested.payload));
+  const firstState = await requestJson(baseUrl,"GET","/api/learning/proactive/state?chapterId=V14-C3",undefined,token);
+  const firstCheck = firstState.payload.data.policyStates.find(row=>row.scopeKey===unit.id);
+  assert.ok(firstCheck.lifecycle.activeVerificationCheckId,"首次开始应签发独立检查");
   const repeated = await requestJson(baseUrl,"POST","/api/learning/proactive/check",start,token);
-  assert.equal(repeated.response.status,409,"重复点击不能重新签发检查");
+  assert.equal(repeated.response.status,200,"同一上下文重复点击应幂等成功");
+  const repeatState = await requestJson(baseUrl,"GET","/api/learning/proactive/state?chapterId=V14-C3",undefined,token);
+  const repeatCheck = repeatState.payload.data.policyStates.find(row=>row.scopeKey===unit.id);
+  assert.equal(repeatCheck.lifecycle.activeVerificationCheckId,firstCheck.lifecycle.activeVerificationCheckId,"重复点击不能重新签发检查");
+  assert.deepEqual(repeatCheck.lifecycle,firstCheck.lifecycle,"重复点击不改变检查生命周期");
+  assert.deepEqual(repeatCheck.checkContext,firstCheck.checkContext,"重复点击不改变上下文");
   return events;
 }
 
@@ -2164,7 +2172,7 @@ async function main() {
     );
     assert.equal(
       pendingAdmin.payload.data.protocol.definition.courseRouteVersion,
-      route.versionId
+      require('../lib/assessments/functions-limits-registry').routeFor(route).versionId
     );
     assert.match(
       pendingAdmin.payload.data.protocol.definition.courseRouteDigest,
@@ -2582,10 +2590,13 @@ async function main() {
       }
     );
     assert.equal(quietBoundary.response.status, 200);
-    assert.equal(quietBoundary.payload.study.deliveryDecision, "intervene");
+    // Archived V14-C3 has no authored need-confirmation material. Ask-first must
+    // stay silent instead of falling through to the legacy unsolicited hint.
+    assert.equal(quietBoundary.payload.study.deliveryDecision, "stay_silent");
+    assert.ok(quietBoundary.payload.study.observation.d2.reasons.includes("need_confirmation_unavailable"));
     assert.equal(quietBoundary.payload.study.pendingBoundaryEvaluation, false);
-    assert.equal(quietBoundary.payload.decision.action, "ask_clarification");
-    assert.ok(quietBoundary.payload.interventionId);
+    assert.equal(quietBoundary.payload.decision.action, "stay_silent");
+    assert.equal(quietBoundary.payload.interventionId, "");
 
     const declinedUnit = units[4];
     await submitFormative(
@@ -4129,8 +4140,8 @@ async function main() {
     const storedExpired = expiryAdmin.payload.data.rows.find(
       (row) => row.id === quietBoundary.payload.decisionId
     );
-    assert.equal(storedExpired.intervention_status, "ignored");
-    assert.equal(storedExpired.resolution, "ignored",'切换场景时旧候选已经关闭，不再留到测量开始');
+    assert.equal(storedExpired.intervention_status, null, '无审定材料的静默决定没有生成邀请');
+    assert.equal(storedExpired.resolution, null);
     assert.equal(expiryAdmin.payload.data.summary.unresolved_offers, 0);
 
     const cooldownAfterRestart = await requestRepeatedDecision(

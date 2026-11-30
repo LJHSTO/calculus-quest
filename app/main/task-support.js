@@ -1,35 +1,65 @@
 (function (global) {
   "use strict";
-  let snapshot, owner = "", frame = null, channel = "", source = null, key = "", panel = null;
+  let snapshot, boundSnapshot=null, owner = "", frame = null, channel = "", source = null, key = "", panel = null;
   let controls = new Map(), visibility = null, exposureTimer = null, exposed = new Set(), unavailable = false, revision = 0, serializedKey = "", replyContext = "";
-  const drafts = new Map();
+  const drafts = new Map(), settledQuestions = new Map();
   const draftStorageKey=()=>`calculus-task-drafts-r12:${encodeURIComponent(owner)}`;
-  function persistDrafts(){try{if(owner)localStorage.setItem(draftStorageKey(),JSON.stringify({drafts:[...drafts].slice(-60),replyContext,selectedQuestion}));}catch{}}
+  function persistDrafts(){try{if(owner)localStorage.setItem(draftStorageKey(),JSON.stringify({drafts:[...drafts].slice(-60),replyContext,selectedQuestion,settledQuestions:[...settledQuestions]}));}catch{}}
   let selectedQuestion = "";
-  const contextKey=next=>`${next.unitId}:${next.sceneType||'slide'}`;
+  const disclosureState=new Map();
+  function disclosure(id, label, className, initiallyOpen=false){
+    const details=el('details',null,className);
+    details.open=initiallyOpen||disclosureState.get(id)===true;
+    details.append(el('summary',label));
+    details.addEventListener('toggle',()=>{if(details.isConnected)disclosureState.set(id,details.open);});
+    return details;
+  }
+  const contextKey=next=>`${next.unitId}:${next.unitType==='knowledge'&&global.SupportCycleUI?.active(next.supportCycle)?'cycle:'+next.supportCycle.id:(next.sceneType||'slide')}`;
+  const conversationDraftKey=(next,questionId='')=>`${next.scopeKey}:${next.unitType==='knowledge'&&global.SupportCycleUI?.active(next.supportCycle)?'cycle:'+next.supportCycle.id:(next.sceneType||'slide')}:conversation:${questionId}`;
   const hasConversation=next=>replyContext===contextKey(next);
+  const hasUnfinishedDiscussion=next=>replyContext!==`closed:${contextKey(next)}`&&(hasConversation(next)||Boolean(next.prompt)||Boolean(next.check));
   const controlIds = new WeakMap();let nextControlId=0;
   let lastQuizSupport="";
-  let workspaceHost=null, focusHelp=false, workspaceHelpKey="";
-  const miniObserver=new ResizeObserver(()=>fitMini());
-  function fitMini(){if(!workspaceHost?.isConnected)return;const stage=workspaceHost.querySelector('[data-knowledge-scene-stage],[data-resource-fullscreen-target]');if(!stage)return;const scale=Math.min(1,stage.clientWidth/1280);const value=String(scale);if(workspaceHost.style.getPropertyValue('--course-mini-scale')!==value)workspaceHost.style.setProperty('--course-mini-scale',value);}
-  global.addEventListener('resize',()=>requestAnimationFrame(fitMini));
+  let workspaceHost=null;
   const el = (tag, text, cls) => {const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
   const replyBody=text=>{const n=el('div',null,'assistant-content');if(global.AssistantContent)global.AssistantContent.renderInto(n,text);else n.textContent=text;return n;};
   function message(type, extra={}){frame?.contentWindow?.postMessage({type,channel,...extra},"*");}
   let frameBusy=false,locateRequested=false,frameMounted=false;
-  function clear(){message("cq:task-clear");frameBusy=false;locateRequested=false;frameMounted=false;frame=null;channel="";source=null;key="";visibility=null;controls.clear();clearTimeout(exposureTimer);exposureTimer=null;panel?.remove();panel=null;unavailable=false;miniObserver.disconnect();workspaceHost?.querySelectorAll('iframe[inert]').forEach(n=>n.inert=false);workspaceHost?.querySelector('.course-mini-restore')?.remove();workspaceHost?.classList.remove('task-support-workspace','support-focus-help');workspaceHost=null;workspaceHelpKey="";}
-  function setFocusHelp(value){
-    focusHelp=value;workspaceHost?.classList.toggle('support-focus-help',value);
-    const stage=workspaceHost?.querySelector('[data-knowledge-scene-stage],[data-resource-fullscreen-target]');
-    if(!stage)return;
-    stage.querySelectorAll('iframe').forEach(n=>n.inert=value);
-    let restore=stage.querySelector('.course-mini-restore');
-    if(!restore){restore=el('button','放大课件','course-mini-restore');restore.type='button';restore.title='返回课件，继续刚才的操作';restore.onclick=()=>setFocusHelp(false);stage.append(restore);}
-    restore.hidden=!value;
-    const toggle=panel?.querySelector('[data-support-focus-toggle]');if(toggle){toggle.textContent=value?'放大课件':'课件小窗';toggle.setAttribute('aria-pressed',String(value));}
-    requestAnimationFrame(fitMini);global.dispatchEvent(new Event('resize'));
+  const layoutPointers=new Set(),layoutFrames=new Set();
+  let panelClickGraceUntil=0,panelDeferredSync=null,panelReleaseTimer=0,scrollIntent=0;
+  function frameGestureHeld(){for(const candidate of layoutFrames)if(!candidate.isConnected||!candidate.getClientRects().length)layoutFrames.delete(candidate);return layoutFrames.size>0;}
+  const deferringPanelRender=()=>layoutPointers.size>0||frameGestureHeld()||performance.now()<panelClickGraceUntil;
+  function flushPanelSync(){if(deferringPanelRender()||!panelDeferredSync)return;const queued=panelDeferredSync;panelDeferredSync=null;sync(queued);}
+  function settleLayoutGesture(delay=120){
+    if(layoutPointers.size||frameGestureHeld())return;
+    panelClickGraceUntil=performance.now()+delay;clearTimeout(panelReleaseTimer);
+    panelReleaseTimer=setTimeout(()=>{
+      panelClickGraceUntil=0;flushPanelSync();global.dispatchEvent(new CustomEvent('cq:support-layout-settled'));
+    },delay);
   }
+  // A first help insertion (not only re-rendering an existing panel) can move
+  // the course controls under a student's finger. Hold layout for the current
+  // actual gesture anywhere in the learner workspace, including native frames.
+  document.addEventListener('pointerdown',e=>{if(e.target.closest?.('#learn-view,#zhidi-floating-companion')){layoutPointers.add(e.pointerId);scrollIntent++;clearTimeout(panelReleaseTimer);}},true);
+  for(const ev of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(ev,e=>{if(layoutPointers.delete(e.pointerId))settleLayoutGesture();},true);
+  document.addEventListener('click',()=>{if(!layoutPointers.size&&!frameGestureHeld()&&panelClickGraceUntil>performance.now())settleLayoutGesture(20);},true);
+  global.addEventListener('message',e=>{
+    if(e.data?.type!=='cq:interaction-busy')return;
+    const candidate=[...document.querySelectorAll('iframe[data-courseware-frame]')].find(n=>n.contentWindow===e.source&&n.isConnected&&n.getClientRects().length);
+    if(!candidate)return;
+    if(e.data.busy===true){layoutFrames.add(candidate);scrollIntent++;clearTimeout(panelReleaseTimer);}
+    else if(layoutFrames.delete(candidate))settleLayoutGesture();
+  });
+  global.addEventListener('blur',()=>{if(layoutPointers.size){layoutPointers.clear();settleLayoutGesture();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){layoutPointers.clear();layoutFrames.clear();settleLayoutGesture();}});
+  for(const event of ['cq:lesson-rendered','cq:classroom-surface-change'])global.addEventListener(event,()=>{
+    const hadFrame=layoutFrames.size>0;
+    if(hadFrame&&!frameGestureHeld())settleLayoutGesture();
+  });
+  document.addEventListener('wheel',()=>scrollIntent++,{capture:true,passive:true});
+  document.addEventListener('touchmove',()=>scrollIntent++,{capture:true,passive:true});
+  document.addEventListener('keydown',e=>{if(['PageDown','PageUp','Home','End','ArrowUp','ArrowDown',' '].includes(e.key))scrollIntent++;},true);
+  function clear(){panelDeferredSync=null;message("cq:task-clear");frameBusy=false;locateRequested=false;frameMounted=false;frame=null;channel="";source=null;key="";visibility=null;controls.clear();clearTimeout(exposureTimer);exposureTimer=null;panel?.remove();panel=null;unavailable=false;workspaceHost?.classList.remove('has-inline-help');workspaceHost=null;}
   function serialize(root){
     controls=new Map();
     function tree(n){
@@ -46,15 +76,16 @@
     return tree(root);
   }
   function deliver(){if(!frame?.isConnected||!source||snapshot?.locked||snapshot?.check)return;const tree=serialize(source),signature=JSON.stringify(tree);if(signature!==serializedKey){serializedKey=signature;revision++;}message("cq:task-show",{scope:snapshot.scopeKey,sceneType:snapshot.sceneType,revision,tree});}
-  function draftForm(parent, prompt, draftKey, questionId=""){
+  function draftForm(parent, draftKey, questionId, responding){
+    const prompt=responding?'回复知点':'向知点提问';
     const form=el("form",null,"task-response-form"), label=el("label",prompt), input=el("textarea");
-    input.rows=2;input.maxLength=2000;input.placeholder="有疑问或想核对理解时再写，不必每次填写。";input.value=drafts.get(draftKey)||"";input.setAttribute("aria-label",prompt);
+    input.rows=2;input.maxLength=2000;input.placeholder=responding?'写下你的回答，或说说哪一步还不清楚。':'写下你想问的问题。';input.value=drafts.get(draftKey)||"";input.setAttribute("aria-label",prompt);
     input.dataset.taskDraftKey=draftKey;
     input.addEventListener("input",()=>{drafts.set(draftKey,input.value);persistDrafts();});label.append(input);
-    const submit=el("button","发送我的想法"), status=el("p",null,"task-response-status");submit.type="submit";submit.disabled=snapshot.busy;
+    const submit=el("button",responding?'回复知点':'发送'), status=el("p",null,"task-response-status");submit.type="submit";submit.disabled=snapshot.busy||Boolean(global.SupportCycleUI?.busy);
     status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     if(snapshot.busy)status.textContent=snapshot.responseStatus||'知点正在回应…';
-    else if(snapshot.taskError)status.textContent=snapshot.taskError+' 你的草稿仍保留。';
+    else if(snapshot.taskError)status.textContent=/network|failed to fetch|load failed|网络/i.test(snapshot.taskError)?'消息还没发出去。重新连接后，可以发送刚才写的内容。':snapshot.taskError+' 草稿已保留。';
     form.append(label);
     const checkQuestionId=snapshot.policyState?.checkContext?.questionId||snapshot.prompt?.questionId||snapshot.offer?.questionId||'';
     // The latest reply already offers the same independent check; one entry is enough.
@@ -64,7 +95,7 @@
       check.onclick=async()=>{check.disabled=true;try{await global.KnowledgeAssistant.startTaskCheck();}catch(error){status.textContent=error.message;check.disabled=false;}};form.append(check);
     }
     form.append(submit,status);form.addEventListener("submit",async event=>{
-      event.preventDefault();if(snapshot.busy)return;if(!input.value.trim()){status.textContent='请先写下想核对的想法或疑问。';input.focus();return;}const submittedText=input.value;drafts.set(draftKey,submittedText);submit.disabled=true;status.textContent='知点正在回应…';
+      event.preventDefault();if(snapshot.busy||global.SupportCycleUI?.busy||submit.disabled)return;if(!input.value.trim()){status.textContent='请先写下你的想法。';input.focus();return;}const submittedText=input.value;drafts.set(draftKey,submittedText);submit.disabled=true;status.textContent='知点正在回应…';
       const submittedContext=contextKey(snapshot);
       replyContext=submittedContext;persistDrafts();
       const ok=await global.KnowledgeAssistant.askInTask(input.value,questionId||selectedQuestion||(snapshot.unitType==='quiz'?snapshot.replyQuestionId:''),{inputOrigin:'manual_submit'});
@@ -77,16 +108,18 @@
       }else{status.textContent="暂未发送成功，你的草稿仍保留。";}deliver();global.KnowledgeAssistant.refreshSupportSurface();
     });
     if(snapshot.responsePending){const cancel=el('button','停止等待，继续学习');cancel.type='button';cancel.onclick=()=>global.KnowledgeAssistant.cancelResponse();form.append(cancel);}
-    parent.append(form);
+    return form;
   }
   function appendConversation(parent,next){
     if(next.locked||next.check||['awaiting_confirmation','queued','postponed','awaiting_check'].includes(next.supportCycle?.status))return;
-    const context=`${next.unitId}:${next.sceneType||'slide'}`;
+    const context=contextKey(next);
     if(replyContext===`closed:${context}`)return;
     if(!next.prompt&&replyContext!==context&&!['offered','engaged'].includes(next.supportCycle?.status)&&!global.SupportCycleUI?.manualOpen(next))return;
     // The existing server-backed conversation is shared by both teacher surfaces and survives refresh.
     const turns=[];
-    for(const item of next.taskMessages||[]){
+    const cycleId=next.unitType==='knowledge'&&global.SupportCycleUI?.active(next.supportCycle)?next.supportCycle.id:'';
+    const taskMessages=(next.taskMessages||[]).filter(item=>!cycleId||item.contextRef?.supportCycleId===cycleId);
+    for(const item of taskMessages){
       if(item.role==='user')turns.push({question:item.content,questionId:item.contextRef?.questionId,pending:next.busy});
       else if(item.role==='assistant'&&turns.length){const turn=turns.at(-1);turn.message=item;turn.reply=item.error?'暂未发送成功，请重试。':item.content;turn.pending=item.streaming;}
     }
@@ -94,36 +127,117 @@
     const currentTurns=questionId?turns.filter(t=>(t.message?.contextRef?.questionId||t.message?.guidance?.focusQuestionId||t.questionId)===questionId):turns;
     if(questionId&&!parent.querySelector('.support-question-context')){const context=global.KnowledgeAssistant.createQuestionContext(questionId);if(context)parent.prepend(context);}
     const history=el('div',null,'task-conversation-scroll');
-    for(const turn of currentTurns.slice(-8)){const response=el('div',null,'task-conversation-reply');response.append(el('p',turn.question,'task-student-message'));if(turn.reply)response.append(global.KnowledgeAssistant.createTaskMessage?.(turn.message,{actionable:turn===currentTurns.at(-1)})||replyBody(turn.reply));else if(turn.pending)response.append(el('p',turn.message?.streamingStatus||'知点正在回应…','task-response-status'));history.append(response);}
-    parent.classList.add('has-task-conversation');parent.append(history);
-    // Actions stay outside the answer's scroll area so reading from the top
-    // never conceals the next step below a clipped message.
-    const currentActions=history.querySelector('.task-conversation-reply:last-child .task-message-actions');
-    if(currentActions)parent.append(currentActions);
+    const historyDetails=[];
+    const latest=currentTurns.at(-1);
+    const older=currentTurns.slice(0,-1);
+    function renderTurn(turn,isLatest){
+      const response=el('div',null,'task-conversation-reply');
+      const student=el('p',turn.question,'task-student-message');
+      if(isLatest && turn.reply){
+        response.dataset.latestReply='';
+        const answer=global.KnowledgeAssistant.createTaskMessage?.(turn.message,{actionable:true,latestReply:true})||replyBody(turn.reply);
+        answer.setAttribute('role', 'note');
+        response.append(answer);
+        const original=disclosure(context+':'+(questionId||'')+':asked:'+turn.message.id,'查看我上一条消息','task-turn-question');
+        original.append(student);historyDetails.push(original);
+      }else{
+        response.append(student);
+        if(turn.reply)response.append(global.KnowledgeAssistant.createTaskMessage?.(turn.message,{actionable:false})||replyBody(turn.reply));
+        else if(turn.pending)response.append(el('p',turn.message?.streamingStatus||'知点正在回应…','task-response-status'));
+      }
+      return response;
+    }
+    if(latest)history.append(renderTurn(latest,true));
+    if(older.length){const previous=disclosure(context+':'+questionId+':history','查看之前的 '+older.length+' 轮对话','task-earlier-turns');
+      for(const turn of older)previous.append(renderTurn(turn,false));
+      historyDetails.push(previous);
+    }
+    parent.classList.add('has-task-conversation');
+    const activeCycle=['offered','engaged'].includes(next.supportCycle?.status);
+    if(latest&&!activeCycle)parent.prepend(history);else if(latest)parent.append(history);
+    const currentActions=history.querySelector('.task-conversation-reply[data-latest-reply] .task-message-actions');
+    if(currentActions)history.after(currentActions);
+    const prompt=next.prompt?.visible!==false&&parent.querySelector('.knowledge-proactive-question');
+    const anchor=prompt|| (latest?history:parent.querySelector('.support-goal-message:not(.support-inquiry)'));
+    const formKey=conversationDraftKey(next,questionId),form=draftForm(parent,formKey,questionId,Boolean(prompt||latest));
+    if(activeCycle&&!latest&&!prompt){
+      const compose=disclosure(context+':compose','还有疑问？继续问知点','task-compose-details',Boolean(drafts.get(formKey)));
+      compose.append(form);parent.append(compose);
+    } else if(anchor)anchor.after(form);else parent.append(form);
+    form.after(...historyDetails);
     const reviewActions=next.unitType==='quiz'&&next.quizSubmitted?appendReviewNavigation(parent,next):null;
     if(!next.prompt&&next.unitType==='quiz'&&next.quizResourceUnitId){
       const back=el('button','回到本知识点课件','task-course-return');back.type='button';back.dataset.quizResourceLink=next.quizResourceUnitId;back.dataset.quizResourceScene='simulation';(reviewActions||parent).append(back);
     }
-    draftForm(parent,'继续交流（选填）',`${next.scopeKey}:${next.sceneType||'slide'}:conversation:${questionId}`,questionId);
+  }
+  function lastQuestionMessage(next,questionId){return (next.taskMessages||[]).filter(m=>m.role==='assistant'&&!m.error&&!m.streaming&&(m.contextRef?.questionId||m.guidance?.focusQuestionId)===questionId).at(-1);}
+  function lastQuestionReply(next,questionId){return lastQuestionMessage(next,questionId)?.id||'';}
+  function currentQuestionCheck(next,questionId){
+    const reply=lastQuestionMessage(next,questionId),replyAt=Date.parse(reply?.createdAt||'');
+    // An old check cannot close a later follow-up. Missing legacy timestamps
+    // require an explicit close rather than silently treating it as completed.
+    return (next.checkHistory||[]).filter(r=>r.questionId===questionId&&['correct','incorrect'].includes(r.status)
+      && (!reply||(Number.isFinite(replyAt)&&Date.parse(r.at||'')>=replyAt)))
+      .sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')))[0];
+  }
+  function currentDraft(next,questionId){
+    const draftKey=conversationDraftKey(next,questionId||'');
+    const selector=`textarea[data-task-draft-key="${CSS.escape(draftKey)}"]`;
+    const field=source?.querySelector(selector)||document.querySelector(selector);
+    return {field,text:field?.value??drafts.get(draftKey)??''};
+  }
+  function explainUnsentDraft(draft){
+    if(!draft.text.trim())return false;
+    const status=draft.field?.closest('form')?.querySelector('.task-response-status');
+    if(status)status.textContent='这里还有未发送的内容。可以先发送或清空；选择“结束本次讨论”也会保留草稿。';
+    draft.field?.focus({preventScroll:true});return true;
+  }
+  function questionSettled(next,questionId){
+    if(!questionId)return true;
+    if(currentQuestionCheck(next,questionId))return true;
+    const marker=settledQuestions.get(`${next.unitId}:${questionId}`);
+    return Boolean(marker&&marker===(lastQuestionReply(next,questionId)||'explicit_close'));
+  }
+  function canSwitchQuestion(questionId){
+    if(!snapshot||snapshot.unitType!=='quiz'||!hasUnfinishedDiscussion(snapshot))return true;
+    const current=selectedQuestion||snapshot.replyQuestionId||snapshot.prompt?.questionId||snapshot.offer?.questionId;
+    if(!current||current===questionId)return true;
+    return !snapshot.busy&&!snapshot.check&&!currentDraft(snapshot,current).text.trim()&&questionSettled(snapshot,current);
+  }
+  function settleQuestion(next,questionId){
+    settledQuestions.set(`${next.unitId}:${questionId}`,lastQuestionReply(next,questionId)||'explicit_close');
+    global.KnowledgeAssistant.trackStudentAction?.('knowledge_question_discussion_settled',{questionId,reason:'learner_closed_current_question',masteryClaim:false});
+    persistDrafts();key='';revision++;global.KnowledgeAssistant.refreshSupportSurface();
   }
   function reviewState(next,questionId){
-    const check=(next.checkHistory||[]).filter(r=>r.questionId===questionId&&['correct','incorrect'].includes(r.status)).at(-1);
+    const check=currentQuestionCheck(next,questionId);
     if(check)return check.status==='correct'?'检查题已答对':'检查题还没答对';
+    if(questionSettled(next,questionId))return '本题讨论已收尾';
     if((next.taskMessages||[]).some(m=>m.role==='assistant'&&!m.error&&(m.contextRef?.questionId||m.guidance?.focusQuestionId)===questionId))return '已有讲解';
     return '待回看';
   }
   function appendReviewNavigation(parent,next){
     const records=typeof quizRecordsForUnit==='function'?quizRecordsForUnit(next.unitId):[];
     const wrong=[...document.querySelectorAll('.question-card[data-question]')].filter(card=>records.filter(r=>r.questionId===card.dataset.question).at(-1)?.isCorrect===false);
-    if(!wrong.length)return;
     const currentId=selectedQuestion||next.replyQuestionId||next.prompt?.questionId||next.offer?.questionId;
-    const current=wrong.findIndex(card=>card.dataset.question===currentId);
-    const box=el('section',null,'task-review-navigation'),label=el('strong',current>=0?`正在讨论第 ${[...document.querySelectorAll('.question-card[data-question]')].indexOf(wrong[current])+1} 题 · ${current+1}/${wrong.length} 道错题`:'本次检测的错题');
+    const current=wrong.findIndex(card=>card.dataset.question===currentId),all=[...document.querySelectorAll('.question-card[data-question]')];
+    const questionNumber=all.findIndex(card=>card.dataset.question===currentId)+1;
+    const labelText=current>=0?`正在讨论第 ${questionNumber} 题 · ${current+1}/${wrong.length} 道错题`:questionNumber?`正在讨论第 ${questionNumber} 题`:'本次检测的讨论';
+    const box=el('section',null,'task-review-navigation'),label=el('strong',labelText);
     box.append(label);
-    if(wrong.length>1){const all=[...document.querySelectorAll('.question-card[data-question]')];const states=el('p',wrong.map(card=>`第 ${all.indexOf(card)+1} 题：${reviewState(next,card.dataset.question)}`).join('；'));box.append(states);}
+    if(wrong.length>1){
+      const progress=disclosure(contextKey(next)+':progress','查看各题讨论进度','task-review-progress');
+      for(const card of wrong)progress.append(el('p',`第 ${all.indexOf(card)+1} 题 · ${reviewState(next,card.dataset.question)}`));
+      box.append(progress);
+    }
     const actions=el('div',null,'task-review-actions');
+    const settled=questionSettled(next,currentId);
+    if(currentId&&!settled){
+      const finish=el('button','这题先告一段落');finish.type='button';finish.disabled=next.busy||Boolean(next.check);
+      finish.onclick=()=>{if(explainUnsentDraft(currentDraft(next,currentId)))return;settleQuestion(next,currentId);};actions.append(finish);
+    }
     const nextCard=wrong.slice(current+1).find(card=>reviewState(next,card.dataset.question)==='待回看')||wrong.find(card=>card.dataset.question!==currentId&&reviewState(next,card.dataset.question)==='待回看');
-    if(nextCard){const position=[...document.querySelectorAll('.question-card[data-question]')].indexOf(nextCard)+1;const nextButton=el('button',`下一题：讲解第 ${position} 题`);nextButton.className='task-review-next';nextButton.type='button';nextButton.disabled=next.busy;nextButton.onclick=()=>global.KnowledgeAssistant.askInTask('请接着带我看这道题，复用我的原始作答，先给一个关键线索，不要让我重新填写原题。',nextCard.dataset.question);actions.append(nextButton);}
+    if(nextCard){const position=[...document.querySelectorAll('.question-card[data-question]')].indexOf(nextCard)+1;const nextButton=el('button',`下一题：讲解第 ${position} 题`);nextButton.className='task-review-next';nextButton.type='button';nextButton.disabled=next.busy||!settled;nextButton.onclick=()=>{if(explainUnsentDraft(currentDraft(next,currentId)))return;global.KnowledgeAssistant.askInTask('请接着带我看这道题，复用我的原始作答，先给一个关键线索，不要让我重新填写原题。',nextCard.dataset.question);};actions.append(nextButton);}
     const stop=el('button','结束本次讨论');stop.type='button';stop.onclick=()=>{global.KnowledgeAssistant.cancelResponse('discussion_closed');global.KnowledgeAssistant.trackStudentAction?.('knowledge_discussion_closed',{questionId:currentId||''});replyContext=`closed:${contextKey(next)}`;key='';revision++;persistDrafts();global.KnowledgeAssistant.finishTaskDiscussion();global.KnowledgeAssistant.refreshSupportSurface();document.querySelector(`.question-card[data-question="${CSS.escape(currentId||'')}"]`)?.scrollIntoView({block:'start',behavior:'instant'});};actions.append(stop);box.append(actions);parent.append(box);
     return actions;
   }
@@ -137,7 +251,7 @@
       const records=typeof quizRecordsForUnit==='function'?quizRecordsForUnit(next.unitId):[];
       const incorrect=records.filter(r=>r.questionId===questionId).at(-1)?.isCorrect===false;
       const button=el('button',incorrect?'请知点讲这道题':'和知点讨论这道题');button.type='button';
-      button.onclick=async()=>{selectedQuestion=questionId;replyContext=contextKey(next);persistDrafts();key='';revision++;global.KnowledgeAssistant.refreshSupportSurface();if(next.view.placement==='sidebar')global.dispatchEvent(new CustomEvent('cq:knowledge-assistant-visibility',{detail:{open:true}}));requestAnimationFrame(()=>{if(!locate())document.querySelector('.learning-support-surface')?.scrollIntoView({block:'nearest',behavior:'instant'});document.querySelector('.task-response-form textarea,.support-chat-form textarea')?.focus({preventScroll:true});});
+      button.onclick=async()=>{if(!canSwitchQuestion(questionId)){locate();return;}selectedQuestion=questionId;replyContext=contextKey(next);persistDrafts();key='';revision++;global.KnowledgeAssistant.refreshSupportSurface();if(next.view.placement==='sidebar')global.dispatchEvent(new CustomEvent('cq:knowledge-assistant-visibility',{detail:{open:true}}));requestAnimationFrame(()=>{if(!locate())document.querySelector('.learning-support-surface')?.scrollIntoView({block:'nearest',behavior:'instant'});document.querySelector('.task-response-form textarea,.support-chat-form textarea')?.focus({preventScroll:true});});
         if(incorrect){button.disabled=true;try{await global.KnowledgeAssistant.askInTask('请带我检查这道题的关键关系，先给一个简短线索。',questionId);}finally{button.disabled=false;}}
       };
       const status=el('span',reviewState(next,questionId),'question-review-state');status.dataset.questionReviewState=questionId;details.append(status,button);card.append(details);
@@ -145,60 +259,84 @@
   }
   function showPanel(){
     if(!source)return;
+    if(typeof getUnit==='function'&&getUnit()?.id!==snapshot.unitId)return;
     const questionId=snapshot.check?snapshot.policyState?.checkContext?.questionId:
       selectedQuestion||snapshot.prompt?.questionId||snapshot.offer?.questionId||snapshot.feedback?.questionId||snapshot.replyQuestionId;
     const cards=snapshot.unitType==='quiz'?[...document.querySelectorAll('.question-card[data-question]')]:[];
     const questionCard=questionId?cards.find(n=>n.dataset.question===questionId):null;
     const pane=snapshot.unitType==="quiz" ? questionCard||document.querySelector('[data-quiz-support-host]') : document.querySelector('.multi-scene-scene-panel:not([hidden])')||document.querySelector('.multi-scene-slide-panel:not([hidden])');
     if(!pane)return;
-    const host=pane.querySelector('.multi-scene-selected-resource.has-resource')||pane;
-    if(workspaceHost!==host){workspaceHost?.classList.remove('task-support-workspace','support-focus-help');miniObserver.disconnect();workspaceHost=host;const stage=host.querySelector('[data-knowledge-scene-stage],[data-resource-fullscreen-target]');if(stage)miniObserver.observe(stage);}
-    if(!panel?.isConnected){panel=el("section",null,"task-support-panel");panel.setAttribute("aria-label",snapshot.check?"独立检查作答":"工作区中的知点帮助");host.append(panel);}
-    if(panel.parentElement!==host)host.append(panel);
+    const core=snapshot.unitType==='knowledge'&&!snapshot.check&&pane.querySelector('[data-core-learning-task]');
+    const host=core||pane.querySelector('.multi-scene-selected-resource.has-resource')||pane;
+    if(workspaceHost!==host){workspaceHost?.classList.remove('has-inline-help');workspaceHost=host;}
+    host.classList.toggle('has-inline-help',snapshot.unitType==='knowledge');
+    if(!panel){panel=el("section",null,"task-support-panel");panel.tabIndex=-1;}
+    panel.setAttribute("aria-label",snapshot.check?"独立检查作答":"任务中的知点帮助");
+    panel.dataset.placement='inline';
+    // Mount in the native task flow, not a right-hand grid. Keep a live card
+    // during core redraws and use the current unfinished task step as its anchor.
+    if(core){
+      const stages=[...core.querySelectorAll(':scope > .core-task-section')];
+      const desired=typeof getUnit==='function'?global.CoreLearningActivity?.currentStep?.(getUnit()):'';
+      const step=stages.find(n=>n.dataset.coreStep===desired)||stages.find(n=>n.querySelector('button:not(:disabled),input:not(:disabled)'))||stages.at(-1);
+      const following=step?.nextElementSibling;
+      if(!step){if(panel.parentElement!==host)host.append(panel);}
+      else if(following!==panel){const focused=panel.contains(document.activeElement)?document.activeElement:null;step.after(panel);focused?.focus({preventScroll:true});}
+    }else if(panel.parentElement!==host)host.append(panel);
     if(source.parentElement!==panel){
       const bar=el('header',null,'task-support-heading');bar.append(el('strong',snapshot.check?'独立检查':snapshot.unitType==='quiz'&&!questionCard?'知点 · 本次检测的整体帮助':'知点'));
       if(snapshot.unitType==='quiz'&&questionCard&&!snapshot.check){const target=el('button','查看第 '+(cards.indexOf(questionCard)+1)+' 题');target.type='button';target.onclick=()=>questionCard.scrollIntoView({block:'start',behavior:'instant'});bar.append(target);}
-      if(snapshot.unitType==='knowledge'&&!snapshot.check){
-        const toggle=el('button',focusHelp?'放大课件':'课件小窗');toggle.type='button';toggle.dataset.supportFocusToggle='';toggle.title='在完整课件和缩放小窗之间切换';
-        toggle.setAttribute('aria-pressed',String(focusHelp));toggle.onclick=()=>setFocusHelp(!focusHelp);bar.append(toggle);
-      }
       panel.replaceChildren(bar,source);
     }panel.hidden=false;
-    host.classList.toggle('task-support-workspace',snapshot.unitType==='knowledge'&&!snapshot.check);
-    host.classList.toggle('support-focus-help',snapshot.unitType==='knowledge'&&!snapshot.check&&focusHelp);
-    requestAnimationFrame(fitMini);
     if(snapshot.offer)global.KnowledgeAssistant.observeSupportOffer(source.querySelector('.knowledge-proactive-inline-offer'),snapshot.offer);
+  }
+  function captureScroll(root){
+    const intent=scrollIntent;
+    const positions=[];
+    for(let node=root?.parentElement;node;node=node.parentElement)if(node.scrollHeight>node.clientHeight||node.scrollTop)positions.push([node,node.scrollTop,node.scrollLeft]);
+    return ()=>{if(intent!==scrollIntent)return;for(const [node,top,left]of positions)if(node.isConnected){node.scrollTop=top;node.scrollLeft=left;}};
   }
   function sync(next){
     next={...next,check:next.check||(next.supportCycle?.status==="awaiting_check"?{id:next.supportCycle.check.id}:null)};
     const nextOwner=next.ownerKey?`${next.ownerKey}:${next.learningGeneration??next.generation??0}:${next.runId||''}`:'';
     const ownerChanged=nextOwner!==owner;
-    if(ownerChanged){clear();owner=nextOwner;drafts.clear();exposed.clear();replyContext="";selectedQuestion='';
-      try{const saved=JSON.parse(localStorage.getItem(draftStorageKey())||'{}'),entries=Array.isArray(saved)?saved:saved.drafts;if(Array.isArray(entries))for(const [key,value] of entries.slice(-60))if(typeof key==='string'&&typeof value==='string')drafts.set(key,value.slice(0,2000));if(typeof saved.replyContext==='string')replyContext=saved.replyContext;if(replyContext===contextKey(next)&&typeof saved.selectedQuestion==='string')selectedQuestion=saved.selectedQuestion;}catch{}
+    const sameTask=!ownerChanged&&snapshot?.unitId===next.unitId&&snapshot?.sceneType===next.sceneType&&snapshot?.learningSurface===next.learningSurface;
+    if(ownerChanged||!next.signedIn||!next.active||next.locked||next.check||snapshot&&snapshot.unitId!==next.unitId){
+      panelDeferredSync=null;
     }
-    if(!ownerChanged&&snapshot&&snapshot.unitId!==next.unitId)selectedQuestion='';
+    if(ownerChanged){clear();boundSnapshot=null;disclosureState.clear();owner=nextOwner;drafts.clear();settledQuestions.clear();exposed.clear();replyContext="";selectedQuestion='';
+      try{const saved=JSON.parse(localStorage.getItem(draftStorageKey())||'{}'),entries=Array.isArray(saved)?saved:saved.drafts;if(Array.isArray(entries))for(const [key,value] of entries.slice(-60))if(typeof key==='string'&&typeof value==='string')drafts.set(key,value.slice(0,2000));if(Array.isArray(saved.settledQuestions))for(const [id,value] of saved.settledQuestions)if(typeof id==='string'&&typeof value==='string')settledQuestions.set(id,value);if(typeof saved.replyContext==='string')replyContext=saved.replyContext;if(replyContext===contextKey(next)&&typeof saved.selectedQuestion==='string')selectedQuestion=saved.selectedQuestion;}catch{}
+    }
+    if(!ownerChanged&&snapshot&&snapshot.unitId!==next.unitId){selectedQuestion='';boundSnapshot=null;}
     snapshot=next;
+    if(next.active||next.locked||!next.signedIn)boundSnapshot=next;
     if(next.unitType==="quiz")quizReview(next);
-    const handles=next.signedIn&&next.active&&next.taskReady!==false&&(next.unitType==="knowledge"||(next.unitType==="quiz"&&next.quizSubmitted&&Boolean(next.offer||next.prompt||next.check||next.feedback||next.muted||hasConversation(next)||replyContext===contextKey(next))))&&!next.locked&&next.view.placement==="inline"&&next.view.modality==="tip";
+    const handles=next.signedIn&&next.active&&(next.taskReady!==false||next.surfaceReady)&&(next.unitType==="knowledge"||(next.unitType==="quiz"&&next.quizSubmitted&&Boolean(next.offer||next.prompt||next.check||next.feedback||next.muted||hasConversation(next)||replyContext===contextKey(next))))&&!next.locked&&next.view.placement==="inline";
+    // Ending/declining the active help is also a layout mutation. Deferring
+    // only panel creation/repaint still permits clear() to move a native
+    // Continue button under a pointer pressed immediately after declining.
+    if(handles&&sameTask&&!next.check&&deferringPanelRender()){panelDeferredSync=next;return true;}
     if(!handles){clear();lastQuizSupport="";return false;}
-    const hasHelp=next.offer||next.prompt||next.check||next.feedback||next.muted||global.SupportCycleUI?.active(next.supportCycle)||global.SupportCycleUI?.manualOpen(next)||hasConversation(next);
+    const hasHelp=next.offer||next.prompt||next.returnScene||next.check||next.feedback||next.muted||global.SupportCycleUI?.active(next.supportCycle)||global.SupportCycleUI?.manualOpen(next)||hasConversation(next);
     if(next.unitType==='knowledge'&&!hasHelp){clear();return true;}
+    if(next.supportCycle?.status==='awaiting_confirmation'&&global.SupportCycleUI?.deferInquiry(next.supportCycle)&&!next.offer&&!next.prompt){clear();return true;}
     let locateQuiz=false;
     if(next.unitType==='quiz'){
       const helpKey=`${next.unitId}:${next.offer?.decisionId||next.check?.id||''}`;
       if((helpKey!==lastQuizSupport||!panel?.isConnected) && (next.offer||next.check||next.prompt?.restored&&next.taskMessages?.some(m=>m.role==='user'))){lastQuizSupport=helpKey;locateQuiz=true;global.LearningWorkspace?.showTask?.();}
     }
-    // Keep the actual courseware iframe in place. Moving or cloning it reloads
-    // games and loses in-progress interactions. CSS supplies the small window.
-    const helpKey=next.supportCycle?.id||next.offer?.id||next.prompt?.id||next.scopeKey;
-    if(helpKey!==workspaceHelpKey){workspaceHelpKey=helpKey;focusHelp=false;}
+    // Never move or clone an actual courseware iframe to display help.
     const nextFrame=null;
-    const nextKey=JSON.stringify([owner,next.scopeKey,next.sceneType,next.view,next.offer,next.prompt,next.check,next.checkSelection,next.feedback,next.checkHistory,next.muted,next.busy,next.reply,next.taskMessages,next.taskError,next.supportCycle,next.policyState?.lifecycle,next.supportBusy,next.pilotRevision,global.SupportCycleUI?.deferInquiry(next.supportCycle),global.SupportCycleUI?.manualOpen(next)]);
+    const nextKey=JSON.stringify([owner,next.scopeKey,next.sceneType,next.view,next.offer,next.prompt,next.returnScene,next.check,next.checkSelection,next.feedback,next.checkHistory,next.muted,next.busy,next.reply,next.taskMessages,next.taskError,next.supportCycle,next.policyState?.lifecycle,next.supportBusy,next.pilotRevision,global.SupportCycleUI?.deferInquiry(next.supportCycle),global.SupportCycleUI?.manualOpen(next)]);
+    panelDeferredSync=null;
     if(nextFrame!==frame){message("cq:task-clear");frameBusy=false;locateRequested=false;frameMounted=false;frame=nextFrame;channel=crypto.randomUUID();key="";unavailable=false;visibility=null;clearTimeout(exposureTimer);exposureTimer=null;}
+    let restoreScroll=null;
     if(nextKey!==key){
+      restoreScroll=sameTask?captureScroll(source):null;
       const previousHistory=source?.querySelector('.task-conversation-scroll');
       const historyTop=previousHistory?.scrollTop||0,replyId=`${next.reply?.id||''}:${next.busy?'streaming':'complete'}`,newReply=previousHistory?.dataset.replyId!==replyId;
       const focused=source?.contains(document.activeElement)?document.activeElement:null;
+      const supportChoice=focused?.dataset.supportChoice;
       const selection=focused?.dataset.taskDraftKey?{key:focused.dataset.taskDraftKey,start:focused.selectionStart,end:focused.selectionEnd}:null;
       clearTimeout(exposureTimer);exposureTimer=null;
       key=nextKey;source=el("div",null,"task-support-content");source.append(global.KnowledgeAssistant.createSupportContent());
@@ -206,23 +344,32 @@
       else {
         appendConversation(source,next);
       }
-      const history=source.querySelector('.task-conversation-scroll');if(history){history.dataset.replyId=replyId;requestAnimationFrame(()=>{if(history.isConnected){const answer=history.querySelector('.task-conversation-reply:last-child .knowledge-message.assistant')||history.lastElementChild;history.scrollTop=newReply&&answer?answer.getBoundingClientRect().top-history.getBoundingClientRect().top+history.scrollTop:historyTop;if(newReply)history.scrollIntoView({block:'start',behavior:'instant'});}});}
+      const history=source.querySelector('.task-conversation-scroll');if(history){history.dataset.replyId=replyId;requestAnimationFrame(()=>{if(history.isConnected){history.scrollTop=newReply?0:historyTop;/* Keep page scroll stable; update only the conversation scroll. */}});}
       if(selection)requestAnimationFrame(()=>{const field=[...source.querySelectorAll('[data-task-draft-key]')].find(n=>n.dataset.taskDraftKey===selection.key);if(field?.isConnected){field.focus({preventScroll:true});field.setSelectionRange(selection.start,selection.end);}});
+      if(supportChoice)requestAnimationFrame(()=>source?.querySelector(`[data-support-choice="${CSS.escape(supportChoice)}"]`)?.focus({preventScroll:true}));
     }
-    if(frame&&!next.check&&!unavailable){panel?.remove();panel=null;deliver();}else showPanel();
+    if(frame&&!next.check&&!unavailable){
+      if(!frameMounted)showPanel();
+      deliver();
+    }else showPanel();
+    if(restoreScroll)requestAnimationFrame(restoreScroll);
     if(locateQuiz)requestAnimationFrame(()=>{if(snapshot.unitId===next.unitId)locate();});
     return true;
   }
   function checkExposure(){
     const stop=()=>{clearTimeout(exposureTimer);exposureTimer=null;};
     const s=snapshot,v=visibility,cycle=s?.supportCycle,cycleOffer=cycle&&["awaiting_confirmation","offered","engaged"].includes(cycle.status);
-    if((!s?.offer&&!cycleOffer)||s.locked||s.check||!frame?.isConnected||document.hidden||!v||v.fraction<.5||(cycleOffer&&v.supportBodyVisible!==true)){stop();return;}
+    const prompt=!cycleOffer&&s?.prompt?.interventionId&&v?.supportBodyId===s.prompt.interventionId?s.prompt:null;
+    if((!s?.offer&&!cycleOffer&&!prompt)||s.locked||s.check||!frame?.isConnected||document.hidden||document.querySelector('dialog:modal')||!v||v.fraction<.5||((cycleOffer||prompt)&&v.supportBodyVisible!==true)){stop();return;}
     const f=frame.getBoundingClientRect(),r=v.rect,x=f.left+r.x,y=f.top+r.y;
     const area=Math.max(0,Math.min(x+r.width,f.right,innerWidth)-Math.max(x,f.left,0))*Math.max(0,Math.min(y+r.height,f.bottom,innerHeight)-Math.max(y,f.top,0));
-    const id=`${owner}:${cycleOffer?cycle.id+':'+cycle.rounds:s.offer.decisionId||s.offer.id}`;if(r.width<=0||r.height<=0||area/(r.width*r.height)<.5||exposed.has(id)){stop();return;}
+    const id=`${owner}:${cycleOffer?cycle.id+':'+cycle.rounds:prompt?prompt.interventionId+':content':s.offer.decisionId||s.offer.id}`;
+    const fraction=Math.min(v.fraction,area/(r.width*r.height));
+    if(r.width<=0||r.height<=0||fraction<.5||exposed.has(id)){stop();return;}
     if(exposureTimer)return;
-    const activeChannel=channel;exposureTimer=setTimeout(()=>{exposureTimer=null;if(channel!==activeChannel||document.hidden||snapshot?.check)return;
+    const activeChannel=channel,started=performance.now();exposureTimer=setTimeout(()=>{exposureTimer=null;if(channel!==activeChannel||document.hidden||document.querySelector('dialog:modal')||snapshot?.check)return;
       if(cycleOffer){if(snapshot.supportCycle?.id!==cycle.id)return;exposed.add(id);global.SupportCycleUI.expose(cycle);}
+      else if(prompt){if(snapshot.prompt?.id!==prompt.id||visibility?.supportBodyId!==prompt.interventionId)return;exposed.add(id);global.KnowledgeAssistant.confirmTaskPromptExposure(prompt,{fraction,visibleDurationMs:Math.max(1000,performance.now()-started)});}
       else {if(snapshot?.offer?.id!==s.offer.id)return;exposed.add(id);global.KnowledgeAssistant.confirmTaskExposure(s.offer);}},1000);
   }
   window.addEventListener("message",event=>{
@@ -240,14 +387,23 @@
       if(m.kind==="input"&&["INPUT","TEXTAREA"].includes(target.tagName)){target.value=String(m.value||"").slice(0,target.maxLength>0?target.maxLength:2000);target.dispatchEvent(new Event("input",{bubbles:true}));return;}
       if(m.kind==='change'&&target.tagName==='SELECT'&&[...target.options].some(o=>o.value===m.value)){target.value=m.value;target.dispatchEvent(new Event('change',{bubbles:true}));deliver();return;}
       if(m.kind==="click"&&target.tagName==="BUTTON"){
-        if(target.type==="submit"&&target.closest("form"))target.closest("form").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));else target.click();
-      }else if(m.kind==="submit"&&target.tagName==="FORM")target.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+        const form=target.type==="submit"&&target.closest("form");
+        if(form){if(typeof form.requestSubmit==="function")form.requestSubmit(target);else form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));}
+        else target.click();
+      }else if(m.kind==="submit"&&target.tagName==="FORM"){
+        const submitter=m.submitterId?controls.get(m.submitterId):null;
+        if(typeof target.requestSubmit==="function"){
+          if(submitter&&!submitter.disabled&&target.contains(submitter))target.requestSubmit(submitter);
+          else target.requestSubmit();
+        }else target.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+      }
       queueMicrotask(deliver);
     }else if(m.type==="cq:task-mounted"){
       frameMounted=true;
       unavailable=false;panel?.remove();panel=null;global.KnowledgeAssistant.trackSupportSurface("rendered",{location:"inside_courseware",anchor:String(m.anchor||"").slice(0,100)});
       if(locateRequested){locateRequested=false;message('cq:task-locate');}
     }else if(m.type==="cq:task-unavailable"){
+      frameMounted=false;
       if(!unavailable){unavailable=true;showPanel();if(locateRequested){locateRequested=false;locate();}global.KnowledgeAssistant.trackSupportSurface("rendered",{location:"task_area",reason:"no_visible_reviewed_anchor"});}
     }else if(m.type==="cq:task-visibility"){
       const r=m.rect,v=m.viewport;if(r&&v&&[r.x,r.y,r.width,r.height,v.width,v.height,m.fraction].every(Number.isFinite)){visibility=m;checkExposure();}
@@ -256,14 +412,49 @@
   document.addEventListener("visibilitychange",checkExposure);window.addEventListener("scroll",checkExposure,true);window.addEventListener("resize",checkExposure);
   function locate(){
     if(frame?.isConnected&&!unavailable){locateRequested=!frameMounted;frame.scrollIntoView({block:'nearest'});message('cq:task-locate');return true;}
-    if(panel?.isConnected){panel.tabIndex=-1;panel.scrollIntoView({block:'start',behavior:'instant'});panel.focus({preventScroll:true});return true;}
+    if(snapshot?.view?.placement==='inline'&&source){global.LearningWorkspace?.showTask?.();showPanel();}
+    if(panel?.isConnected&&panel.getClientRects().length){panel.tabIndex=-1;panel.scrollIntoView({block:'start',behavior:'instant'});panel.focus({preventScroll:true});return true;}
+    if(snapshot?.view?.placement==='sidebar')global.LearningWorkspace?.showHelp?.();
+    const surface=document.querySelector('.learning-support-surface:not([hidden])')||document.querySelector('.knowledge-assistant-root.is-open .knowledge-assistant-panel');
+    if(surface){surface.tabIndex=-1;surface.scrollIntoView({block:'nearest',behavior:'instant'});surface.focus({preventScroll:true});return true;}
     return false;
   }
   function returnToTask(){
-    if(workspaceHost?.isConnected)setFocusHelp(false);
-    if(frame?.isConnected&&!unavailable){frame.scrollIntoView({block:'nearest'});message('cq:task-return');return;}
-    const pane=panel?.parentElement;
-    pane?.querySelector('[data-knowledge-scene-stage],[data-resource-fullscreen-target]')?.scrollIntoView({block:'start'});
+    if(!snapshot?.active||snapshot.locked||snapshot.check)return false;
+    const workspace=global.LearningWorkspace;
+    const targetScene=snapshot.supportCycle?.sceneType||snapshot.offer?.sceneType||snapshot.prompt?.sceneType||snapshot.returnScene||snapshot.sceneType;
+    const original=global.CoreLearningTask?.originalScenes?.[snapshot.scopeKey]?.sceneType;
+    const targetIsCore=targetScene==='core'||(original&&targetScene===original);
+    const currentIsCore=snapshot.sceneType==='core'||(original&&snapshot.sceneType===original);
+    const needsSwitch=snapshot.unitType==='knowledge'&&Boolean(targetScene)&&(targetIsCore?!currentIsCore||snapshot.learningSurface!=='interactive':targetScene==='slide'?snapshot.learningSurface!=='slide':targetScene!==snapshot.sceneType||snapshot.learningSurface!=='interactive');
+    if(!needsSwitch&&frame?.isConnected&&!unavailable){workspace?.showTask?.({hideAssistant:true});frame.scrollIntoView({block:'nearest'});message('cq:task-return');return true;}
+    if(needsSwitch){
+      let switched=false;
+      if(targetIsCore)switched=workspace?.openCore?.()!==false;
+      else if(targetScene==='slide'){workspace?.showLecture?.();switched=true;}
+      else switched=workspace?.openAlternate?.(targetScene)!==false;
+      if(!switched)return false;
+    }
+    workspace?.showTask?.({hideAssistant:true});
+    // The course may be remounted on a scene switch. Resolve its actual current
+    // unfinished step after the new layout, without touching its attempt data.
+    const returnUnit=snapshot.unitId;
+    const focusMounted=(attempt=0)=>{
+      const unit=typeof getUnit==='function'?getUnit():null;
+      if(!unit||unit.id!==returnUnit)return;
+      const pane=document.querySelector('.multi-scene-scene-panel:not([hidden]),.multi-scene-slide-panel:not([hidden])');
+      const native=pane?.querySelector('[data-original-core-task] iframe[data-core-scene=true]');
+      if(native&&(native.dataset.cqContextBridge!=='ready'||native.hasAttribute('data-native-progress-restoring'))){
+        if(attempt<100){setTimeout(()=>focusMounted(attempt+1),50);return;}
+      }
+      if(pane?.querySelector('[data-core-learning-task]')&&global.CoreLearningActivity?.focusCurrentStep?.(unit))return;
+      const task=pane?.querySelector('[data-core-advanced-challenge],[data-original-core-task],[data-knowledge-scene-stage],[data-resource-fullscreen-target]')
+        ||document.querySelector('.question-card[data-question="'+CSS.escape(selectedQuestion||'')+'"]');
+      if(task){task.tabIndex=-1;task.scrollIntoView({block:'start',behavior:'instant'});task.focus({preventScroll:true});return;}
+      if(attempt<100)setTimeout(()=>focusMounted(attempt+1),50);
+    };
+    requestAnimationFrame(()=>focusMounted(0));
+    return true;
   }
   function visibleProbeId(){
     if(document.hidden||!frame?.isConnected||!visibility?.pilotProbe||visibility.fraction<.5)return null;
@@ -274,7 +465,49 @@
     const cx=Math.max(f.left,Math.min(f.right-1,x+r.width/2)),cy=Math.max(f.top,Math.min(f.bottom-1,y+r.height/2));
     return r.width*r.height>0&&area/(r.width*r.height)>=.5&&document.elementFromPoint(cx,cy)===frame?visibility.pilotProbe:null;
   }
-  global.TaskSupport=Object.freeze({sync,clear,locate,returnToTask,visibleProbeId,appendConversation,hasConversation,
-    openConversation(questionId=''){if(!snapshot||snapshot.locked||snapshot.check)return;selectedQuestion=questionId;replyContext=contextKey(snapshot);persistDrafts();key='';global.KnowledgeAssistant.refreshSupportSurface();},
+  function showNavigationWarning(text){
+    if(typeof currentView==='string'&&currentView!=='learn'&&typeof switchView==='function'){
+      switchView('learn');global.KnowledgeAssistant?.refreshSupportSurface?.();
+      if(currentView==='learn')requestAnimationFrame(()=>showNavigationWarning(text));return true;
+    }
+    if(!locate())return false;
+    const host=panel?.isConnected?panel:document.querySelector('.learning-support-surface:not([hidden]),.knowledge-assistant-root.is-open .knowledge-assistant-panel');
+    if(!host)return false;
+    let note=host.querySelector('.task-navigation-warning');
+    if(!note){note=el('p',null,'task-navigation-warning');note.setAttribute('role','alert');host.prepend(note);}
+    note.textContent=text;note.scrollIntoView({block:'nearest'});return true;
+  }
+  function canSwitchScene(target){
+    const next=global.KnowledgeAssistant?.designSpaceSnapshot?.()||snapshot;
+    if(!next||!next.active||next.locked||next.sceneType===target||(typeof getUnit==='function'&&getUnit()?.id!==next.unitId))return true;
+    const checking=next.check||next.supportCycle?.status==='awaiting_check';
+    if(checking||next.responsePending||next.supportBusy&&global.SupportCycleUI?.active(next.supportCycle)){
+      showNavigationWarning(checking?'完成独立检查后，可以切换课件。':'知点正在处理这一步。等回复后再切换，或者结束本轮帮助。');return false;
+    }
+    return true;
+  }
+  function canLeaveUnit(target){
+    let next=global.KnowledgeAssistant?.designSpaceSnapshot?.()||snapshot;
+    if(next&&!next.active&&boundSnapshot?.active&&next.unitId===boundSnapshot.unitId&&next.ownerKey===boundSnapshot.ownerKey&&next.runId===boundSnapshot.runId&&(next.learningGeneration??next.generation)===(boundSnapshot.learningGeneration??boundSnapshot.generation))next=boundSnapshot;
+    if(!next||next.unitId===(target?.id||target)||!next.active||next.locked)return true;
+    const cycle=next.supportCycle,checking=Boolean(next.check||cycle?.status==='awaiting_check');
+    const visible=(selector)=>[...document.querySelectorAll(selector)].some(n=>{
+      if(n.closest('[hidden],[inert],details:not([open])')||!n.getClientRects().length)return false;
+      const r=n.getBoundingClientRect();if(!r.width||!r.height)return false;
+      let top=Math.max(r.top,0),bottom=Math.min(r.bottom,innerHeight),left=Math.max(r.left,0),right=Math.min(r.right,innerWidth);
+      for(let p=n.parentElement;p&&p!==document.body;p=p.parentElement){const style=getComputedStyle(p),clip=p.getBoundingClientRect();if(/auto|scroll|clip|hidden/.test(style.overflowY)){top=Math.max(top,clip.top);bottom=Math.min(bottom,clip.bottom);}if(/auto|scroll|clip|hidden/.test(style.overflowX)){left=Math.max(left,clip.left);right=Math.min(right,clip.right);}}
+      return Math.max(0,right-left)*Math.max(0,bottom-top)/(r.width*r.height)>=.5;
+    });
+    const inquiry=cycle?.status==='awaiting_confirmation'&&(cycle.inquiry?.exposure||visible('.support-inquiry [data-support-body]'));
+    const accepted=['offered','engaged'].includes(cycle?.status);
+    const current=selectedQuestion||next.replyQuestionId||next.prompt?.questionId||next.offer?.questionId;
+    const quizDiscussion=next.unitType==='quiz'&&hasUnfinishedDiscussion(next)&&current&&!questionSettled(next,current);
+    const directOffer=Boolean(next.offer)&&(visible('.knowledge-proactive-inline-offer')||next.policyState?.lifecycle?.phase==='accepted_pending_response');
+    const requested=next.responsePending||global.SupportCycleUI?.busy&&Boolean(cycle)&&cycle.status!=='queued';
+    if(!checking&&!inquiry&&!accepted&&!quizDiscussion&&!directOffer&&!requested&&!next.prompt)return true;
+    showNavigationWarning(checking?'请先提交或结束独立检查，再继续下一个学习内容。':inquiry?'先回应知点的邀请，再继续下一个学习内容。':requested?'正在处理这轮帮助。你可以等它完成，或结束这轮后继续。':'请先结束这轮帮助，再进入下一个学习内容。');return false;
+  }
+  global.TaskSupport=Object.freeze({canLeaveUnit,canSwitchScene,sync,clear,locate,returnToTask,visibleProbeId,appendConversation,hasConversation,canSwitchQuestion,captureScroll,reattach(){if(source&&snapshot?.active&&snapshot.view.placement==='inline'){if(!snapshot.check&&deferringPanelRender()){panelDeferredSync=snapshot;return;}showPanel();}},get layoutInteractionHeld(){return deferringPanelRender();},
+    openConversation(questionId=''){if(!snapshot||snapshot.locked||snapshot.check||!canSwitchQuestion(questionId))return false;selectedQuestion=questionId;replyContext=contextKey(snapshot);persistDrafts();key='';revision++;global.KnowledgeAssistant.refreshSupportSurface();return true;},
     leaveConversation,get selectedQuestion(){return selectedQuestion;},get conversationRevision(){return revision+(snapshot?.taskMessages?.length||0);},get interactionBusy(){return Boolean(frame?.isConnected&&frameBusy);}});
 })(window);

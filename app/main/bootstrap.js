@@ -75,6 +75,12 @@ function renderBottomNextButton() {
   const pending = typeof agenticIsCurrentPending === "function" && agenticIsCurrentPending(unit.id);
   const returningToQuiz = typeof quizResourceReviewContext === "function"
     && Boolean(quizResourceReviewContext(unit.id));
+  // The form owns submission and points out any missing answers.
+  if (globalThis.StudyEntry && needsQuizSubmit && !outcomeAction && !returningToQuiz) {
+    wrapper.hidden = !wrapper.childElementCount;
+    scheduleLearningActionDockPosition();
+    return;
+  }
   const cta = typeof agenticCompletionCta === "function"
     ? agenticCompletionCta(unit)
     : { label: state.completed.includes(unit.id) ? "复习并跳到下一节" : "完成本节并跳到下一节", disabled: false };
@@ -111,7 +117,14 @@ function renderBottomNextButton() {
   nextBtn.addEventListener("click", outcomeAction
     ? () => window.KnowledgeAssistant?.openOutcomeStage?.(outcomeAction.stageId || "")
     : completeAndAdvanceCurrentUnit);
+  const originalCore=unit.type==='knowledge'&&document.querySelector(`.core-learning-workspace[data-classroom-surface="interactive"] .multi-scene-scene-panel:not([hidden]) [data-original-core-task="${CSS.escape(unit.id)}"]`);
+  const originalScene=window.CoreLearningTask?.originalScenes?.[unit.id];
+  if(originalCore&&originalScene&&knowledgeAction&&!['independent_check','lecture_next','enter_interaction','loading'].includes(knowledgeAction.kind)){
+    const status=document.createElement('span');status.className='original-core-status';status.dataset.originalCoreStatus='';status.dataset.originalCoreUnit=unit.id;status.setAttribute('role','status');status.textContent=originalScene.completion;
+    wrapper.append(status);
+  }
   wrapper.appendChild(nextBtn);
+  if(originalCore)window.CoreLearningActivity?.updateOriginalStatus?.(unit);
   wrapper.hidden = false;
   scheduleLearningActionDockPosition();
 }
@@ -176,11 +189,20 @@ function setAuthMode(mode) {
   });
   if (els.loginTitle) els.loginTitle.textContent = authMode === "register" ? "注册账号" : "登录账号";
   if (els.loginCopy) {
+    const registrationLink = window.StudyEntry?.arm === 'assigned' && Boolean(window.StudyEntry?.registrationToken);
     els.loginCopy.textContent = authMode === "register"
-      ? "创建一个学习账号，下次可以用昵称或邮箱回来继续。"
+      ? registrationLink
+        ? "这个一次性注册链接已经绑定实验编号。设置密码后即可进入实验。"
+        : "创建一个学习账号，下次可以用昵称或邮箱回来继续。"
       : "输入注册时使用的昵称或邮箱，继续你的学习进度。";
   }
   if (els.loginSubmit) els.loginSubmit.textContent = authMode === "register" ? "注册并进入学习" : "登录";
+  const registerNote = document.querySelector("[data-register-note] span");
+  if (registerNote) {
+    registerNote.textContent = window.StudyEntry?.arm === 'assigned' && window.StudyEntry?.registrationToken
+      ? "此链接已绑定实验编号，不需要另填邀请码或 CQ 编号。"
+      : "实验注册使用主试发放的 CQ 编号作为昵称，密码为 12–72 个字符。";
+  }
   if (els.loginIdentifier) {
     els.loginIdentifier.required = authMode === "login";
     if (authMode === "register") els.loginIdentifier.value = "";
@@ -189,7 +211,22 @@ function setAuthMode(mode) {
     els.loginPassword.required = authMode === "login";
     if (authMode === "register") els.loginPassword.value = "";
   }
-  if (els.nickname) els.nickname.required = false;
+  if (els.registerPassword) {
+    els.registerPassword.minLength = 12;
+    els.registerPassword.placeholder = "12–72 个字符，可用长短语";
+  }
+  if (els.registerPasswordConfirm) els.registerPasswordConfirm.minLength = 12;
+  const studyRegistration = window.StudyEntry?.arm === 'assigned';
+  const registrationLink = studyRegistration && Boolean(window.StudyEntry?.registrationToken);
+  const inviteLabel = els.registerInvite?.closest('label');
+  const nicknameLabel = els.nickname?.closest('label');
+  if (inviteLabel) inviteLabel.hidden = registrationLink;
+  if (nicknameLabel) nicknameLabel.hidden = registrationLink;
+  if (els.nickname) {
+    els.nickname.required = studyRegistration && !registrationLink && authMode === 'register';
+    els.nickname.placeholder = studyRegistration ? '输入主试发放的 CQ 编号' : '2-24 个字符';
+    els.nickname.previousElementSibling.textContent = studyRegistration ? '昵称（CQ 编号）' : '昵称（选填）';
+  }
   if (els.email) els.email.required = false;
   if (els.registerPassword) {
     els.registerPassword.required = authMode === "register";
@@ -201,13 +238,16 @@ function setAuthMode(mode) {
   }
   if (els.loginFeedback) els.loginFeedback.textContent = "";
   if (modeChanged) {
-    (authMode === "register" ? els.nickname || els.email : els.loginIdentifier)?.focus();
+    (authMode === "register"
+      ? registrationLink ? els.registerPassword : els.nickname || els.email
+      : els.loginIdentifier)?.focus();
   }
 }
 
 document.querySelectorAll("[data-auth-mode]").forEach((button) => {
   button.addEventListener("click", () => setAuthMode(button.dataset.authMode));
 });
+if (window.StudyEntry?.registrationToken) setAuthMode('register');
 els.authGate?.addEventListener('cancel',event=>event.preventDefault());
 els.authGate?.addEventListener('keydown',event=>{
   if(event.key!=='Tab'||event.altKey||event.ctrlKey||event.metaKey)return;
@@ -220,7 +260,7 @@ els.authGate?.addEventListener('keydown',event=>{
 });
 
 els.authAction?.addEventListener("click", () => {
-  setAuthMode("login");
+  setAuthMode(window.StudyEntry?.arm === 'assigned' && window.StudyEntry?.registrationToken ? "register" : "login");
   showLogin();
 });
 
@@ -281,8 +321,10 @@ els.loginForm?.addEventListener("submit", async (event) => {
   const credentials = currentMode === "register"
     ? {
         mode: "register",
+        inviteCode: els.registerInvite?.value.trim() || "",
         nickname: els.nickname?.value.trim() || "",
         email: els.email?.value.trim() || "",
+        registrationToken: window.StudyEntry?.registrationToken || "",
         password
       }
     : {
@@ -291,8 +333,9 @@ els.loginForm?.addEventListener("submit", async (event) => {
         password
       };
   if (currentMode === "register") {
+    const registrationLink = Boolean(credentials.registrationToken);
     const confirmPassword = els.registerPasswordConfirm?.value || "";
-    if (!credentials.nickname && !credentials.email) {
+    if (!registrationLink && !credentials.nickname && !credentials.email) {
       els.loginFeedback.textContent = "注册时请至少填写昵称或邮箱其中一项。";
       return;
     }
@@ -308,8 +351,8 @@ els.loginForm?.addEventListener("submit", async (event) => {
     els.loginFeedback.textContent = "登录时请填写昵称或邮箱。";
     return;
   }
-  if (password.length < 8) {
-    els.loginFeedback.textContent = "密码需要至少 8 个字符。";
+  if (currentMode === "register" && Array.from(password).length < 12) {
+    els.loginFeedback.textContent = "密码需要至少 12 个字符。";
     return;
   }
 
@@ -324,6 +367,7 @@ els.loginForm?.addEventListener("submit", async (event) => {
     setupInteractionTracking();
     if (currentUnitId) analyticsEnterUnit(getUnit(currentUnitId), "login");
     if (currentMode === "register") {
+      if (els.registerInvite) els.registerInvite.value = "";
       if (els.registerPassword) els.registerPassword.value = "";
       if (els.registerPasswordConfirm) els.registerPasswordConfirm.value = "";
     } else if (els.loginPassword) {
@@ -575,11 +619,13 @@ window.addEventListener("cq:proactive-outcomes-change", () => {
 document.addEventListener("fullscreenchange", scheduleLearningActionDockPosition);
 
 async function init() {
+  const reloadPosition = learningPositionForReload();
   const safetyTimer = setTimeout(() => {
     document.getElementById("app-loader")?.classList.add("hidden");
   }, 8000);
 
   try {
+    if(window.Rehearsal)await window.Rehearsal.enter();
     renderAuth();
     if (state.authToken) {
       const restoringToken = state.authToken, restoringGeneration = logoutGeneration;
@@ -637,6 +683,7 @@ async function init() {
 
     await loadCourseIndex();
     buildCurriculum();
+    if (reloadPosition) await restoreLearningPosition(reloadPosition);
     renderAll();
     if (typeof setupLearningCanvasLayoutSync === "function") {
       setupLearningCanvasLayoutSync();
@@ -668,11 +715,13 @@ async function init() {
     clearTimeout(safetyTimer);
     document.getElementById("app-loader")?.classList.add("hidden");
     els.lessonPlayer.innerHTML = `
-      <div class="empty-state">
-        <h2>资源加载失败</h2>
-        <p>请通过本地服务访问这个网站，而不是直接双击 HTML 文件。错误信息：${escapeHtml(error.message)}</p>
+      <div class="empty-state course-load-error" role="alert">
+        <h2>暂未加载课程资源</h2>
+        <p>${escapeHtml(error.message || '请检查网络连接后重试。')} 已保存的进度不会丢失。</p>
+        <button type="button" class="button primary" data-retry-course-load>重新加载</button>
       </div>
     `;
+    els.lessonPlayer.querySelector('[data-retry-course-load]')?.addEventListener('click',()=>window.location.reload());
   }
 }
 

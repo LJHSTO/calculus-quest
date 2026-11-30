@@ -893,10 +893,6 @@ body.is-resource-local-fullscreen { overflow: hidden; }
   box-sizing: border-box;
 }
 
-html {
-  scroll-behavior: smooth;
-}
-
 body {
   margin: 0;
   background: var(--paper);

@@ -375,13 +375,12 @@ async function main() {
     child.stderr.on("data", (chunk) => logs.push(chunk.toString()));
     await waitForHealth(baseUrl, child, logs);
 
-    const legacyUpgrade = await requestJson(baseUrl, "/api/auth/register", {
-      method: "POST",
-      body: {
-        nickname: "旧版学习者",
-        email: "",
-        password: "legacy-upgrade-123"
-      }
+    const credentialReset = await requestJson(baseUrl, "/api/admin/participant-password", {
+      method:"POST", token:"synthetic-snapshot-admin", body:{participantId:"legacy-user"}
+    });
+    assert.equal(credentialReset.response.status, 200);
+    const legacyUpgrade = await requestJson(baseUrl, "/api/auth/login", {
+      method:"POST", body:{identifier:"旧版学习者",password:credentialReset.payload.data.password}
     });
     assert.equal(legacyUpgrade.response.status, 200);
     assert.equal(legacyUpgrade.payload.participant.participantId, "legacy-user");

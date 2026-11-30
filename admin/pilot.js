@@ -43,5 +43,5 @@
       select(panel,"primaryGoal","材料支持的首要帮助目标",[["unknown","无法判断"],["not_applicable","无需支持／不适用"],["cognitive","认知与知识建构"],["metacognitive","元认知与学习调节"],["motivational","动机支持（须有直接表达依据）"],["emotional","情绪支持（须有直接表达依据）"],["behavioral","行为与资源管理"]],c.own?.primaryGoal);
       field(panel,"note","依据、反例或信息不足之处",c.own?.note||"","textarea");panel.append(button("保存标注版本",async()=>{await request("pilot-rater/annotation",{...values(panel),id:c.id,caseHash:c.caseHash,revision:c.own?.revision||0});await load();}));root.append(panel);}
   }
-  document.getElementById("pilot-login-button").onclick=async()=>{token=document.getElementById("pilot-token").value;role=document.getElementById("pilot-role").value;try{await load();document.getElementById("pilot-login").hidden=true;status.textContent="";}catch(e){status.textContent=e.message;}};
+  document.getElementById("pilot-login-button").onclick=async()=>{const field=document.getElementById("pilot-token");role=document.getElementById("pilot-role").value;try{token=role==="admin"?await window.adminLoginCredential(field.value.trim()):field.value;field.value="";await load();document.getElementById("pilot-login").hidden=true;status.textContent="";}catch(e){status.textContent=e.message;}};
 })();

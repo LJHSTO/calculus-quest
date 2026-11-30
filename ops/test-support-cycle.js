@@ -29,9 +29,12 @@ async function main(){
  const timeout=await goals.generateSupport({scope:'GH-01-K01',need:input,plan:goals.selectPlan(input,defaults)},{live:true,complete:async()=>{throw Object.assign(new Error('synthetic'),{name:'TimeoutError'});}});
  assert.equal(timeout.audit.failure,'timeout');
  assert.equal(timeout.audit.attempts.length,1,'模型超时后不立即重试，避免挤占课堂队列');
+ const connection=await goals.generateSupport({scope:'GH-01-K01',need:input,plan:goals.selectPlan(input,defaults)},{live:true,complete:async()=>{throw Object.assign(new TypeError('fixture connection failure'),{transport:{attempts:2,connectionRetryCode:'UND_ERR_CONNECT_TIMEOUT',networkFailureCode:'UND_ERR_CONNECT_TIMEOUT'}});}});
+ assert.equal(connection.audit.attempts.length,1,'连接重试耗尽后，支架层不重复网络请求');
+ assert.equal(connection.audit.transport.attempts,2);
  let providerAttempts=0;
  const recovered=await goals.generateSupport({scope:'GH-01-K01',need:input,plan:goals.selectPlan(input,defaults)},{live:true,complete:async()=>{
-   if(providerAttempts++===0)throw new TypeError('synthetic connection failure');
+   if(providerAttempts++===0)throw Object.assign(new Error('synthetic upstream response'),{code:'MODEL_HTTP_ERROR',status:503});
    return {provider:'synthetic',text:JSON.stringify({message:'先区分输入与输出，再说明它们之间使用了什么规则。',nextStep:'你可以先试一小步。'})};
  }});
  assert.equal(recovered.audit.fallback,false);assert.deepEqual(recovered.audit.attempts.map(a=>a.outcome),['provider_error','received']);
@@ -39,14 +42,17 @@ async function main(){
  const budgeted=await goals.generateSupport({scope:'GH-01-K01',need:input,plan:goals.selectPlan(input,defaults)},{model,complete:async args=>{assert.equal(args.maxTokens,1600);return {provider:'synthetic',text:JSON.stringify({message:'可以先比较输入与输出的含义，再独立说出一个例子。',nextStep:'由你选择是否继续。'})};}});
  assert.equal(budgeted.audit.requestOptions.maxTokens,1600);assert.equal(budgeted.audit.fallback,false);
  }
- const scope="GH-02-K01",profile={...defaults,ttlSeconds:120,cooldownSeconds:60,supportFollowups:1};
+ const scope="GH-02-K01",profile={...defaults,ttlSeconds:120,cooldownSeconds:180,boundaryOnly:true,supportFollowups:1};
+ const previous={message:'先核对输入误差与输出误差。',nextStep:'比较4d与0.8。',feedback:{note:'我不明白为什么要乘4。'}};
+ const followPrompt=goals.promptFor({scope,need:input,plan:goals.selectPlan(input,profile),previous});
+ const followContext=JSON.parse(followPrompt.user);assert.equal(followContext.currentRequest.text,previous.feedback.note);assert.equal(followContext.previousSupport.nextStep,previous.nextStep);
  let c=store.report("alice",scope,1,input,profile,0);assert.equal(c.status,"queued");
  const idem={...input,requestId:'synthetic-idempotency-request'};
  const first=store.report('dedupe',scope,1,idem,profile,0);
  assert.equal(store.report('dedupe',scope,1,idem,profile,0).id,first.id);
  assert.equal(store.current("bob",scope,1),null);assert.equal(store.current("alice",scope,2),null);
  let calls=0;
- const generate=async args=>{calls++;return goals.generateSupport(args,{live:true,complete:async()=>({provider:"synthetic",modelInfo:{returnedModel:"fixture"},text:JSON.stringify({message:"可以先看看测量越来越细时，结果有什么趋势。这个情境能否与你关心的测量误差联系起来？",nextStep:"由你选择是否继续这个例子。"})})});};
+ const generate=async args=>{calls++;if(calls===2)assert.equal(args.previous.nextStep,'由你选择是否继续这个例子。','补充请求须保留前轮具体动作');return goals.generateSupport(args,{live:true,complete:async()=>({provider:"synthetic",modelInfo:{returnedModel:"fixture"},text:JSON.stringify({message:"可以先看看测量越来越细时，结果有什么趋势。这个情境能否与你关心的测量误差联系起来？",nextStep:"由你选择是否继续这个例子。"})})});};
  await store.advance("alice",scope,1,{guard:()=>({...guard(),protected:true}),generate});assert.equal(calls,0);
  const pair=await Promise.all([store.advance("alice",scope,1,{guard,generate}),store.advance("alice",scope,1,{guard,generate})]);
  c=pair[0];assert.equal(calls,1);assert.equal(c.status,"offered");assert.equal(c.content.audit.fallback,false);
@@ -59,8 +65,10 @@ async function main(){
  assert.throws(()=>store.act("alice",c.id,1,{action:"accept",revision:0},{adapter}),/另一页面/);
  c=store.act("alice",c.id,1,{action:"feedback",result:"helped",ratings:{confidence:3},requestMore:true},{adapter});
  assert.equal(c.status,"queued");assert.equal(c.checkResult,null);assert.equal(c.feedback.selfReportNotLearningGain,true);
- await store.advance("alice",scope,1,{guard,generate});assert.equal(calls,1);
- time+=61000;c=await store.advance("alice",scope,1,{guard,generate});assert.equal(calls,2);
+ assert.equal(Date.parse(c.dueAt),time,'学生主动请求的补充不再等待自动提醒冷却');
+ await store.advance("alice",scope,1,{guard:()=>({...guard(),protected:true}),generate});assert.equal(calls,1,'主动补充仍不能越过独立作答保护');
+ await store.advance("alice",scope,1,{guard:()=>({...guard(),boundary:false}),generate});assert.equal(calls,1,'未到合适小步边界仍不打断');
+ c=await store.advance("alice",scope,1,{guard,generate});assert.equal(calls,2);
  assert.equal(c.exposure,null,'补充一轮需重新记录展示，不能沿用上一轮');
  assert.throws(()=>store.act('alice',c.id,1,{action:'exposed',round:1,visibleMs:1000,visibleFraction:.5},{adapter}),/轮次/);
  c=store.act("alice",c.id,1,{action:"feedback",result:"helped",requestMore:true},{adapter});assert.equal(c.status,"engaged","达到轮数上限不再自动追加");

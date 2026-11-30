@@ -177,8 +177,16 @@ function sanitizeCoursewareLearningEvent(raw = {}) {
   return result;
 }
 
+function coursewareAssetUrl(path) {
+  // Sandboxed courseware loads its scripts, fonts and images without the team cookie.
+  const teamBase = window.CQ_TEAM_BASE || '';
+  const publicBase = teamBase.replace(/\/team-test\/(?:sequence|jump)$/, '/');
+  const base = publicBase !== teamBase ? new URL(publicBase, location.origin) : document.baseURI;
+  return new URL(path, base).href;
+}
+
 function coursewareFrameUrl(path) {
-  const url = resourceUrl(path);
+  const url = coursewareAssetUrl(resourceUrl(path));
   const version = typeof CoursewareContextCore !== "undefined"
     ? CoursewareContextCore.BRIDGE_VERSION
     : "";
@@ -296,7 +304,7 @@ function trackCoursewareLearningEvent(frame, message = {}) {
   const unitId = frame.closest?.("[data-resource-unit]")?.dataset?.resourceUnit || currentUnitId || "";
   const unit = getUnit(unitId);
   const payload = sanitizeCoursewareLearningEvent(raw);
-  trackInteraction(eventType, {
+  const data={
     source: "courseware_semantic",
     unitId: unit?.id || unitId,
     unitLabel: unit?.label || "",
@@ -305,7 +313,17 @@ function trackCoursewareLearningEvent(frame, message = {}) {
     resourceTitle: frame.title || "",
     coursewareEventType: sourceType,
     ...payload
-  });
+  };
+  const original=frame.dataset.coreScene==='true'&&frame.closest('.multi-scene-scene-panel:not([hidden])')
+    &&unitId===currentUnitId&&!window.OperationGuide?.active;
+  if(original){
+    const id=String(payload.event_id||payload.attempt_id||'');
+    data.core_scene_version=frame.dataset.coreSceneVersion||window.CoreLearningTask.legacyOriginalVersion;
+    data.counts_as_student_evidence=true;
+    const eventId=id?'original-core:'+unitId+':'+id:undefined;
+    if(eventId)window.CoreLearningActivity?.acceptOriginalEvent(unit,eventType,data,eventId);
+    analyticsTrack(eventType,{source:'courseware_semantic',unitId,eventId,data});
+  }else trackInteraction(eventType,data);
   return true;
 }
 
@@ -344,6 +362,23 @@ function setupLearningCanvasLayoutSync() {
       player.querySelectorAll("iframe.embed-frame, iframe[data-courseware-frame]")
     ).find((candidate) => candidate.contentWindow === event.source);
     if (!frame) return;
+    if (event.data?.type === "cq:open-courseware-assistant") {
+      if (frame.dataset.studySupport === "agent" && frame.dataset.contextSceneType === "game"
+          && frame.getClientRects().length && getUnit()?.id === frame.dataset.studyPoint) {
+        window.KnowledgeAssistant?.open();
+      }
+      return;
+    }
+    if (event.data?.type === "cq:space-alternative") {
+      const unitId = getUnit()?.id;
+      if (unitId === event.data.unitId && frame.dataset.contextSceneType === "visualization3d" && frame.getClientRects().length) {
+        if (window.LearningWorkspace?.openCore?.()) return;
+        const simulation = Array.from(player.querySelectorAll('[data-knowledge-scene="simulation"], [data-knowledge-scene="core"]'))
+          .find(button => button.dataset.unit === unitId && !button.disabled && button.getClientRects().length);
+        simulation?.click();
+      }
+      return;
+    }
     if (event.data?.type === "cq:bridge-ready") {
       scheduleLearningCanvasLayoutSync("courseware-bridge-ready");
       return;
@@ -772,9 +807,11 @@ function renderKnowledgeUnit(unit) {
   const selectedTypeId = selectedKnowledgeSceneType(unit);
   const selectedType = types.find((type) => type.id === selectedTypeId) || {};
   const candidate = selectedTypeId ? knowledgeResourceCandidate(unit, selectedTypeId) : null;
-  const renderKey=JSON.stringify([state.participant?.participantId,typeof learningSnapshotGeneration==='number'?learningSnapshotGeneration:0,unit.id,selectedTypeId,candidate?.root,candidate?.file,state.returnToQuiz]);
+  const renderKey=JSON.stringify([state.participant?.participantId,globalThis.ThreeArmStudyUI?.run?.id,typeof learningSnapshotGeneration==='number'?learningSnapshotGeneration:0,unit.id,selectedTypeId,candidate?.root,candidate?.file,candidate?.coreSceneVersion,state.returnToQuiz]);
   // Background progress refreshes must not recreate a student's live game.
-  if(mountedKnowledgeUnit===unit&&mountedKnowledgeKey===renderKey&&els.lessonPlayer.querySelector('.multi-scene-knowledge-player'))return;
+  // Route hydration can reconstruct the unit object without changing the
+  // rendered lesson. Keep the live native document and its in-flight task.
+  if(mountedKnowledgeKey===renderKey&&els.lessonPlayer.querySelector('.multi-scene-knowledge-player'))return;
   mountedKnowledgeUnit=unit;mountedKnowledgeKey=renderKey;
   const slideAudioTitle = "讲解页语音包";
   const sceneAudioTitle = selectedTypeId ? `${sceneChoiceCategoryLabel(selectedType)}语音包` : "";
@@ -805,26 +842,31 @@ function renderKnowledgeUnit(unit) {
          <p>当前知识点仍保留目标、误解和核心问题；后续重新导入课件时会自动补齐讲解页画布。</p>
        </div>`;
 
-  const resourceBody = selectedTypeId && candidate
+  const coreTask = coreLearningTaskEnabled(unit);
+  const coreSelected = coreTask && selectedTypeId==='core';
+  const originalCore=coreSelected&&Boolean(candidate?.nativeSceneType);
+  const actualScene=originalCore?candidate.nativeSceneType:selectedTypeId;
+  const nativeFrame=selectedTypeId&&candidate?`<div class="iframe-container multi-scene-courseware-stage" data-knowledge-scene-stage>
+      <div class="iframe-loader"><div class="iframe-loader-spinner"></div><p>课件加载中…</p></div>
+      <iframe class="embed-frame" data-courseware-frame ${originalCore?'data-core-scene="true"':''} data-context-id="interactive-frame:${escapeHtml(unit.id)}:${escapeHtml(actualScene)}" data-context-kind="viewport" data-context-scope="interactive" data-context-confidence="low" data-context-scene-type="${escapeHtml(actualScene)}" data-context-label="${escapeHtml(candidate.title || unit.label)}" title="${escapeHtml(candidate.title || unit.label)}" sandbox="allow-scripts allow-forms allow-pointer-lock allow-popups" allow="fullscreen; autoplay"></iframe>
+    </div>`:'';
+  const resourceBody = coreSelected&&!originalCore
+    ? `<div class="multi-scene-courseware-stage core-learning-activity" data-core-learning-task data-knowledge-scene-stage data-context-id="core-task:${escapeHtml(unit.id)}" data-context-kind="interaction" data-context-scope="interactive" data-context-confidence="medium" data-context-scene-type="core" data-context-label="${escapeHtml(candidate.title)}" tabindex="-1"></div>`
+    : originalCore
+    ? `<div class="original-core-activity" data-core-learning-task data-original-core-task="${escapeHtml(unit.id)}">${nativeFrame}</div>`
+    : selectedTypeId && candidate
     ? `<div class="multi-scene-resource-note">
          <span class="type-pill">${escapeHtml(knowledgeSceneDisplayLabel(selectedType))}</span>
          <strong>${escapeHtml(cleanStudentResourceTitle(candidate.title || candidate.file, unit.label))}</strong>
-         <small>已按你的选择加载，可随时切换其他场景。</small>
+         <small>${coreTask?'补充课件 · 可返回本节核心互动。':'已按你的选择加载，可随时切换其他场景。'}</small>
         </div>
-       <div class="iframe-container multi-scene-courseware-stage" data-knowledge-scene-stage>
-         <div class="iframe-loader"><div class="iframe-loader-spinner"></div><p>课件加载中…</p></div>
-          <iframe class="embed-frame" data-courseware-frame data-context-id="interactive-frame:${escapeHtml(unit.id)}:${escapeHtml(selectedTypeId)}" data-context-kind="viewport" data-context-scope="interactive" data-context-confidence="low" data-context-scene-type="${escapeHtml(selectedTypeId)}" data-context-label="${escapeHtml(`${unit.label} · ${knowledgeSceneDisplayLabel(selectedType)}`)}" title="${escapeHtml(`${unit.label} ${knowledgeSceneDisplayLabel(selectedType)}`)}" sandbox="allow-scripts allow-forms allow-pointer-lock allow-popups" allow="fullscreen; autoplay"></iframe>
-        </div>`
+       ${nativeFrame}`
     : selectedTypeId
       ? `<div class="empty-state multi-scene-empty-resource">
          <h2>${escapeHtml(knowledgeSceneDisplayLabel(selectedType))}暂不可用</h2>
          <p>请选择另外一种互动场景继续学习。</p>
        </div>`
-      : `<div class="multi-scene-scene-awaiting" role="status">
-         <span class="type-pill">等待选择</span>
-         <h2>先选一种互动方式，再开始体验</h2>
-         <p>四个场景讲的是同一个知识点，没有默认答案。你可以先选最想尝试的一种，之后随时切换比较。</p>
-       </div>`;
+      : renderKnowledgeSceneEntry(unit, types);
 
   els.lessonPlayer.innerHTML = `
     ${renderResourceShell(
@@ -850,8 +892,8 @@ function renderKnowledgeUnit(unit) {
         <section class="multi-scene-scene-panel" id="knowledge-scene-panel" data-knowledge-scene-panel tabindex="-1">
           <div class="multi-scene-scene-header">
             <div>
-              <span class="type-pill">互动选择</span>
-              <h3>${selectedTypeId ? `当前：${escapeHtml(knowledgeSceneDisplayLabel(selectedType))}` : "选择你的互动场景"}</h3>
+              <span class="type-pill">${coreTask?'互动学习':'互动选择'}</span>
+              <h3>${coreSelected?'本节核心任务':selectedTypeId ? `当前：${escapeHtml(knowledgeSceneDisplayLabel(selectedType))}` : "选择你的互动场景"}</h3>
             </div>
           </div>
           ${renderKnowledgeSceneChoicePanel(unit)}
@@ -859,7 +901,7 @@ function renderKnowledgeUnit(unit) {
             ${resourceBody}
             <div class="proactive-inline-host" data-proactive-inline-host></div>
           </div>
-          ${selectedTypeId ? renderKnowledgeAudioPack(unit, {
+          ${selectedTypeId && !coreSelected ? renderKnowledgeAudioPack(unit, {
             slotKey: `scene-${selectedTypeId}`,
             sceneOrder: candidate?.sceneOrder,
             title: sceneAudioTitle
@@ -875,6 +917,8 @@ function renderKnowledgeUnit(unit) {
     els.lessonPlayer.querySelector(".multi-scene-slide-fullscreen-stage"),
     canvas, unit, module.source?.resourceRoot || ""
   );
+  if(coreSelected&&!originalCore)window.CoreLearningActivity?.mount(els.lessonPlayer.querySelector('[data-core-learning-task]'),unit);
+  if(originalCore)window.CoreLearningActivity?.updateOriginalStatus(unit);
 
   const iframeEl = els.lessonPlayer.querySelector("iframe[data-courseware-frame]");
   if (iframeEl && candidate) {
@@ -902,7 +946,14 @@ function renderKnowledgeUnit(unit) {
       const node = loader();
       if (node) node.innerHTML = "<p>课件加载失败，请稍后再试。</p>";
     });
-    iframeEl.src = coursewareFrameUrl(`resources/${candidate.root}/${candidate.file}`);
+    const frameUrl = new URL(coursewareFrameUrl(`resources/${candidate.root}/${candidate.file}`), document.baseURI);
+    if ((window.StudyEntry || state.participant?.study?.id) && window.StudyStages?.order.includes(unit.id)) {
+      iframeEl.dataset.studySupport = "agent";
+      iframeEl.dataset.studyPoint = unit.id;
+      frameUrl.searchParams.set("cqStudySupport", "agent");
+    }
+    if(originalCore){iframeEl.dataset.coreSceneVersion=candidate.coreSceneVersion;frameUrl.searchParams.set('cqCoreScene',candidate.coreSceneVersion);}
+    iframeEl.src = frameUrl.href;
   }
 
   loadKnowledgeAudioMap(unit)
@@ -952,6 +1003,8 @@ function quizUnitSequenceIndex(unit = {}) {
 
 function quizResourceAllowedForPhase(targetUnitId = "", unit = {}) {
   if (unit?.assessmentPhase === "pre") return false;
+  if(globalThis.StudyEntry&&unit?.type==='quiz'&&!(state.submittedQuizzes||[]).includes(unit.id))return false;
+  if(globalThis.StudyEntry&&['post','retention','transfer'].includes(unit?.assessmentPhase))return false;
   if (unit?.assessmentPhase !== "formative") return true;
   const targetUnit = getUnit(targetUnitId);
   if (!targetUnit || targetUnit.chapterId !== unit.chapterId) return false;
@@ -1192,7 +1245,7 @@ function renderQuiz(unit) {
         ${submitted ? '' : renderAssessmentBanner(unit)}
         <div class="quiz-card" data-context-id="quiz:${escapeHtml(unit.id)}:page" data-context-kind="quiz" data-context-scope="quiz" data-context-confidence="medium" data-context-label="${escapeHtml(unit.label)}">
           ${quizTopBanner}
-          ${researchReceipt?'<p class="quiz-version-notice">符号说明：f(a)是输入恰好为a时的输出；x→a表示x接近a。请根据题目给出的条件独立推理，可用自然语言作答。不会时可选“我不会”；提交前可以回来修改。前后测使用相同说明。</p>':''}
+          ${researchReceipt?'<p class="quiz-version-notice">符号说明：f(a)是输入恰好为a时的输出；x→a表示x接近a。简答可以用日常语言说明，提交前可以回来修改。</p>':''}
           <div data-quiz-support-host></div>
           ${reviewingArchive ? '<p class="quiz-version-notice">这是此前已提交的旧版测验，保留原题和原成绩；新版题目不会覆盖这份记录。</p>' : ""}
           ${visibleQuestions
@@ -1260,7 +1313,7 @@ function renderAssessmentBanner(unit) {
   if (!unit.assessmentPhase) return "";
   return `
     <div class="assessment-banner ${unit.assessmentPhase}">
-      <p>${phaseGoal(unit.assessmentPhase)}</p>
+      <p>${unit.assessmentPhase === "pre" && unit.chapterId === "V14-C1" && globalThis.StudyEntry ? "预计 10 分钟。" : ""}${phaseGoal(unit.assessmentPhase)}</p>
     </div>
   `;
 }
@@ -1280,7 +1333,7 @@ function renderQuestionInput(unit, question, submitted, result = null) {
           data-unit-id="${unit.id}"
          data-question-id="${question.id}"
           ${submitted || draft === "__unknown__" ? "disabled" : ""}
-         placeholder="例如：先写出计算步骤，再解释几何或物理意义。"
+         placeholder="按题目要求说明依据；短句或数式都可以。"
         >${escapeHtml(["__unknown__","__skip__"].includes(draft) ? "" : draft)}</textarea>
         <label class="quiz-unknown-choice"><input type="checkbox" data-short-unknown
           data-unit-id="${unit.id}" data-question-id="${question.id}"
@@ -2209,7 +2262,7 @@ function renderLessonTimelineCard(unit, index) {
     ? agenticUnitCompletionAllowed(unit.id)
     : typeof agenticIsUnitUnlocked !== "function" || agenticIsUnitUnlocked(unit.id);
   const isLocked = !isUnlocked && !isSkipped;
-  const isDone = state.completed.includes(unit.id);
+  const isDone = state.completed.includes(unit.id) || (unit.type === "quiz" && (state.submittedQuizzes || []).includes(unit.id));
   const isRecommended = isUnlocked && !isSkipped && !isDone && !isPendingReview;
   const cls = [
     "lesson-card",
@@ -2349,11 +2402,39 @@ function sceneChoiceCategoryLabel(type = {}) {
   }[id] || type.categoryLabel || type.label || "互动场景";
 }
 
+function renderKnowledgeSceneEntry(unit, types) {
+  const recommendation = typeof knowledgeSceneRecommendation === 'function' ? knowledgeSceneRecommendation(unit) : {};
+  const pointId = unit.scene?.content?.knowledgePoint?.id;
+  const tasks = {
+    'GH-01-K01': ['拖动输入值，比较几种规则的输出。', '选一个新输入，分辨两条看起来相同的规则。', '把输入与输出连起来，看看哪些连法是函数。', '选一个输入，沿着映射找到它的输出。'],
+    'GH-01-K02': ['移动图上的点，核对横坐标和纵坐标。', '判断给出的点是否在图像上，再改正错误。', '对照规则与图像，弄清空心点和实心点。', '观察柱顶的位置，把高度读成输出值。'],
+    'GH-01-K03': ['从左到右观察图像，判断输出怎样变化。', '试着画出正值下降或负值上升的图像。', '用两个输入比较，检查整段图像是否上升。', '沿着同一条截线，比较前后两个位置的高度。'],
+    'GH-02-K01': ['从两侧靠近同一个输入，观察数表的变化。', '选择更接近目标的输入，检验你的预测。', '调整允许的误差，观察输入范围怎样变化。', '把观察位置移远，看看输出能否持续靠近目标。'],
+    'GH-02-K02': ['分别从左、从右靠近，比较趋近值。', '判断修改点值能否改变两侧的趋近结果。', '填写左右两侧的结果，沿图检查判断过程。', '换一个视角，比较左右两侧真正的高度。'],
+    'GH-02-K03': ['拖动点值，让它与附近图像接上。', '选择可修补的间断，并尝试修补。', '逐个检查点值、共同极限及两者关系。', '只改中间的点，观察能否接上两边的图像。']
+  }[pointId] || [];
+  const commonTable = window.LearningWorkspace?.hasCommonTableTask?.(unit);
+  return `<section class="multi-scene-scene-awaiting" aria-label="选择互动方式">
+    <h2>选一个方式，马上试一试</h2>
+    <p>${commonTable ? '选一种课件，试一次下方写的操作。接下来，你会用一张新数表判断输出靠近哪里。' : '任选一种课件，试一次下方写的操作，然后进入本节检测。'}</p>
+    <div class="scene-entry-grid">${['simulation','game','mindMap','visualization3d'].map((id, index) => {
+      const type=types.find(t=>t.id===id), resource=type&&knowledgeResourceCandidate(unit,id);
+      if(!resource)return '';
+      const meta=sceneChoiceMeta(type), recommended=recommendation.recommended?.typeId===id;
+      return `<button type="button" class="scene-entry-card" data-knowledge-scene="${id}" data-unit="${escapeHtml(unit.id)}"><span class="scene-entry-title">${escapeHtml(meta.title)}${recommended?'<em>系统推荐</em>':''}</span><span>${escapeHtml(tasks[index] || resource.teachingContext?.task || '打开课件，跟着操作提示探索。')}</span>${recommended && recommendation.recommended.reasonLabels?.length ? '<small class="coach-recommendation-reason">推荐理由：'+escapeHtml(recommendation.recommended.reasonLabels.slice(0,2).join('、'))+'</small>' : ''}<small>开始体验 →</small></button>`;
+    }).join('')}</div>
+  </section>`;
+}
+
 function renderKnowledgeSceneChoicePanel(unit) {
   if (!unit || unit.type !== "knowledge") return "";
   const types = knowledgeInteractionTypes(unit);
   if (!types.length) return "";
   const selectedTypeId = selectedKnowledgeSceneType(unit);
+  if(coreLearningTaskEnabled(unit)){
+    const back=selectedTypeId!=='core'?`<button type="button" class="button soft" data-knowledge-scene="core" data-unit="${escapeHtml(unit.id)}">返回核心互动</button>`:'';
+    return back?`<div class="core-alternate-controls">${back}</div>`:'';
+  }
   const recommendation = typeof knowledgeSceneRecommendation === "function"
     ? knowledgeSceneRecommendation(unit)
     : { ranked: [], recommended: null };
@@ -2389,7 +2470,7 @@ function renderKnowledgeSceneChoicePanel(unit) {
         </span>
         <span class="scene-choice-state">
           ${recommended ? '<em class="coach-recommendation-badge">系统推荐</em>' : ""}
-          ${active ? '<span class="scene-selection-badge">当前已选</span>' : ""}
+          <span class="scene-selection-badge"${active ? '' : ' aria-hidden="true" style="visibility:hidden"'}>当前已选</span>
         </span>
       </button>
     `;
@@ -2403,8 +2484,8 @@ function renderKnowledgeSceneChoicePanel(unit) {
       <div>
         <strong>${selected ? "已选择一种互动方式" : recommendedMeta ? `学习建议：先试“${escapeHtml(recommendedMeta.title)}”` : "选择适合当前问题的互动方式"}</strong>
         <small>${selected
-          ? `当前是“${escapeHtml(selectedMeta.title)}”，你可以随时切换。游戏和空间视角为可选观察活动，不用得分或拖动次数判断掌握。`
-          : "先看讲解与二维实验，带着一个问题观察。游戏和空间视角可选；建议只参考已有作答与体验记录，不代表已测得你的掌握程度。"}</small>
+          ? `当前是“${escapeHtml(selectedMeta.title)}”，你可以随时切换。`
+          : "先选一个想尝试的方式，跟着课件中的提示操作。"}</small>
       </div>
       <div class="multi-scene-scene-selector agentic-knowledge-scene-selector" role="group" aria-label="${escapeHtml(unit.label)}的互动场景">${choices}</div>
     </div>

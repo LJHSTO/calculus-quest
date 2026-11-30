@@ -11,12 +11,14 @@
     <link rel="icon" href="data:," />
     <script>
       (function(){
-        var value=new URLSearchParams(location.search).get('study');
+        var params=new URLSearchParams(location.search),value=params.get('study'),registrationToken=params.get('registration')||new URLSearchParams(location.hash.slice(1)).get('registration')||'';
+        if(registrationToken)value='assigned';
         if(!['A','B','C','assigned'].includes(value))return;
-        window.StudyEntry=Object.freeze({arm:value,storageSuffix:':study:'+value});
+        window.StudyEntry=Object.freeze({arm:value,storageSuffix:':study:'+value,registrationToken});
+        if(registrationToken){params.delete('registration');var query=params.toString();history.replaceState(null,'',location.pathname+(query?'?'+query:''));}
         var originalFetch=window.fetch;
         window.fetch=function(input,init){
-          var url=new URL(typeof input==='string'?input:input.url,document.baseURI);
+          var url=new URL(input instanceof Request?input.url:input,document.baseURI);
           if(url.origin===location.origin&&url.pathname.includes('/api/')){
             var options=Object.assign({},init||{}),headers=new Headers(options.headers||(input instanceof Request?input.headers:undefined));
             headers.set('X-Study-Arm',value);
@@ -45,7 +47,7 @@
   var p = location.pathname;
   var canonicalPath = !/\/$/.test(p) && !/\.[a-zA-Z0-9]+$/.test(p) ? p + "/" : p;
   var m = canonicalPath.match(/^(\/[^/]+\/)/);
-  var basePath = m ? m[1].replace(/\/+$/, "") : "";
+  var basePath = window.CQ_TEAM_BASE || (m ? m[1].replace(/\/+$/, "") : "");
   if (basePath) {
     // 先固定资源解析目录，再跳转补尾斜杠，避免浏览器在跳转提交前请求 /app 或 /styles.css。
     var base = document.createElement("base");
@@ -74,12 +76,15 @@
     <link rel="stylesheet" href="app/main/first-session-budget.css?v=r11" />
     <link rel="stylesheet" href="app/main/regulation-transfer.css?v=r11" />
     <link rel="stylesheet" href="app/main/learning-workspace.css?v=20261014-workspace-v4" />
+    <link rel="stylesheet" href="app/main/core-learning-activity.css?v=20261125" />
+    <link rel="stylesheet" href="app/main/core-advanced-challenge.css?v=20261125" />
     <link rel="stylesheet" href="app/main/openmaic-classroom.css?v=20261014-course-space-v8" />
     <link rel="stylesheet" href="app/main/system-announcements.css?v=20260726-announcements-v5" />
     <link rel="stylesheet" href="lib/katex.min.css?v=0.17.0" />
     <link rel="stylesheet" href="app/main/platform-theme.css?v=20260917-loading" />
     <link rel="stylesheet" href="app/main/textbook-reading.css?v=20260909" />
     <link rel="stylesheet" href="app/main/proactive-hud.css?v=20261017-comfort-v2" />
+  <link rel="stylesheet" href="app/main/rehearsal.css" />
   </head>
   <body class="pilot-single-chapter">
     <div id="app-loader" aria-label="加载中">
@@ -205,9 +210,9 @@
             <details class="profile-password-settings">
               <summary class="user-menu-item">修改密码</summary>
               <form class="profile-form" id="password-change-form">
-                <label><span>当前密码</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="72" required /></label>
-                <label><span>新密码</span><input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
-                <label><span>确认新密码</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+                <label><span>当前密码</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="144" required /></label>
+                <label><span>新密码（12–72 个字符）</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="144" required /></label>
+                <label><span>确认新密码</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="144" required /></label>
                 <p class="profile-edit-note">使用未在其他网站使用的密码。修改后保留学习记录，并退出其他登录会话。</p>
                 <div class="profile-feedback" role="status" data-password-feedback></div>
                 <button class="button secondary full" type="submit">更新密码</button>
@@ -251,7 +256,7 @@
         </div>
         <div class="auth-mode-note register-note" data-register-note hidden>
           <strong>注册</strong>
-          <span>昵称 / 邮箱至少填一项，密码 8-72 个字符</span>
+          <span>实验注册使用主试发放的 CQ 编号作为昵称，密码为 12–72 个字符。</span>
         </div>
         <label data-login-field>
           <span>昵称或邮箱</span>
@@ -260,9 +265,14 @@
         </label>
         <label data-login-field>
           <span>密码</span>
-          <input id="login-password" name="current-password" type="password" autocomplete="current-password" minlength="8" maxlength="72" placeholder="输入密码" required />
+          <input id="login-password" name="current-password" type="password" autocomplete="current-password" maxlength="144" placeholder="输入密码" required />
         </label>
         <div data-register-fields hidden>
+          <label>
+            <span>实验邀请码</span>
+            <input id="register-invite" name="inviteCode" autocomplete="off" maxlength="20" spellcheck="false" autocapitalize="none" />
+            <small>由实验员单独发放，仅首次注册使用。</small>
+          </label>
           <label class="identity-field">
             <span>昵称 <em>选填</em></span>
             <input id="nickname" name="nickname" autocomplete="nickname" minlength="2" maxlength="24" placeholder="2-24 个字符" />
@@ -275,12 +285,12 @@
           </label>
           <label>
             <span>密码</span>
-            <input id="register-password" name="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="8-72 个字符" />
-            <small>建议混合字母、数字和符号。</small>
+            <input id="register-password" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="144" placeholder="12–72 个字符，可用长短语" />
+            <small>可使用密码管理器或长短语，请避开常见序列和账号信息。</small>
           </label>
           <label>
             <span>确认密码</span>
-            <input id="register-password-confirm" name="new-password-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="再输入一次密码" />
+            <input id="register-password-confirm" name="new-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="144" placeholder="再输入一次密码" />
           </label>
         </div>
         <div id="login-feedback" class="login-feedback" role="status"></div>
@@ -323,7 +333,7 @@
           <div class="workspace-mobile-nav" role="tablist" aria-label="学习工作区">
             <button type="button" role="tab" data-workspace-pane="path" aria-selected="false">课程路径</button>
             <button type="button" role="tab" data-workspace-pane="course" aria-selected="true">课件</button>
-            <button type="button" role="tab" data-workspace-pane="assistant" aria-selected="false">学习助手</button>
+            <button type="button" role="tab" data-workspace-pane="assistant" aria-selected="false">知点</button>
           </div>
           <aside class="chapter-rail collapsed" aria-label="大章节" aria-hidden="true" id="chapter-rail" hidden>
             <div class="rail-header">
@@ -393,7 +403,7 @@
                 <button class="button soft" type="button" id="pilot-entry-button">预试</button>
                 <button class="button soft" type="button" id="learner-preferences-button">学习偏好</button>
                 <button class="button soft" id="workspace-coach-toggle" type="button" aria-controls="agentic-coach-panel" aria-expanded="false" hidden>待确认选择</button>
-                <button class="classroom-icon-button" id="workspace-tools-toggle" type="button" aria-controls="workspace-tools-body" aria-expanded="true" aria-label="收起知点" title="收起知点"><span>知点</span><img src="assets/classroom-icons/PanelRightClose.svg" alt="" /></button>
+                <button class="classroom-icon-button" id="workspace-tools-toggle" type="button" aria-controls="workspace-tools-body" aria-expanded="true" aria-label="收起知点" title="收起知点"><span>知点 AI</span><img src="assets/classroom-icons/PanelRightClose.svg" alt="" /></button>
               </div>
             </div>
             <div id="agentic-coach-panel" class="agentic-coach-panel" aria-live="polite"></div>
@@ -426,7 +436,7 @@
           </section>
           <aside class="learning-workspace-tools" id="workspace-tools-body" aria-label="知点工作区">
             <div class="workspace-tabs" role="tablist" aria-label="学习工具">
-              <button id="workspace-tab-chat" role="tab" type="button" data-workspace-tab="chat" aria-selected="true" aria-controls="workspace-pane-chat">知点</button>
+              <button id="workspace-tab-chat" role="tab" type="button" data-workspace-tab="chat" aria-selected="true" aria-controls="workspace-pane-chat">对话</button>
               <button id="workspace-tab-notes" role="tab" type="button" data-workspace-tab="notes" aria-selected="false" aria-controls="workspace-pane-notes" tabindex="-1">笔记</button>
               <button id="workspace-tab-profile" role="tab" type="button" data-workspace-tab="profile" aria-selected="false" aria-controls="workspace-pane-profile" tabindex="-1">画像</button>
               <button id="workspace-tab-map" role="tab" type="button" data-workspace-tab="map" aria-selected="false" aria-controls="workspace-pane-map" tabindex="-1">知识路径</button>
@@ -613,6 +623,7 @@
     <script src="lib/quiz-question-order.js?v=20260726-quiz-order-v1"></script>
     <script src="app/main/data.js?v=20260813-platform-fixes-v1"></script>
     <script src="app/main/feedback-config.js?v=20260722-multi-scene-v1"></script>
+    <script src="app/shared/core-learning-task.js?v=20261125"></script>
     <script src="app/main/knowledge-scene-selection.js?v=20260813-platform-fixes-v1"></script>
     <script src="app/main/scene-recommender.js?v=20260723-scene-recommendation-v2"></script>
     <script src="app/main/content-security.js?v=20260722-security-v1"></script>
@@ -627,6 +638,9 @@
     <script src="lib/active-time-policy.js?v=20260818-active-time-v1"></script>
     <script src="app/main/analytics.js?v=20260818-active-time-v1"></script>
     <script src="app/main/courseware-event-contract.js?v=20260908-contract-v1"></script>
+    <script src="app/main/core-learning-activity.js?v=20261125"></script>
+    <script src="app/shared/core-advanced-challenge.js?v=20261125"></script>
+    <script src="app/main/core-advanced-challenge.js?v=20261125"></script>
     <script src="app/main/render-learning.js?v=20260922-slide-deck-v2"></script>
     <script src="app/main/recommendations.js?v=20260722-multi-scene-v1"></script>
     <script src="app/main/progress.js?v=20260819-v2-score-evidence-v1"></script>
@@ -650,12 +664,14 @@
     <script src="app/main/learning-workspace.js?v=20261014-workspace-v6"></script>
     <script src="app/main/textbook-reading.js?v=20260916"></script>
     <script src="app/main/theme.js?v=20260724-home-themes-v1"></script>
-    <script src="app/main/bootstrap.js?v=20260921-fast-logout-v1"></script>
+    <script src="app/main/rehearsal.js"></script>
+    <script src="app/main/bootstrap.js?v=20261121-password-min12"></script>
     <script src="app/main/support-cycle.js?v=20261021-multi-goal"></script>
     <script src="app/shared/learner-preferences.js?v=20261024"></script>
     <script src="app/shared/study-stages.js?v=20261031"></script>
     <script src="app/main/pilot-study.js?v=20261024"></script>
     <script src="app/main/first-session-budget.js?v=r11"></script>
+    <script src="app/shared/review-evidence.js?v=20261117"></script>
     <script src="app/main/three-arm-study.js?v=20261031"></script>
     <script src="app/main/regulation-transfer.js?v=r11"></script>
     <script src="app/main/learner-setup.js?v=20261024"></script>

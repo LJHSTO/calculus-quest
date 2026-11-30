@@ -294,6 +294,7 @@ function agenticActiveExtensionBlocksChapter(chapterId, path = state.agenticPath
 }
 
 function agenticChapterUnlockedBySequence(chapterId) {
+  if(window.LOCAL_REVIEW)return true;
   if (!agenticMultiSceneMode()) return true;
   const list = typeof curriculum !== "undefined" ? curriculum : [];
   const index = list.findIndex((chapter) => chapter.id === chapterId);
@@ -374,6 +375,7 @@ function agenticUnitIsActivePathTarget(path, unitId = "") {
 }
 
 function agenticPathCompletionAllowed(path, unitId = "") {
+  if (window.LOCAL_REVIEW) return Boolean(unitId);
   if (!path || !unitId) return false;
   if ((state.completed || []).includes(unitId)) return true;
   if (!(path.unlocked || []).includes(unitId)) return false;
@@ -1126,12 +1128,14 @@ function agenticLessonStatusKind(unitId) {
 }
 
 function agenticIsUnitUnlocked(unitId) {
+  if(window.LOCAL_REVIEW)return true;
   const unit = findMainUnit(unitId);
   const path = ensureAgenticPath();
   return path.unlocked.includes(unitId) || state.completed.includes(unitId);
 }
 
 function agenticIsChapterUnlocked(chapterId) {
+  if(window.LOCAL_REVIEW)return true;
   if (agenticMultiSceneMode()) return agenticChapterUnlockedBySequence(chapterId);
   const chapter = getChapter(chapterId);
   const path = ensureAgenticPath();
@@ -1894,6 +1898,7 @@ function agenticNavigationFailure(unitId, from, reason, startedAt, source = "age
 }
 
 function agenticRestoreNavigationPosition(from = {}, previousReturnToQuiz = null, options = {}) {
+  if(currentChapterId===(from.chapterId||'')&&currentUnitId===(from.unitId||'')&&state.returnToQuiz===previousReturnToQuiz)return;
   currentChapterId = from.chapterId || "";
   currentUnitId = from.unitId || "";
   state.returnToQuiz = previousReturnToQuiz;
@@ -1911,6 +1916,10 @@ async function agenticOpenUnit(unitId, options = {}) {
     persist: options.persistRestore !== false
   });
   if (!targetId) return agenticNavigationFailure(targetId, from, "empty_target", startedAt, source);
+  if (globalThis.TaskSupport&&!globalThis.TaskSupport.canLeaveUnit(targetId))
+    return agenticNavigationFailure(targetId,from,'active_support',startedAt,source);
+  const beforeLoadToken=state.authToken;
+  const beforeLoadRevision=typeof navigationRevision==='number'?navigationRevision:null;
 
   agenticNavigationSignal("navigation_attempt", {
     source,
@@ -1929,12 +1938,14 @@ async function agenticOpenUnit(unitId, options = {}) {
   try {
     if (parsed?.chapterId && !exactChapter.loaded) {
       const loaded = await ensureChapterLoaded(parsed.chapterId, { showLoading: true });
+      if(state.authToken!==beforeLoadToken||(beforeLoadRevision!==null&&navigationRevision!==beforeLoadRevision))return false;
       if (loaded === false) {
         restorePosition();
         return agenticNavigationFailure(targetId, from, "chapter_load_rejected", startedAt, source);
       }
     }
   } catch (error) {
+    if(state.authToken!==beforeLoadToken||(beforeLoadRevision!==null&&navigationRevision!==beforeLoadRevision))return false;
     restorePosition();
     return agenticNavigationFailure(targetId, from, "chapter_load_failed", startedAt, source);
   }
@@ -1947,6 +1958,8 @@ async function agenticOpenUnit(unitId, options = {}) {
   }
 
   try {
+    if (globalThis.TaskSupport&&!globalThis.TaskSupport.canLeaveUnit(targetId))
+      return agenticNavigationFailure(targetId,from,'active_support',startedAt,source);
     if (targetId === currentUnitId && targetChapterId === currentChapterId) {
       agenticNavigationSignal("navigation_success", {
         source,
@@ -2000,6 +2013,7 @@ function agenticIsCurrentPending(unitId = currentUnitId) {
 }
 
 function agenticGuardNavigation(targetUnitId, { allowPrevious = false, silent = false } = {}) {
+  if(window.LOCAL_REVIEW)return Boolean(getUnit(targetUnitId));
   const target = getUnit(targetUnitId);
   if (!target) return false;
   if (globalThis.RegulationTransferUI?.active || globalThis.ThreeArmStudyUI?.run?.regulationActive) {
@@ -2015,6 +2029,21 @@ function agenticGuardNavigation(targetUnitId, { allowPrevious = false, silent = 
     return false;
   }
   if(typeof window!=='undefined'&&window.OperationGuide?.canPreview(target))return true;
+  const stages=globalThis.StudyStages;
+  if (globalThis.StudyEntry && stages?.followsTableCore?.(target.id)
+    && window.LearningWorkspace?.hasCommonTableTask?.(getUnit('GH-02-K01'))
+    && !(state.submittedQuizzes || []).includes(stages.tableCheckUnit)) {
+    if (!silent) {
+      const dock=document.querySelector('#learning-action-dock');
+      if (dock && !dock.querySelector('[data-table-core-notice]')) {
+        const note=document.createElement('span');
+        note.dataset.tableCoreNotice=''; note.setAttribute('role','status');
+        note.textContent='先完成第四课的读表检测，再进入这节课。';
+        dock.prepend(note);
+      }
+    }
+    return false;
+  }
   const current = getUnit(currentUnitId);
   const path = ensureAgenticPath();
 
@@ -2118,6 +2147,22 @@ function agenticQuizRecordsForUnit(unitId) {
     .filter(Boolean);
 }
 
+// An accelerated route keeps the six common core tasks and all measurements.
+// A high aggregate, server-scored baseline opens the choice to start a core
+// challenge directly. Item correctness stays protected, and the same lesson
+// task supplies the evidence about the specific knowledge point.
+function studyAccelerationEligible(score) {
+  return Number.isInteger(score) && score>=5 && score<=6;
+}
+globalThis.StudyAcceleration = Object.freeze({
+  strongBaseline: studyAccelerationEligible,
+  eligible(unit) {
+    if (!globalThis.StudyEntry || unit?.chapterId !== 'V14-C1' || unit.type !== 'knowledge') return false;
+    if (!(state.submittedQuizzes || []).includes('V14-C1-pre')) return false;
+    return studyAccelerationEligible(globalThis.ThreeArmStudyUI?.run?.allocatedObjectiveScore);
+  }
+});
+
 function agenticQuizHasPendingShortAnswer(records = []) {
   return records.some(({ question, result }) =>
     question?.type === "short_answer" &&
@@ -2170,6 +2215,7 @@ function agenticUnitBrowseAllowed(unitId = "") {
 
 function agenticUnitCompletionAllowed(unitId = "") {
   if (!unitId) return false;
+  if (window.LOCAL_REVIEW) return Boolean(getUnit(unitId));
   return agenticPathCompletionAllowed(ensureAgenticPath(), unitId);
 }
 

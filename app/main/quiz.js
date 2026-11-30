@@ -1,10 +1,13 @@
 // Quiz answer handling, review, scoring, and quiz navigation.
+function assessmentFigureUrl(figure) {
+  return /^[a-f0-9]{64}$/.test(figure.sha256 || '') ? figure.src + '?v=' + figure.sha256 : figure.src;
+}
 function renderAssessmentFigure(figure = {}) {
-  if (!figure || !/^assets\/assessment\/functions-limits-r(?:11|13)\/[a-z0-9-]+\.svg$/.test(String(figure.src || ''))) return '';
+  if (!figure || !/^assets\/assessment\/functions-limits-(?:r(?:11|13)\/[a-z0-9-]+\.svg|r(?:34|37)\/[a-z0-9-]+\.(?:png|svg))$/.test(String(figure.src || ''))) return '';
   const width = Math.max(100, Math.min(1600, Number(figure.width) || 640));
   const height = Math.max(80, Math.min(1200, Number(figure.height) || 360));
   const alt = String(figure.alt || '题目图示').slice(0, 2400);
-  return `<figure class="assessment-figure"><img src="${escapeHtml(figure.src)}" alt="${escapeHtml(alt)}" width="${width}" height="${height}" decoding="async">${figure.caption ? `<figcaption>${escapeHtml(String(figure.caption).slice(0, 1200))}</figcaption>` : ''}<details class="assessment-figure-description"><summary>查看图的文字说明</summary><p>${escapeHtml(alt)}</p></details></figure>`;
+  return `<figure class="assessment-figure"><img src="${escapeHtml(assessmentFigureUrl(figure))}" alt="${escapeHtml(alt)}" width="${width}" height="${height}" decoding="async">${figure.caption ? `<figcaption>${escapeHtml(String(figure.caption).slice(0, 1200))}</figcaption>` : ''}</figure>`;
 }
 
 function quizResponseIsOmitted(response) {
@@ -12,6 +15,7 @@ function quizResponseIsOmitted(response) {
 }
 
 function renderQuizOmissionAction(unit, question, submitted, draft) {
+  if (question.allowBlankOnSubmit) return '';
   if (question.type !== 'short_answer' && !(question.options || []).some(option => option.value === '__skip__')) return '';
   const omitted = quizResponseIsOmitted(draft);
   return `<div class="quiz-omission-actions"><button type="button" data-quiz-omission data-unit-id="${escapeHtml(unit.id)}" data-question-id="${escapeHtml(question.id)}" aria-pressed="${omitted}" ${submitted ? 'disabled' : ''}>${omitted ? '返回作答' : '暂不作答'}</button><span data-quiz-omission-status role="status" ${omitted ? '' : 'hidden'}>${submitted ? '本题未作答，已单独记录。' : '本题暂不作答，可在提交前返回。'}</span></div>`;
@@ -56,6 +60,7 @@ function selectedChoiceValues(unitId, questionId) {
 
 function optionText(question, value) {
   if (value === "__unknown__") return "我不会";
+  if (value === "__unanswered__") return "交卷时留空";
   if (value === "__skip__") return "暂不作答";
   const options = (question.options || []).filter(item => !['__unknown__','__skip__'].includes(item.value));
   const index = options.findIndex(item => item.value === value),option=options[index];
@@ -246,13 +251,16 @@ function renderQuestionReview({ question, result, index, unit }) {
     `;
   }
 
+  if (quizReviewIsPending(result) || quizAiReviewFailed(result)) {
+    return '<div class="question-review pending" data-question-review>回答已保存，等待评分。</div>';
+  }
   const correct = result.isCorrect === true;
   const correctAnswer = result.answer ?? question.answer ?? [];
   const analysis = questionReviewAnalysis(question, result);
   return `
     <div class="question-review ${correct ? "correct" : "incorrect"}" data-question-review>
       <div class="review-heading">
-        <span class="status-pill ${correct ? "done" : "todo"}">${correct ? "正确" : "需复盘"}</span>
+        <span class="status-pill ${correct ? "answer-verdict-correct" : "todo"}">${correct ? "✓ 回答正确" : "需复盘"}</span>
         <strong>第 ${index + 1} 题解析</strong>
       </div>
       ${correct ? '' : renderReviewBlock("正确答案", formatAnswerValuesHtml(question, correctAnswer), "correct-answer")}
@@ -450,6 +458,13 @@ function renderQuizPathNavigation(unit) {
 async function submitQuizWithRecovery(unit, answers) {
   const session = learningSession();
   try {
+    if(unit?.assessmentPhase==='formative'&&window.StudyEntry&&!window.LOCAL_REVIEW){
+      const point=getUnit(String(unit.id).replace(/-formative$/,''));
+      if(typeof coreLearningTaskEnabled==='function'&&coreLearningTaskEnabled(point)&&window.CoreLearningActivity?.isComplete(point)){
+        await window.CoreLearningActivity.ensureReceipt(point);
+        if(!learningSessionIsCurrent(session))return null;
+      }
+    }
     const result = await apiRequest("/api/learning/quiz/submit", {
       unitId: unit.id, chapterId: unit.chapterId, phase: unit.assessmentPhase || "", answers
     }, { timeoutMs: 15000 });
@@ -548,6 +563,11 @@ async function submitQuiz(unitId) {
     });
   });
 
+  if (missing.length && questions.every(q=>q.allowBlankOnSubmit)) {
+    if (!window.confirm('还有 '+missing.length+' 题留空。确定交卷吗？选择取消可以返回继续作答。')) return;
+    for (const number of missing) submissions.push({index:number-1,question:allQuestions[number-1],response:'__unanswered__'});
+    missing.length=0;
+  }
   if (missing.length) {
     analyticsTrack("quiz_submit_blocked", {
       source: "quiz",
@@ -666,12 +686,13 @@ async function submitQuiz(unitId) {
   }
   state.submittedQuizzes = state.submittedQuizzes || [];
   if (!state.submittedQuizzes.includes(unit.id)) state.submittedQuizzes.push(unit.id);
-  if(unit.assessmentPhase==='pre'||unit.assessmentPhase==='post')await window.PilotStudyUI?.reload?.();
   if (!state.completed.includes(unit.id)) {
     state.completed.push(unit.id);
     addLog(`提交并完成「${unit.label}」。`);
   }
   saveState();
+  renderLessons();
+  if(unit.assessmentPhase==='pre'||unit.assessmentPhase==='post')await window.PilotStudyUI?.reload?.()?.catch(err=>console.warn('预试进度刷新失败',err.message));
   if (unit.adaptiveFormative && typeof syncLearningSnapshot === "function") {
     await syncLearningSnapshot("adaptive_formative_completed");
   }
