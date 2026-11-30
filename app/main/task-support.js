@@ -6,6 +6,7 @@
   const draftStorageKey=()=>`calculus-task-drafts-r12:${encodeURIComponent(owner)}`;
   function persistDrafts(){try{if(owner)localStorage.setItem(draftStorageKey(),JSON.stringify({drafts:[...drafts].slice(-60),replyContext,selectedQuestion,settledQuestions:[...settledQuestions]}));}catch{}}
   let selectedQuestion = "";
+  let explicitLeaveTarget = "";
   const disclosureState=new Map();
   function disclosure(id, label, className, initiallyOpen=false){
     const details=el('details',null,className);
@@ -59,7 +60,7 @@
   document.addEventListener('wheel',()=>scrollIntent++,{capture:true,passive:true});
   document.addEventListener('touchmove',()=>scrollIntent++,{capture:true,passive:true});
   document.addEventListener('keydown',e=>{if(['PageDown','PageUp','Home','End','ArrowUp','ArrowDown',' '].includes(e.key))scrollIntent++;},true);
-  function clear(){panelDeferredSync=null;message("cq:task-clear");frameBusy=false;locateRequested=false;frameMounted=false;frame=null;channel="";source=null;key="";visibility=null;controls.clear();clearTimeout(exposureTimer);exposureTimer=null;panel?.remove();panel=null;unavailable=false;workspaceHost?.classList.remove('has-inline-help');workspaceHost=null;}
+  function clear(){panelDeferredSync=null;explicitLeaveTarget='';message("cq:task-clear");frameBusy=false;locateRequested=false;frameMounted=false;frame=null;channel="";source=null;key="";visibility=null;controls.clear();clearTimeout(exposureTimer);exposureTimer=null;panel?.remove();panel=null;unavailable=false;workspaceHost?.classList.remove('has-inline-help');workspaceHost=null;}
   function serialize(root){
     controls=new Map();
     function tree(n){
@@ -419,21 +420,112 @@
     if(surface){surface.tabIndex=-1;surface.scrollIntoView({block:'nearest',behavior:'instant'});surface.focus({preventScroll:true});return true;}
     return false;
   }
+  function quizResourceTarget(current){
+    if(!current||current.unitType!=='quiz')return '';
+    const currentUnit=typeof getUnit==='function'?getUnit():null;
+    const candidates=[
+      current.quizResourceUnitId,
+      current.knowledgePointId,
+      currentUnit?.scene?.content?.knowledgePoint?.id,
+      currentUnit?.knowledgePointId,
+      currentUnit?.assessedKnowledgePointIds?.[0],
+      current.scopeKey,
+      String(current.unitId||'').replace(/-(?:pre|post|formative|retention|transfer)$/,'')
+    ];
+    for(const candidate of candidates){
+      const id=String(candidate||'').trim();
+      if(!id||id===current.unitId)continue;
+      const unit=typeof getUnit==='function'?getUnit(id):null;
+      if(unit&&unit.type!=='quiz')return id;
+    }
+    return '';
+  }
+  function quizResourceScene(current,targetUnit){
+    const requested=current?.offer?.sceneType||current?.prompt?.sceneType||current?.supportCycle?.sceneType||'';
+    const interactive=typeof coreLearningTaskEnabled==='function'&&coreLearningTaskEnabled(targetUnit);
+    if(!interactive)return 'slide';
+    // A quiz review's `sceneType` is often the assessment surface (`quiz` or
+    // `slide`), not the lesson scene the learner should resume. Prefer a saved
+    // interactive choice, then the core task.
+    if(typeof state!=='undefined'){
+      const saved=state?.selectedKnowledgeScenes?.[targetUnit?.id];
+      if(saved&&saved!=='slide'&&!['quiz','assessment','lesson'].includes(saved))return saved;
+    }
+    if(requested&&!['quiz','assessment','lesson','formative','pre','post','retention','transfer','slide'].includes(requested))return requested;
+    return 'core';
+  }
   function returnToTask(){
-    if(!snapshot?.active||snapshot.locked||snapshot.check)return false;
+    const current=snapshot;
+    // Quiz review cards can be rendered before selectedQuestion is set. Keep
+    // the question reference carried by the offer/prompt so the return
+    // action always has a concrete target.
+    const targetQuestionId=current?.offer?.questionId
+      ||current?.prompt?.questionId
+      ||current?.replyQuestionId
+      ||current?.check?.questionId
+      ||current?.offer?.questionContext?.questionId
+      ||current?.prompt?.questionContext?.questionId
+      ||selectedQuestion
+      ||'';
+    if(!current?.active){
+      const located=locate();
+      if(!located)showNavigationWarning('当前学习页面已切换。请先回到学习页，再定位这条帮助。');
+      return located;
+    }
+    if(current.locked||current.check){
+      const located=locate();
+      if(!located)showNavigationWarning(current.check?'请先完成独立检查，再回到课件。':'当前处于独立作答阶段，课件暂时不可切换。');
+      return false;
+    }
     const workspace=global.LearningWorkspace;
-    const targetScene=snapshot.supportCycle?.sceneType||snapshot.offer?.sceneType||snapshot.prompt?.sceneType||snapshot.returnScene||snapshot.sceneType;
-    const original=global.CoreLearningTask?.originalScenes?.[snapshot.scopeKey]?.sceneType;
+    // A review action from a submitted quiz means "return to the lesson
+    // behind this question", not "scroll to the same quiz card". Reuse the
+    // persisted quiz-resource target so the student's answer remains intact.
+    const quizTargetId=quizResourceTarget(current);
+    if(current.unitType==='quiz'&&quizTargetId&&typeof selectUnit==='function'){
+      const targetUnitId=quizTargetId,targetUnit=typeof getUnit==='function'?getUnit(targetUnitId):null;
+      if(!targetUnit){showNavigationWarning('对应知识点课件暂时不可用，请先从学习路径打开该知识点。');return false;}
+      if(typeof quizResourceTargetAccessible==='function'&&!quizResourceTargetAccessible(targetUnitId,typeof getUnit==='function'?getUnit():null)){
+        showNavigationWarning('对应知识点课件尚未解锁，请先按学习路径完成前置内容。');return false;
+      }
+      const questionId=targetQuestionId;
+      if(typeof state==='object'&&state){state.returnToQuiz={unitId:current.unitId,questionId,targetUnitId,createdAt:new Date().toISOString()};}
+      if(typeof saveState==='function')saveState();
+      explicitLeaveTarget=targetUnitId;
+      if(!selectUnit(targetUnitId)){
+        explicitLeaveTarget='';
+        showNavigationWarning('暂时无法打开对应知识点课件。请结束这轮帮助后再试。');
+        return false;
+      }
+      const targetIsInteractive=typeof coreLearningTaskEnabled==='function'
+        ?coreLearningTaskEnabled(targetUnit)
+        :Boolean(global.CoreLearningTask?.definitions?.[targetUnitId]);
+      const targetScene=quizResourceScene(current,targetUnit);
+      if(targetScene&&typeof setKnowledgeSceneType==='function')setKnowledgeSceneType(targetUnitId,targetScene);
+      if(targetIsInteractive){
+        let opened=false;
+        if(targetScene==='core')opened=typeof workspace?.openCore==='function'&&workspace.openCore()!==false;
+        else opened=typeof workspace?.openAlternate==='function'&&workspace.openAlternate(targetScene)!==false;
+        if(!opened)workspace?.showInteractive?.();
+      }else workspace?.showLecture?.();
+      workspace?.showTask?.({hideAssistant:true});
+      return true;
+    }
+    const targetScene=current.supportCycle?.sceneType||current.offer?.sceneType||current.prompt?.sceneType||current.returnScene||current.sceneType;
+    const original=global.CoreLearningTask?.originalScenes?.[current.scopeKey]?.sceneType;
     const targetIsCore=targetScene==='core'||(original&&targetScene===original);
-    const currentIsCore=snapshot.sceneType==='core'||(original&&snapshot.sceneType===original);
-    const needsSwitch=snapshot.unitType==='knowledge'&&Boolean(targetScene)&&(targetIsCore?!currentIsCore||snapshot.learningSurface!=='interactive':targetScene==='slide'?snapshot.learningSurface!=='slide':targetScene!==snapshot.sceneType||snapshot.learningSurface!=='interactive');
+    const currentIsCore=current.sceneType==='core'||(original&&current.sceneType===original);
+    const needsSwitch=current.unitType==='knowledge'&&Boolean(targetScene)&&(targetIsCore?!currentIsCore||current.learningSurface!=='interactive':targetScene==='slide'?current.learningSurface!=='slide':targetScene!==current.sceneType||current.learningSurface!=='interactive');
     if(!needsSwitch&&frame?.isConnected&&!unavailable){workspace?.showTask?.({hideAssistant:true});frame.scrollIntoView({block:'nearest'});message('cq:task-return');return true;}
     if(needsSwitch){
       let switched=false;
-      if(targetIsCore)switched=workspace?.openCore?.()!==false;
-      else if(targetScene==='slide'){workspace?.showLecture?.();switched=true;}
-      else switched=workspace?.openAlternate?.(targetScene)!==false;
-      if(!switched)return false;
+      if(targetIsCore)switched=typeof workspace?.openCore==='function'&&workspace.openCore()!==false;
+      else if(targetScene==='slide')switched=typeof workspace?.showLecture==='function'&&workspace.showLecture()!==false;
+      else switched=typeof workspace?.openAlternate==='function'&&workspace.openAlternate(targetScene)!==false;
+      if(!switched){
+        showNavigationWarning('暂时无法切回这一步课件。请先结束当前帮助，再从本知识点重新打开课件。');
+        return false;
+      }
     }
     workspace?.showTask?.({hideAssistant:true});
     // The course may be remounted on a scene switch. Resolve its actual current
@@ -449,9 +541,11 @@
       }
       if(pane?.querySelector('[data-core-learning-task]')&&global.CoreLearningActivity?.focusCurrentStep?.(unit))return;
       const task=pane?.querySelector('[data-core-advanced-challenge],[data-original-core-task],[data-knowledge-scene-stage],[data-resource-fullscreen-target]')
-        ||document.querySelector('.question-card[data-question="'+CSS.escape(selectedQuestion||'')+'"]');
+        ||(targetQuestionId&&document.querySelector('.question-card[data-question="'+CSS.escape(targetQuestionId)+'"]'))
+        ||(current.unitType==='quiz'&&document.querySelector('.question-card:not([hidden])'));
       if(task){task.tabIndex=-1;task.scrollIntoView({block:'start',behavior:'instant'});task.focus({preventScroll:true});return;}
-      if(attempt<100)setTimeout(()=>focusMounted(attempt+1),50);
+      if(attempt<100){setTimeout(()=>focusMounted(attempt+1),50);return;}
+      showNavigationWarning(targetQuestionId?'已回到当前测验，但暂时找不到这道题。请点击题目上的“查看第 X 题”定位。':'已回到当前学习页，但课件还在加载。请稍后再点一次。');
     };
     requestAnimationFrame(()=>focusMounted(0));
     return true;
@@ -487,6 +581,7 @@
     return true;
   }
   function canLeaveUnit(target){
+    if(explicitLeaveTarget&&String(target||'')===explicitLeaveTarget){explicitLeaveTarget='';return true;}
     let next=global.KnowledgeAssistant?.designSpaceSnapshot?.()||snapshot;
     if(next&&!next.active&&boundSnapshot?.active&&next.unitId===boundSnapshot.unitId&&next.ownerKey===boundSnapshot.ownerKey&&next.runId===boundSnapshot.runId&&(next.learningGeneration??next.generation)===(boundSnapshot.learningGeneration??boundSnapshot.generation))next=boundSnapshot;
     if(!next||next.unitId===(target?.id||target)||!next.active||next.locked)return true;

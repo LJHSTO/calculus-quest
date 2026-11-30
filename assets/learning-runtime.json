@@ -1,6 +1,6 @@
 {
   "sourceLineEndings": "lf",
-  "version": "649a19656e55fe7aea5b",
+  "version": "126e720155a387295e6c",
   "indexSha256": "fc501ba5bcffca5ec735985328b40d3ca8b108d160adb576cec438797e6137ce",
   "scripts": [
     {
@@ -296,7 +296,7 @@
     {
       "tag": "<script src=\"app/main/task-support.js?v=20261018-task-support\"></script>",
       "file": "app/main/task-support.js",
-      "sha256": "41bf61419637c74a7ce3f8e9ddd85ba939eb5e3629c42053205bba4bdc817086"
+      "sha256": "267c68b26aa9fbbafea9fe38d102aa07d3c3a1bd2f7fbc5203d875dd828aadca"
     },
     {
       "tag": "<script src=\"app/main/proactive-surface.js?v=20261018-task-support\"></script>",
