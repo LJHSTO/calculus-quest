@@ -31,7 +31,7 @@ let sessionStorage = window.__openMaicSessionStorage;
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>连续判定：三层漏斗结构</title>
+<title>连续判定：依次核对三个条件</title>
 <script type="application/json" id="openmaic-semantic-contract" data-openmaic-semantic-contract="1">{"schema_version":"openmaic.semantic-contract.v1","contract_revision":"functions-limits-integrated-r10-20261106","course_version":"functions-limits-integrated-r10-20261106","chapter_id":"V14-C1","chapter_title":"函数与极限","module_id":"GH-02","module_title":"极限与连续：直觉探索","knowledge_point_id":"GH-02-K03","concept_tag":"连续就是不跳断","scene_type":"mindMap","resource_id":"GH-02-K03:mindMap","resource_title":"连续就是不跳断：关系图","learning_objective":"依次核对点值、共同有限极限与相等关系，在给定修改权限下决定能否修复。","misconception":"连续要求函数值有定义、双侧极限存在，且二者相等，三个条件缺一不可。","observable_evidence":"先看哪一层条件没满足，再决定改点值、保留原函数，还是承认只改点值不能解决。","evidence_events":["scene_entered","scene_completed","exploration_observed"],"capabilities":{"widget_type":"mindMap","controls":["button"],"reports_attempt":false,"reports_challenge":false,"reports_hint":false,"reports_reset":false,"judges_correctness":false,"requires_webgl":false,"requires_network":false,"keeps_local_state":true},"safe_entry_points":{"open_at_start":true,"deep_link_supported":false,"resume_supported":true,"reentry_after_help":"resume_or_restart"},"assessment_restrictions":{"independent_evidence_allowed":false,"independent_requires":"该场景不判定对错，不能作为独立掌握证据","counts_toward_mastery":false,"mastery_source":"platform_verification_items"},"completion_semantics":{"success_requires":"产生与本知识点目标一致的可观察交互变化","failure_is_evidence":false},"free_exploration":{"version":"free-exploration-20261027-v1","role":"observation_not_need_or_mastery"},"independent_evidence_allowed":false}</script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -466,11 +466,31 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-#sidebar{overflow-y:auto}#sidebar.collapsed{display:block}</style></head>
+#sidebar{overflow-y:auto}#sidebar.collapsed{display:block}</style><style data-continuity-map-layout-r30>
+html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] #svgContainer{display:flex!important;align-items:center;justify-content:center;overflow:auto!important}
+html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] #diagramSvg{width:100%!important;height:100%!important;min-height:280px;max-width:none!important;flex:1 0 auto}
+html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] #sidebar{display:block!important;overflow-y:auto!important}
+html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] #sidebar.collapsed{display:none!important}
+html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] #sidebar .r8-guidance{font-size:14px}
+html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] .funnel-bg{display:none}
+@media (max-width:700px) {
+  body[data-activity-point="GH-02-K03"] #sidebar {
+    flex-direction:column!important;
+    align-items:stretch;
+  }
+  body[data-activity-point="GH-02-K03"] #sidebar > .r8-guidance {
+    width:100%;
+    max-width:100%;
+    box-sizing:border-box;
+  }
+}
+
+</style>
+</head>
 <body>
 
 <div class="header">
-  <h1><span class="icon">🔗</span> 连续判定：三层漏斗结构</h1>
+  <h1><span class="icon">🔗</span> 连续判定：依次核对三个条件</h1>
   <div class="controls">
     <span class="step-indicator">
       <span id="stepText">第 1 / 8 步</span>
@@ -484,7 +504,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
 
 <div class="main">
   <div class="svg-container" id="svgContainer">
-    <svg id="diagramSvg" width="800" height="640" viewBox="0 0 800 640">
+    <svg id="diagramSvg" width="960" height="340" viewBox="0 0 960 340">
       <defs>
         <marker id="arrowDefault" class="arrow-marker" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
           <path d="M 0 1 L 10 5 L 0 9 z" />
@@ -551,7 +571,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   <div class="tt-body"></div>
 </div>
 
-<script type="application/json" id="widget-config">{"nodes":[{"id":"n1","label":"连续判定","sublabel":"函数在某点是否连续？","icon":"🔗","x":400,"y":60,"details":"这里讨论定义域内点的连续性。依次检查点值有定义、共同有限极限存在、两者相等。端点要按定义域允许的方向另作判断。"},{"id":"n2","label":"第一层：有定义","sublabel":"f(a) 是否存在？","icon":"📍","x":400,"y":180,"details":"函数在 x=a 处必须有定义。也就是说，当你把 x=a 代入 f(x) 时，能算出一个确定的数值 f(a)。物理意义：该点在铁轨上确实有铺设。"},{"id":"n3","label":"第二层：极限存在","sublabel":"lim f(x) 是否存在？","icon":"🎯","x":540,"y":300,"details":"从左右两侧靠近a时，输出分别趋近的两个数必须有限并且相等。两侧都无界，并不等于存在共同有限极限。"},{"id":"n4","label":"第三层：极限 = 函数值","sublabel":"lim = f(a) 是否成立？","icon":"⚖️","x":540,"y":420,"details":"这是最关键的检验！极限值必须等于函数在该点的实际值。常见误解：学生常把「极限值」等同于「函数值」，但两者可能不同。物理意义：铁轨趋向的高度必须等于该点实际的高度。"},{"id":"n5","label":"✅ 连续","sublabel":"三层全部通过！","icon":"✨","x":540,"y":540,"details":"三个条件都满足，所以函数在a处连续。连续不要求光滑：例如f(x)=|x|在0有尖角，但左右极限和点值都是0。"},{"id":"n6","label":"🚫 极限条件不满足","sublabel":"需再区分跳跃、无界或振荡","icon":"🦘","x":260,"y":300,"details":"左右有限极限不等是跳跃。1/x在0附近无界；sin(1/x)在0附近没有共同趋近值。注意，并非所有振荡都破坏极限，例如x·sin(1/x)在0附近趋近0。"},{"id":"n7","label":"🚫 可去间断","sublabel":"共同有限极限与点值不匹配","icon":"🕳️","x":340,"y":420,"details":"极限存在，但不等于函数值（或函数在该点无定义）。图像上表现为：铁轨在某个点有一个「小洞」，但洞的两侧高度一致。之所以叫「可去」，是因为只要补上这个点（重新定义 f(a)），函数就连续了。这是学生最容易混淆的类型！"},{"id":"n8","label":"🚫 此点未定义","sublabel":"需继续判断附近趋势","icon":"∞","x":200,"y":180,"details":"点上未定义不能单独决定间断类型。若两侧有共同有限极限，可以补值；若附近无界或振荡，需另行判断。"}],"edges":[{"from":"n1","to":"n2","label":"开始检验","type":"neutral"},{"from":"n2","to":"n3","label":"✅ 通过","type":"success"},{"from":"n2","to":"n8","label":"❌ 无定义","type":"fail"},{"from":"n3","to":"n4","label":"✅ 通过","type":"success"},{"from":"n3","to":"n6","label":"❌ 无共同有限极限","type":"fail"},{"from":"n4","to":"n5","label":"✅ 相等","type":"success"},{"from":"n4","to":"n7","label":"❌ 不等","type":"fail"}],"revealOrder":["n1","n2","n3","n8","n4","n6","n5","n7"],"edgeRevealOrder":[{"from":"n1","to":"n2"},{"from":"n2","to":"n3"},{"from":"n2","to":"n8"},{"from":"n3","to":"n4"},{"from":"n3","to":"n6"},{"from":"n4","to":"n5"},{"from":"n4","to":"n7"}]}</script>
+<script type="application/json" id="widget-config">{"nodes":[{"id":"n1","label":"连续判定","sublabel":"函数在某点是否连续？","icon":"🔗","x":100,"y":45,"details":"这里讨论定义域内点的连续性。依次检查点值有定义、共同有限极限存在、两者相等。端点要按定义域允许的方向另作判断。"},{"id":"n2","label":"第一层：有定义","sublabel":"f(a) 是否存在？","icon":"📍","x":100,"y":145,"details":"函数在 x=a 处必须有定义。也就是说，当你把 x=a 代入 f(x) 时，能算出一个确定的数值 f(a)。物理意义：该点在铁轨上确实有铺设。"},{"id":"n3","label":"第二层：极限存在","sublabel":"lim f(x) 是否存在？","icon":"🎯","x":350,"y":145,"details":"从左右两侧靠近a时，输出分别趋近的两个数必须有限并且相等。两侧都无界，并不等于存在共同有限极限。"},{"id":"n4","label":"第三层：极限 = 函数值","sublabel":"lim = f(a) 是否成立？","icon":"⚖️","x":600,"y":145,"details":"这是最关键的检验！极限值必须等于函数在该点的实际值。常见误解：学生常把「极限值」等同于「函数值」，但两者可能不同。物理意义：铁轨趋向的高度必须等于该点实际的高度。"},{"id":"n5","label":"✅ 连续","sublabel":"三层全部通过！","icon":"✨","x":850,"y":145,"details":"三个条件都满足，所以函数在a处连续。连续不要求光滑：例如f(x)=|x|在0有尖角，但左右极限和点值都是0。"},{"id":"n6","label":"🚫 极限条件不满足","sublabel":"需再区分跳跃、无界或振荡","icon":"🦘","x":350,"y":285,"details":"左右有限极限不等是跳跃。1/x在0附近无界；sin(1/x)在0附近没有共同趋近值。注意，并非所有振荡都破坏极限，例如x·sin(1/x)在0附近趋近0。"},{"id":"n7","label":"🚫 可去间断","sublabel":"共同有限极限与点值不匹配","icon":"🕳️","x":600,"y":285,"details":"极限存在，但不等于函数值（或函数在该点无定义）。图像上表现为：铁轨在某个点有一个「小洞」，但洞的两侧高度一致。之所以叫「可去」，是因为只要补上这个点（重新定义 f(a)），函数就连续了。这是学生最容易混淆的类型！"},{"id":"n8","label":"🚫 此点未定义","sublabel":"需继续判断附近趋势","icon":"∞","x":100,"y":285,"details":"点上未定义不能单独决定间断类型。若两侧有共同有限极限，可以补值；若附近无界或振荡，需另行判断。"}],"edges":[{"from":"n1","to":"n2","label":"开始检验","type":"neutral"},{"from":"n2","to":"n3","label":"✅ 通过","type":"success"},{"from":"n2","to":"n8","label":"❌ 无定义","type":"fail"},{"from":"n3","to":"n4","label":"✅ 通过","type":"success"},{"from":"n3","to":"n6","label":"❌ 无共同有限极限","type":"fail"},{"from":"n4","to":"n5","label":"✅ 相等","type":"success"},{"from":"n4","to":"n7","label":"❌ 不等","type":"fail"}],"revealOrder":["n1","n2","n3","n8","n4","n6","n5","n7"],"edgeRevealOrder":[{"from":"n1","to":"n2"},{"from":"n2","to":"n3"},{"from":"n2","to":"n8"},{"from":"n3","to":"n4"},{"from":"n3","to":"n6"},{"from":"n4","to":"n5"},{"from":"n4","to":"n7"}]}</script>
 
 <script>
 const NODE_WIDTH = 180, NODE_HEIGHT = 70, ARROW_OFFSET = 10;
@@ -625,7 +645,7 @@ function renderEdges() {
     const to = nodeMap[edge.to];
     const { sx, sy, ex, ey } = getEdgePoints(from, to);
     const edgeKey = edge.from + '->' + edge.to;
-    const isRevealed = revealedEdges.has(edgeKey);
+    const isRevealed = revealedNodes.has(edge.from) && revealedNodes.has(edge.to);
 
     // Path
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -1358,8 +1378,8 @@ showNodeDetails(nodeMap[data.revealOrder[0]]);
   if(!lesson)return;
   const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
   const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('section');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('strong');heading.textContent='推理示例：'+lesson.example.title;
+  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
+  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
   const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
   const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
   const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
@@ -1370,5 +1390,16 @@ showNodeDetails(nodeMap[data.revealOrder[0]]);
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
-</script></body>
+</script><script data-continuity-map-layout-r30>
+(function(){
+ 'use strict';
+ function arrange(){
+  const guide=document.querySelector('.r8-figure>.r8-guidance'),sidebar=document.getElementById('sidebar');
+  if(guide&&sidebar)sidebar.append(guide);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',arrange);else arrange();
+})();
+
+</script>
+</body>
 </html>

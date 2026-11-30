@@ -332,7 +332,7 @@ document.addEventListener("DOMContentLoaded", function() {
   window.CQ = {
     start(label) { if(window.__cqRestoringProgress)return; current=label; entry(); render(); },
     hint() { if(window.__cqRestoringProgress)return; entry().hints++; render(); },
-    attempt(correct,detail,parameters) { if(window.__cqRestoringProgress)return !!correct; if(parameters) window.OpenMaicLearningEvidence?.recordChallenge({challenge_id:"GH-01-K02"+"-maic-"+parameters.task+"-"+parameters.round,knowledge_point_id:"GH-01-K02",is_correct:!!correct,independent:false,evidence_scope:"openmaic_game_attempt",feedback_version:"openmaic-games-20261102-v1",parameters}); entry().attempts.push({correct:!!correct,detail:String(detail||''),time:new Date().toISOString()}); render(); return !!correct; },
+    attempt(correct,detail,parameters) { if(window.__cqRestoringProgress)return !!correct; if(parameters) window.OpenMaicLearningEvidence?.recordChallenge({challenge_id:"GH-01-K02"+"-maic-"+parameters.task+"-"+parameters.round,knowledge_point_id:"GH-01-K02",is_correct:!!correct,independent:false,evidence_scope:"openmaic_game_attempt",feedback_version:"openmaic-coordinate-audit-r39-v2",parameters}); entry().attempts.push({correct:!!correct,detail:String(detail||''),time:new Date().toISOString()}); render(); return !!correct; },
     complete() { if(window.__cqRestoringProgress)return category(entry()); const e=entry(); e.completed=true; render(); return category(e); },
     getProgress() { return {current,rounds:Array.from(rounds.values()).slice(-8).map(e=>({round:e.round,hints:e.hints,count:(e.restoredAttempts||0)+e.attempts.length,incorrect:Boolean(e.restoredIncorrect||e.attempts.some(a=>!a.correct)),completed:e.completed}))}; },
     restoreProgress(saved) { if(!saved||!Array.isArray(saved.rounds))return;rounds.clear();for(const s of saved.rounds.slice(-8)){if(typeof s.round!=='string')continue;rounds.set(s.round.slice(0,64),{round:s.round.slice(0,64),hints:Number.isFinite(s.hints)?Math.max(0,Math.min(10000,Math.trunc(s.hints))):0,attempts:[],restoredAttempts:Number.isFinite(s.count)?Math.max(0,Math.min(10000,Math.trunc(s.count))):0,restoredIncorrect:s.incorrect===true,completed:s.completed===true});}current=rounds.has(saved.current)?saved.current:'第一轮';entry();render(); },
@@ -586,8 +586,28 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     window.submitTask = function() {
+        for (let i = 0; i < state.points.length; i++) {
+            const number = document.getElementById(`calc-${i}`);
+            const on = document.getElementById(`on-${i}`);
+            const hasAnswer = on.classList.contains('active') || on.nextElementSibling.classList.contains('active');
+            if (number.value === '' || !hasAnswer) {
+                const feedback = document.getElementById('feedback');
+                feedback.textContent = `第 ${i+1} 个点还需要${number.value === '' ? '填写计算结果' : '选择是否在图像上'}。`;
+                feedback.style.display = 'block';
+                (number.value === '' ? number : on).focus();
+                return;
+            }
+        }
         let allCorrect = true;
         let hasWrongPoint = false;
+        const agentMode = (() => {
+            try {
+                return new URLSearchParams(location.search).get('cqStudySupport') === 'agent' || window.frameElement?.dataset?.studySupport === 'agent';
+            } catch {
+                return new URLSearchParams(location.search).get('cqStudySupport') === 'agent';
+            }
+        })();
+        const wrongIndices = [];
 
         state.points.forEach((p, idx) => {
             const calcVal = parseFloat(document.getElementById(`calc-${idx}`).value);
@@ -595,24 +615,30 @@ document.addEventListener('DOMContentLoaded', function() {
             const hasChoice=on.classList.contains('active')||on.nextElementSibling.classList.contains('active');
             const isOnGraph = on.classList.contains('active'); if(!hasChoice) allCorrect=false;
             
-            // Check calculation
-            if (calcVal !== p.expectedY) {
+            const calcWrong = calcVal !== p.expectedY;
+            const membershipWrong = isOnGraph !== p.correct;
+            if (calcWrong || membershipWrong) {
                 allCorrect = false;
-                showFeedback(`计算错误：${p.ruleText} 代入 x=${p.x} 应该得到 ${p.expectedY}。`, 'error');
+                wrongIndices.push(idx + 1);
             }
-
-            // Check membership
-            if (isOnGraph !== p.correct) {
-                allCorrect = false;
-                if (p.correct) {
-                    showFeedback(`判断错误：(${p.x}, ${p.expectedY}) 是在图像上的。`, 'error');
-                } else {
-                    showFeedback(`判断错误：(${p.x}, ${p.y}) 不在图像上，因为 ${p.ruleText} 代入 x=${p.x} 得到 ${p.expectedY}，不等于 ${p.y}。`, 'error');
+            if (!agentMode) {
+                if (calcWrong) {
+                    showFeedback(`计算错误：${p.ruleText} 代入 x=${p.x} 应该得到 ${p.expectedY}。`, 'error');
+                }
+                if (membershipWrong) {
+                    if (p.correct) {
+                        showFeedback(`判断错误：(${p.x}, ${p.expectedY}) 是在图像上的。`, 'error');
+                    } else {
+                        showFeedback(`判断错误：(${p.x}, ${p.y}) 不在图像上，因为 ${p.ruleText} 代入 x=${p.x} 得到 ${p.expectedY}，不等于 ${p.y}。`, 'error');
+                    }
                 }
             }
 
             if (!p.correct) hasWrongPoint = true;
         });
+        if (!allCorrect && agentMode) {
+            showFeedback(`第 ${wrongIndices.join('、')} 个点的代入结果或图像判断还需核对：把横坐标 x 重新代入当前规则计算，再比较算出的结果与点中的纵坐标是否一致。`, 'error');
+        }
 
         CQ.attempt(allCorrect,"坐标审核",{task:"audit",round:state.currentLevel,values:state.points.flatMap((p,i)=>{const input=document.getElementById(`calc-${i}`),on=document.getElementById(`on-${i}`);return [input.value===""?null:Number(input.value),on.classList.contains("active")?true:on.nextElementSibling.classList.contains("active")?false:null];})});
         if (allCorrect) {
@@ -1142,8 +1168,8 @@ document.head.appendChild(style);
   if(!lesson)return;
   const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
   const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('section');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('strong');heading.textContent='推理示例：'+lesson.example.title;
+  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
+  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
   const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
   const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
   const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;

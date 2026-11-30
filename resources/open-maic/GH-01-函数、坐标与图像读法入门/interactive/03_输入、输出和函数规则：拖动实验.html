@@ -111,7 +111,6 @@ let sessionStorage = window.__openMaicSessionStorage;
   .hud-box .label {
     font-size: 11px;
     color: #94a3b8;
-    text-transform: uppercase;
     letter-spacing: 0.5px;
   }
 
@@ -257,7 +256,6 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-size: 12px;
     color: #64748b;
     margin-bottom: 10px;
-    text-transform: uppercase;
     letter-spacing: 1px;
   }
 
@@ -372,7 +370,6 @@ let sessionStorage = window.__openMaicSessionStorage;
   .presets-section h3 {
     font-size: 13px;
     color: #64748b;
-    text-transform: uppercase;
     letter-spacing: 0.5px;
   }
 
@@ -457,7 +454,6 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-size: 12px;
     color: #64748b;
     padding: 8px 12px;
-    text-transform: uppercase;
     letter-spacing: 0.5px;
     border-bottom: 1px solid #1e293b;
   }
@@ -1189,7 +1185,26 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-</style></head>
+</style><style data-simulation-layout-r30>
+/* These two exports carried a phone-only column layout into desktop iframes. */
+@media (min-width:701px){
+ html body[data-activity-type="simulation"]:is([data-activity-point="GH-01-K01"],[data-activity-point="GH-02-K01"]):has(:is(#graph,#main-canvas)):has(:is(#controls,#controls-panel)) :is(.app,.app-container){
+  display:flex!important;flex-direction:row!important;width:100%!important;max-width:none!important;height:100dvh!important;min-height:0!important;max-height:100dvh!important;padding:0!important;gap:0!important;overflow:hidden!important;
+ }
+ html body[data-activity-type="simulation"]:is([data-activity-point="GH-01-K01"],[data-activity-point="GH-02-K01"]):has(:is(#graph,#main-canvas)):has(:is(#controls,#controls-panel)) .canvas-area{
+  position:relative!important;flex:1 1 0!important;width:0!important;min-width:0!important;height:100%!important;min-height:0!important;max-height:none!important;order:0!important;border-radius:0!important;
+ }
+ html body[data-activity-type="simulation"]:is([data-activity-point="GH-01-K01"],[data-activity-point="GH-02-K01"]):has(:is(#graph,#main-canvas)):has(:is(#controls,#controls-panel)) :is(#controls,#controls-panel){
+  position:relative!important;inset:auto!important;flex:0 0 310px!important;width:310px!important;min-width:0!important;height:100%!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;order:1!important;border-radius:0!important;
+ }
+ html body[data-activity-type="simulation"]:is([data-activity-point="GH-01-K01"],[data-activity-point="GH-02-K01"]):has(:is(#graph,#main-canvas)):has(:is(#controls,#controls-panel)) .canvas-area>.r8-figure{
+  flex:1 1 0!important;width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;
+ }
+ html body[data-activity-type="simulation"][data-activity-point="GH-01-K01"]:has(#main-canvas):has(#controls-panel) .canvas-area.r8-graphic{width:100%!important}
+}
+
+</style>
+</head>
 <body>
 
 <div class="app-container">
@@ -2270,7 +2285,7 @@ CQSimulationState.install('GH-01-K01',{
   function applyLayout(layout) {
     restoreActive();
     var top = Math.max(0, Math.round(layout.parent.getBoundingClientRect().top));
-    var availableHeight = Math.max(420, window.innerHeight - top);
+    var availableHeight = Math.max(260, window.innerHeight - top);
     var mobile = window.innerWidth < desktopMinWidth;
     var dimensions = panelDimensions();
     var elements = [layout.parent, layout.panel, layout.pane, layout.canvas];
@@ -2918,8 +2933,8 @@ CQSimulationState.install('GH-01-K01',{
   if(!lesson)return;
   const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
   const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('section');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('strong');heading.textContent='推理示例：'+lesson.example.title;
+  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
+  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
   const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
   const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
   const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
@@ -2992,8 +3007,8 @@ CQSimulationState.install('GH-01-K01',{
     const apply = document.createElement('button'); apply.type = 'button'; apply.textContent = '绘制这个函数';
     let appliedFormula = '';
     const reset = document.createElement('button'); reset.type = 'button'; reset.textContent = '恢复示例 2x';
-    const view = document.createElement('details'); view.id = 'graph-view-r12'; view.open = true;
-    view.innerHTML = '<summary>图像视野</summary><label>缩放 <input type="range" min="25" max="400" step="5" value="100" aria-label="图像纵向缩放"></label><label>上下平移 <input type="range" min="-100" max="100" step="1" value="0" aria-label="图像上下平移"></label><output></output><button type="button">适合当前函数</button>';
+    const view = document.createElement('details'); view.id = 'graph-view-r12';
+    view.innerHTML = '<summary>调整图像视野（可选）</summary><label>缩放 <input type="range" min="25" max="400" step="5" value="100" aria-label="图像纵向缩放"></label><label>上下平移 <input type="range" min="-100" max="100" step="1" value="0" aria-label="图像上下平移"></label><output></output><button type="button">适合当前函数</button>';
     const zoom = view.querySelectorAll('input')[0], pan = view.querySelectorAll('input')[1];
     let baseCenter = 0, baseHalf = 10;
     function paintView() {
@@ -3013,7 +3028,7 @@ CQSimulationState.install('GH-01-K01',{
     }
     zoom.addEventListener('input', paintView); pan.addEventListener('input', paintView);
     view.querySelector('button').onclick = fitView;
-    document.getElementById('input_x-slider').closest('.control-group').after(view);
+    host.after(view);
     paintView();
     apply.onclick = () => {
       try {

@@ -1,10 +1,10 @@
 *{box-sizing:border-box}
 body{display:block!important;margin:0!important;padding:8px!important;height:auto!important;min-height:100dvh!important;background:#f6f8fc!important;color:#24334b;font-family:'Microsoft YaHei','PingFang SC',sans-serif}
-#cq-course-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid #dbe1ed;padding:8px 12px;font-size:14px}
+#cq-course-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;position:relative;z-index:1;background:#fff;border-bottom:1px solid #dbe1ed;padding:8px 12px;font-size:14px}
 #cq-course-actions strong{flex:1;min-width:180px}
 #cq-course-actions button{font:inherit;min-height:36px;padding:6px 12px;border:1px solid #b7aadd;border-radius:7px;background:#f4f0ff;color:#513c95;cursor:pointer}
 #cq-course-actions button{flex:0 0 auto}
-#cq-visible-feedback{position:sticky;top:58px;z-index:29;margin:0;padding:10px 14px;border-left:4px solid #7863cd;background:#f2eeff;color:#29344b;font:15px/1.6 'Microsoft YaHei',sans-serif;max-height:144px;overflow:auto}
+#cq-visible-feedback{position:relative;z-index:1;margin:0;padding:10px 14px;border-left:4px solid #7863cd;background:#f2eeff;color:#29344b;font:15px/1.6 'Microsoft YaHei',sans-serif;max-height:144px;overflow:auto}
 #cq-visible-feedback[hidden]{display:none}
 #game-container{width:100%!important;max-width:1100px!important;margin:0 auto!important;border-radius:10px!important;box-shadow:none!important;min-height:0!important;height:auto!important;overflow:visible!important}
 .screen{padding:16px!important;min-height:0!important;max-height:none!important}
@@ -66,3 +66,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
  body:has(#candidate-grid) #feedback,body:has(#candidate-grid) #hint-container{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+button{transform:none!important;transition:background-color .12s,color .12s!important}button:active{transform:none!important}.point-card .toggle-opt{border-width:2px!important}.r8-guidance{font-size:15px!important;line-height:1.75!important}.r10-explanation{margin:10px 0} .r10-explanation>summary{cursor:pointer;color:#57449b;font-weight:600;padding:10px 0}
+/* Keep the coordinate, calculation and decision readable in each card. */
+html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .point-card{display:flex!important;flex-direction:column!important;gap:10px!important;align-items:stretch!important;padding:12px!important}
+html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .coord-text{text-align:center;font-size:19px!important;margin:0!important}
+html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .input-group{width:100%;grid-template-columns:minmax(90px,1fr) 65px!important;font-size:14px!important}
+html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .toggle-btn{width:100%;display:flex!important}
