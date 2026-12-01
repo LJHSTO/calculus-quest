@@ -80,7 +80,7 @@
       if(typeof clearLearningSnapshotRetry==='function')clearLearningSnapshotRetry();
       if(typeof syncTimer!=='undefined')clearTimeout(syncTimer);
     }
-    global.dispatchEvent(new CustomEvent('cq:three-arm-state',{detail:{runId:value?.id||''}}));global.FirstSessionBudget?.update(value?.status==='withdrawn'?null:value);
+    global.dispatchEvent(new CustomEvent('cq:three-arm-state',{detail:{runId:value?.id||'',rehearsalDestination:value?.rehearsalDestination}}));global.FirstSessionBudget?.update(value?.status==='withdrawn'?null:value);
     judgmentActive=Boolean(value?.activeJudgment);document.getElementById('three-arm-entry-label')?.remove();syncReview();if(value?.status==='withdrawn')showWithdrawal();
   }
   function install(){
@@ -835,7 +835,7 @@
     }));
     const p=data.preparation;
     if(run.consentReceiptHash)d.append(button('查看参与确认',()=>openEnrollment()));
-    d.append(el('p',p.stage==='ready'?'这里查看体验问卷的完成情况，以及三天后独立任务的开放时间。':'准备流程：学习前问卷 → 独立前测 → 操作指引与功能核对 → 准备帮助方式 → 开始学习。'));
+    d.append(el('p',p.stage==='ready'?'这里查看体验问卷的完成情况，以及三天后独立任务的开放时间。':'先填学习前问卷并独立完成前测，再熟悉知点的用法，开始学第一节。'));
     if(p.stage!=='ready')d.append(button('继续准备',async()=>{dialog.close();await global.LearnerSetup.resumePreparation();}));
     if(!run.finalSurveyAt&&data.posttestComplete)d.append(button(run.finalReviewAt?'填写学习体验问卷':'先回顾两阶段，再填写问卷',()=>run.finalReviewAt?openSurvey('final'):openReview()));else if(run.finalSurveyAt)d.append(el('p','学习体验已保存。'));
     if(data.posttestComplete)d.append(button(run.linkedFeedback?'比较两阶段的配置与学习经历':'回顾两阶段学习结果',openReview));
@@ -931,8 +931,8 @@
     const d=modal(receipt?'已签署的知情同意书':'参与确认与学习前问卷');d.dataset.consentForm='';
     if(receipt){renderConsent(d,doc,receipt);d.append(button('返回',()=>d.close()));await show();return;}
     const preview=run?.mode==='preview',linkedRegistration=!preview&&Boolean(data.registrationReady),form=el('form'),label=el('label','主试发放的 CQ 编号'),code=el('input');
-    d.querySelector('h2').textContent=window.CQ_TEAM_CHANNEL==='sequence'?'内部学习测试':preview?'体验学习前问卷':linkedRegistration?'参与确认与学习前问卷':'凭 CQ 编号进入实验';
-    d.append(el('p',window.CQ_TEAM_CHANNEL==='sequence'?'编号已与本次内部测试关联。请按平时的方式学习，遇到困难时可以找知点，也可以先自己试。':preview?'使用体验账号熟悉这段流程。':linkedRegistration?'报名编号已在注册时核验。请完成参与确认和学习前问卷。':'已在问卷星签署并收到编号的同学，请输入主试发给你的编号。'));
+    d.querySelector('h2').textContent=window.CQ_TEAM_CHANNEL==='sequence'?'学习前问卷':preview?'体验学习前问卷':linkedRegistration?'参与确认与学习前问卷':'凭 CQ 编号进入实验';
+    d.append(el('p',window.CQ_TEAM_CHANNEL==='sequence'?'请按平时的方式学习。遇到困难时，可以问知点，也可以先自己试。':preview?'使用体验账号熟悉这段流程。':linkedRegistration?'报名编号已在注册时核验。请完成参与确认和学习前问卷。':'已在问卷星签署并收到编号的同学，请输入主试发给你的编号。'));
     if(linkedRegistration && window.CQ_TEAM_CHANNEL==='sequence' && state.participant?.nickname){
       d.append(el('p','你的测试登录编号是 '+state.participant.nickname+'。保存这个编号，下次可以用它和刚设置的密码继续。'));
     }

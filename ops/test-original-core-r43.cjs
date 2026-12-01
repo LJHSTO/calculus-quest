@@ -2,6 +2,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net'),crypto=require('node:crypto');
 const {spawn}=require('node:child_process'),{chromium}=require('playwright-core'),core=require('../app/shared/core-learning-task');
 const root=path.resolve(__dirname,'..');
+const preferenceContract=require('../app/shared/learner-preferences');
+const configuration=process.env.CORE_TEST_CONFIGURATION?.split(',');
+const depthFor={hint:'L2',guided:'L3',example:'L5'};
 (async()=>{
   const output=fs.mkdtempSync(path.join(os.tmpdir(),'cq-original-core-'));
   const db=fs.mkdtempSync(path.join(root,'data/rehearsal/original-core-'));
@@ -47,6 +50,36 @@ const root=path.resolve(__dirname,'..');
     for(const [point,scene] of Object.entries(core.originalScenes)){
       if(process.env.CORE_TEST_POINT&&point!==process.env.CORE_TEST_POINT)continue;
       await page.goto(base+'?study=B');
+      if(configuration){
+        const [placement,authority,depth,followup='stop']=configuration;
+        await page.waitForFunction(()=>Boolean(state.authToken&&ThreeArmStudyUI.run));
+        const saved=await page.evaluate(async ({placement,authority,depth,followup,answers})=>{
+          for(const [id,value] of Object.entries({D3:depth,D4:placement,D5:authority,D6:followup})) answers[id].value=value;
+          const headers={Authorization:'Bearer '+state.authToken,'Content-Type':'application/json'};
+          const url='api/learning/learner-preferences';
+          const prior=await fetch(url,{headers}).then(r=>r.json());
+          const response=await fetch(url,{method:'POST',headers,body:JSON.stringify({answers,expectedRevision:prior.data.record?.revision||0})});
+          return {status:response.status,...await response.json()};
+        },{placement,authority,depth,followup,answers:Object.fromEntries(Object.entries(preferenceContract.defaults()).map(([id,a])=>[id,{...a,reason:'try'}]))});
+        assert.equal(saved.status,200,saved.message);
+        assert.equal(saved.data.record.profile.placement,placement);
+        await page.reload();
+        await page.getByLabel('体验环节').selectOption('settings');
+        await page.getByRole('button',{name:'进入环节',exact:true}).click();
+        const settings=page.locator('#learner-setup[open]');
+        await settings.waitFor();
+        for(const [name,group,value] of [
+          ['讲解方式','D3',depth],
+          ['提示位置','D4-placement',placement],
+          ['帮助授权','D5',authority],
+          ['帮助后怎么继续','D6',followup]
+        ]){
+          await settings.getByRole('button',{name,exact:true}).click();
+          assert.equal(await settings.locator(`input[name="${group}"]:checked`).inputValue(),value);
+        }
+        await page.keyboard.press('Escape');
+        await settings.waitFor({state:'hidden'});
+      }
       if(process.env.CORE_TEST_RESUME==='true'&&!process.env.CORE_TEST_POINT&&point==='GH-02-K03'){
         await page.waitForFunction(()=>getUnit()?.id==='GH-02-K02'&&learningSnapshotReady);
         await page.evaluate(()=>syncLearningSnapshot('test_previous_position'));
@@ -99,10 +132,16 @@ const root=path.resolve(__dirname,'..');
       if(point==='GH-01-K01'){
         await frame.locator('#input-grid button').filter({hasText:/^2$/}).click();
         await fill('#out-a',5);await fill('#out-b',5);await click('button[onclick="submitComparison()"]');
+        assert.match(await frame.locator('#feedback').innerText(),/代入乙/);
+        assert.doesNotMatch(await frame.locator('#feedback').innerText(),/时是|\b7\b/);
+        await frame.locator('#input-grid button').filter({hasText:/^-2$/}).click();
+        assert.equal(await frame.locator('#feedback').isVisible(),false);
+        await frame.locator('#input-grid button').filter({hasText:/^2$/}).click();
+        await click('button[onclick="submitComparison()"]');
         await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
         await click('#core-output-continue');
-        if(process.env.CORE_TEST_ACTIVE_RETURN==='true'){
+        if(process.env.CORE_TEST_ACTIVE_RETURN==='true'||configuration){
           await frame.locator('#options-container button').first().click();
           await click('.r7-continue');
         }else{
@@ -111,6 +150,50 @@ const root=path.resolve(__dirname,'..');
         assert.equal(await frame.locator('#rule-a-name').innerText(),'规则 丙');
         assert.equal(await frame.locator('#rule-b-name').innerText(),'规则 丁');
         await frame.locator('#input-grid button').filter({hasText:/^3$/}).click();
+        if(configuration){
+          const [placement,authority,depth,followup='stop']=configuration;
+          await fill('#out-a',1);await fill('#out-b',2);await click('button[onclick="submitComparison()"]');
+          await fill('#out-a',2);await click('button[onclick="submitComparison()"]');
+          const snapshot=()=>page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot());
+          await page.waitForFunction(authority=>{const s=KnowledgeAssistant.designSpaceSnapshot();return authority==='ask'?s.supportCycle?.status==='awaiting_confirmation':s.offer?.kind==='task_difficulty';},authority,{timeout:35000});
+          const host=placement==='sidebar'?page.locator('.learning-support-surface[data-placement=sidebar]:visible'):page.locator('.task-support-panel:visible');
+          const notice=page.locator('#workspace-support-notice:visible');
+          if(placement==='sidebar'){
+            await host.first().or(notice).first().waitFor();
+            if(await notice.isVisible())await notice.click();
+          }
+          await host.first().waitFor();
+          let s=await snapshot();
+          assert.equal(s.view.placement,placement);
+          assert.equal(s.researchControls.profile.initialSupportLevel,depthFor[depth]);
+          assert.equal(s.researchControls.profile.supportFollowups,followup==='followup'?1:0);
+          if(authority==='ask'){
+            assert.equal(s.supportCycle.content,null);
+            assert.equal(await host.locator('.support-goal-message:not(.support-inquiry) [data-support-body]:visible').count(),0);
+            await host.getByRole('button',{name:'请知点讲一下',exact:true}).click();
+            await host.locator('.support-goal-message:not(.support-inquiry) [data-support-body]:visible').waitFor();
+            s=await snapshot();
+            assert.equal(s.supportCycle.plan.knowledgeScaffoldLevel,depthFor[depth]);
+            assert.equal(await host.getByRole('button',{name:'还没弄懂，再讲一步',exact:true}).count(),followup==='followup'?1:0);
+          }else{
+            assert.equal(s.offer.authority.level,'A2');
+            assert.equal(s.offer.supportLevel,depthFor[depth]);
+            assert.equal(await host.locator('.support-inquiry:visible').count(),0);
+            await host.locator('.knowledge-proactive-inline-offer-detail:visible').waitFor();
+          }
+          if(depth==='hint')assert.equal(await host.locator('.support-activity:visible').count(),0);
+          const optionalTools=host.locator('.support-optional-tools > summary');
+          if(await optionalTools.isVisible())await optionalTools.click();
+          const tool=host.locator('.support-assistance-tool').first();
+          await tool.locator('summary').click();
+          assert.equal(await tool.locator('.support-assistance-result').count(),0);
+          await tool.getByRole('button',{name:'允许这一次',exact:true}).click();
+          await tool.locator('.support-assistance-result:visible').waitFor();
+          await tool.getByRole('button',{name:'收起本次演示结果',exact:true}).click();
+          await tool.locator('.support-assistance-result').waitFor({state:'hidden'});
+          console.log('PASS current OpenMAIC configuration',configuration.join('/'));
+          continue;
+        }
         if(process.env.CORE_TEST_ACTIVE_RETURN==='true'){
           await fill('#out-a',1);await fill('#out-b',2);await click('button[onclick="submitComparison()"]');
           await fill('#out-a',2);await click('button[onclick="submitComparison()"]');
@@ -161,6 +244,23 @@ const root=path.resolve(__dirname,'..');
         assert.match(await frame.locator('#reason-question').innerText(),/既不同于丙也不同于丁/);
         await click(frame.locator('#options-container button').first());
       }else if(point==='GH-01-K02'){
+        if(process.env.CORE_TEST_RESUME==='true'){
+          await fill('#height-answer',5);
+          await page.waitForFunction(()=>Object.entries(localStorage).some(([key,value])=>key.startsWith('cq-courseware-progress-r12:')&&key.includes('GH-01-K02')&&JSON.parse(value).simulation?.state?.heightDraft==='5'));
+          await page.evaluate(()=>{
+            const [key,value]=Object.entries(localStorage).find(([key,value])=>key.startsWith('cq-courseware-progress-r12:')&&key.includes('GH-01-K02')&&JSON.parse(value).simulation?.state?.heightDraft==='5');
+            const saved=JSON.parse(value),{state}=saved.simulation;
+            delete state.coordinateCase;
+            delete state.heightAttempted;
+            Object.assign(state,{ended:true,started:true,heightFeedback:'点在 (2, 5)。把 2 代入规则，2 × 2 + 1 = 5。',dots:[{x:2,y:5,locked:true}]});
+            saved._savedAt=Date.now();
+            localStorage.setItem(key,JSON.stringify(saved));
+          });
+          await restoreFrame(()=>document.getElementById('height-feedback').textContent.includes('已恢复上次填写'));
+          assert.equal(await frame.locator('#height-answer').inputValue(),'5');
+          assert.equal(await frame.locator('#height-task button[type=submit]').isEnabled(),true);
+          assert.equal(await page.evaluate(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount||0),0);
+        }
         await fill('#height-answer',5);await click('#height-task button[type=submit]');
         await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
@@ -263,6 +363,11 @@ const root=path.resolve(__dirname,'..');
           await skipSuggestion.first().click();
           await skipSuggestion.first().waitFor({state:'hidden'});
         }
+      }
+      const pendingHelp=page.getByRole('button',{name:/^(我先自己试|继续当前学习|收起这条提示)$/}).filter({visible:true});
+      if(await pendingHelp.count()){
+        await pendingHelp.first().click();
+        await pendingHelp.first().waitFor({state:'hidden'});
       }
     }
     assert.deepEqual(failures,[]);

@@ -61,6 +61,15 @@
     group.onchange=()=>location.assign('?study='+group.value);
     const stage=element('select');stage.setAttribute('aria-label','体验环节');for(const [value,label]of destinations){const o=element('option',label);o.value=value;stage.append(o);}
     const button=element('button','进入环节'),status=element('span');status.setAttribute('role','status');
+    let savedDestination=global.ThreeArmStudyUI.run?.rehearsalDestination;
+    if([...stage.options].some(option=>option.value===savedDestination))stage.value=savedDestination;
+    global.addEventListener('cq:three-arm-state',event=>{
+      const destination=event.detail?.rehearsalDestination;
+      if(destination===savedDestination)return;
+      savedDestination=destination;
+      if([...stage.options].some(option=>option.value===destination))stage.value=destination;
+      status.textContent='';
+    });
     button.onclick=async()=>{button.disabled=true;status.textContent='';try{await go(stage.value);}catch(e){status.textContent=e.message;}finally{button.disabled=false;}};
     const review=element('a','教师协作审阅');review.href='flow-test';review.target='_blank';const fresh=element('button','重新体验本组');fresh.onclick=()=>{sessionStorage.setItem('teacher-rehearsal-round:'+global.StudyEntry.arm,crypto.randomUUID());location.reload();};bar.append(group,stage,button,fresh,review,status);
     if(location.port==='8765'&&['127.0.0.1','localhost'].includes(location.hostname)){const entry=element('a','统一内测入口');entry.href='http://127.0.0.1:8786/calculus_quest/team-test/';bar.append(entry);}

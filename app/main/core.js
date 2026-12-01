@@ -861,7 +861,8 @@ function renderAuth() {
   const testAccount = document.querySelector('[data-team-login-code]');
   if (testAccount) {
     const code = signedIn ? state.participant.nickname || '' : '';
-    testAccount.textContent = code ? '　测试登录编号　' + code : '';
+    testAccount.hidden = !code;
+    testAccount.textContent = code ? '登录编号 ' + code : '';
   }
   const subtitle = signedIn ? participantSubtitle() : "学习者";
   if (els.authStatus) els.authStatus.textContent = displayName;

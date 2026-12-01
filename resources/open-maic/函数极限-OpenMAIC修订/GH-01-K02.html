@@ -600,43 +600,24 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         let allCorrect = true;
         let hasWrongPoint = false;
-        const agentMode = (() => {
-            try {
-                return new URLSearchParams(location.search).get('cqStudySupport') === 'agent' || window.frameElement?.dataset?.studySupport === 'agent';
-            } catch {
-                return new URLSearchParams(location.search).get('cqStudySupport') === 'agent';
-            }
-        })();
         const wrongIndices = [];
 
         state.points.forEach((p, idx) => {
             const calcVal = parseFloat(document.getElementById(`calc-${idx}`).value);
             const on=document.getElementById(`on-${idx}`);
             const hasChoice=on.classList.contains('active')||on.nextElementSibling.classList.contains('active');
-            const isOnGraph = on.classList.contains('active'); if(!hasChoice) allCorrect=false;
+            const isOnGraph = on.classList.contains('active');
             
             const calcWrong = calcVal !== p.expectedY;
-            const membershipWrong = isOnGraph !== p.correct;
+            const membershipWrong = !hasChoice || isOnGraph !== p.correct;
             if (calcWrong || membershipWrong) {
                 allCorrect = false;
                 wrongIndices.push(idx + 1);
             }
-            if (!agentMode) {
-                if (calcWrong) {
-                    showFeedback(`计算错误：${p.ruleText} 代入 x=${p.x} 应该得到 ${p.expectedY}。`, 'error');
-                }
-                if (membershipWrong) {
-                    if (p.correct) {
-                        showFeedback(`判断错误：(${p.x}, ${p.expectedY}) 是在图像上的。`, 'error');
-                    } else {
-                        showFeedback(`判断错误：(${p.x}, ${p.y}) 不在图像上，因为 ${p.ruleText} 代入 x=${p.x} 得到 ${p.expectedY}，不等于 ${p.y}。`, 'error');
-                    }
-                }
-            }
 
             if (!p.correct) hasWrongPoint = true;
         });
-        if (!allCorrect && agentMode) {
+        if (!allCorrect) {
             showFeedback(`第 ${wrongIndices.join('、')} 个点的代入结果或图像判断还需核对：把横坐标 x 重新代入当前规则计算，再比较算出的结果与点中的纵坐标是否一致。`, 'error');
         }
 

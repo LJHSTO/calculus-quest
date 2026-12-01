@@ -20,6 +20,23 @@ body:has([data-independent-check="true"]) #learn-view .original-core-activity { 
   #learn-view .core-learning-workspace .original-core-activity:is(.has-inline-help,.has-advanced-challenge) .multi-scene-courseware-stage{flex:0 0 100%;height:100%;min-height:0;max-height:none;}
   #learn-view .core-learning-workspace .original-core-activity.has-advanced-challenge>.core-advanced-challenge{flex:0 0 auto;}
 }
+@media(min-width:1181px){
+  #learn-view .core-learning-workspace .original-core-activity.has-inline-help:not(.has-advanced-challenge):has(>.task-support-panel) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(270px,30%);
+    grid-template-rows:minmax(0,1fr);
+    align-items:stretch;
+    column-gap:12px;
+    overflow:hidden;
+  }
+  #learn-view .core-learning-workspace .original-core-activity.has-inline-help:not(.has-advanced-challenge)>.task-support-panel {
+    min-height:0;
+    margin:0;
+    max-height:100%;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+  }
+}
 @media(max-width:1180px){
   #learn-view .core-learning-workspace .original-core-activity .multi-scene-courseware-stage{height:max(460px,calc(100dvh - 210px));min-height:460px;max-height:none;}
 }

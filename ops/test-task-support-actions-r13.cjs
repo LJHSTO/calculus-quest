@@ -54,7 +54,7 @@ assert(out,'请通过 SUPPORT_R13_OUTPUT 指定私有证据目录');fs.mkdirSync
   assert.deepEqual(await page.evaluate(()=>sends),[{text:'不能，还需要看两个输入之间的变化。',questionId:'q1',origin:'manual_submit'}]);
   await page.evaluate(()=>window.finishSend(false));
   assert.equal(await reply.inputValue(),'不能，还需要看两个输入之间的变化。','发送失败后可重试原稿');
-  await page.getByRole('button',{name:'发送我的想法',exact:true}).click();
+  await reply.locator('xpath=ancestor::form').locator('button[type=submit]').click();
   await page.evaluate(()=>window.finishSend(true));
   await page.waitForFunction(()=>document.querySelector('.task-response-form textarea').value==='');
   const layouts=[];

@@ -3,7 +3,25 @@
   const host=document.getElementById('study-admin-content'),status=document.getElementById('study-admin-status');let token='';
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   function button(text,fn){const b=el('button',text);b.type='button';b.onclick=async()=>{b.disabled=true;status.textContent='正在读取，请稍候…';try{await fn();if(status.textContent==='正在读取，请稍候…')status.textContent='';}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};return b;}
-  async function request(path='',body){const r=await fetch('api/admin/three-arm'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const p=await r.json();if(!r.ok)throw new Error(p.message||'读取失败');return p.data;}
+  async function request(path='',body){
+    const response=await fetch('api/admin/three-arm'+path,{
+      method:body?'POST':'GET',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      ...(body?{body:JSON.stringify(body)}:{})
+    });
+    const payload=await response.json().catch(()=>null);
+    const issuing=path==='/team-invitation'||path==='/registration-link'||path==='/wjx-code';
+    if(!response.ok){
+      const message=response.status===404&&issuing
+        ? '找不到发码接口（HTTP 404），请确认管理页与服务端版本一致。'
+        : (issuing?'发码请求失败':'读取失败')+'（HTTP '+response.status+'）。';
+      throw new Error(payload?.message||message);
+    }
+    if(!payload||!Object.hasOwn(payload,'data')){
+      throw new Error(issuing?'发码结果无法读取，请先核对本次发码记录。':'服务器返回的内容无法读取，请刷新后重试。');
+    }
+    return payload.data;
+  }
   function download(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'})),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function csv(name,rows){if(!rows.length){status.textContent='没有符合条件的记录。';return;}const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))],text=[keys,...rows.map(r=>keys.map(k=>typeof r[k]==='object'&&r[k]!==null?JSON.stringify(r[k]):r[k]))].map(r=>r.map(AdminCsv.csvCell).join(',')).join('\r\n'),url=URL.createObjectURL(new Blob(['\uFEFF'+text],{type:'text/csv;charset=utf-8'})),a=el('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function teamFrequencyPanel(){

@@ -1227,7 +1227,7 @@
   shell.addEventListener("keydown", (event) => {
     const list = event.target.closest(".workspace-tabs, .workspace-canvas-tabs");
     if (!list || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    const buttons = Array.from(list.querySelectorAll('[role="tab"]'));
+    const buttons = Array.from(list.querySelectorAll('[role="tab"]')).filter(button => button.getClientRects().length);
     const index = buttons.indexOf(document.activeElement);
     if (index < 0) return;
     event.preventDefault();

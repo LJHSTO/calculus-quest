@@ -185,6 +185,12 @@ function publicSupportCycles(user,generation,{deliver=true}={}){
     assistanceActions:!protectedCheck&&['offered','engaged'].includes(c.status)?require('./lib/agent-assistance-actions').list(c.scope):[],
     toolActions:protectedCheck?[]:c.toolActions||[]}));
 }
+function snapshotHelpScene(snapshot){
+  if(snapshot.learningSurface==='slide')return 'slide';
+  const selected=snapshot.selectedKnowledgeScenes?.[snapshot.currentUnitId]||'slide';
+  if(selected!=='core')return selected;
+  return require('./app/shared/core-learning-task').originalScenes[snapshot.currentUnitId]?.sceneType||selected;
+}
 function leaveHelpContext(user,generation,scope,sceneType=''){
   supportCycles.leaveContext(user,generation,scope,sceneType||'slide');
   const s=db.getDbSync().prepare("SELECT d.id FROM proactive_decisions d JOIN proactive_interventions i ON i.decision_id=d.id WHERE d.user_id=? AND d.learning_generation=? AND i.status IN ('offered','shown') AND d.unit_id<>?");
@@ -5180,7 +5186,7 @@ async function handleApi(req, res, url) {
       } else sendJson(res, 200, { ok: true, data: errorMonitoring.status() });
       return;
     }
-    if(req.method==='POST'&&url.pathname==='/api/team-test/participant-invitation'){
+    if(req.method==='POST'&&url.pathname===teamInvitations.bridgePath){
       if(!teamInvitations.bridgeAuthorized(req)){sendJson(res,403,{ok:false});return;}
       try {sendJson(res,200,{ok:true,data:teamInvitations.issue(threeArmStudy,db,await readJsonBody(req),basePath)});}
       catch(e){sendJson(res,e.status||500,{ok:false,message:e.message});}
@@ -5746,7 +5752,7 @@ async function handleApi(req, res, url) {
       }
 
       db.upsertUser(auth.participant.id, auth.participant.nickname, auth.participant.created_at, timestamp);
-      if(snapshotData.currentUnitId)leaveHelpContext(auth.participant.id,version.generation,snapshotData.currentUnitId,snapshotData.learningSurface==='slide'?'slide':snapshotData.selectedKnowledgeScenes?.[snapshotData.currentUnitId]||'slide');
+      if(snapshotData.currentUnitId)leaveHelpContext(auth.participant.id,version.generation,snapshotData.currentUnitId,snapshotHelpScene(snapshotData));
       let quizReconciliationResult = {
         inserted: 0,
         updated: 0,
@@ -7910,18 +7916,22 @@ async function handleApi(req, res, url) {
       const revision=parseStoredJson(decision.evidence_snapshot_json||'{}',{}).engineeringControl?.revision||0;
       const scope=decision.scope_key||decision.unit_id;
       const lifecycle=parseStoredJson(db.getProactivePolicyState(user,proactiveStudyConfig.experimentId,scope)?.lifecycle_json||'{}',{});
-      const acceptedOpen=intervention?.status!=='accepted'||(lifecycle.phase==='accepted_pending_response'&&lifecycle.activeDecisionId===decisionId);
+      const presentation=parseStoredJson(intervention?.presentation||'{}',{});
+      const authority=record?.profile?.authorityLevel;
+      const requiresAcceptance=authority==='A1'||presentation.authority?.level==='A1'||presentation.followupConfirmationRequired===true;
+      const accepted=intervention?.status==='accepted';
+      const activeAcceptance=accepted&&lifecycle.phase==='accepted_pending_response'&&lifecycle.activeDecisionId===decisionId;
+      const activityAllowed=accepted?activeAcceptance:!requiresAcceptance&&['offered','shown'].includes(intervention?.status);
       const snapshotRaw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;
       const snapshot=typeof snapshotRaw==='string'?parseStoredJson(snapshotRaw,{}):snapshotRaw||{};
-      const scene=snapshot.learningSurface==='slide'?'slide':snapshot.selectedKnowledgeScenes?.[snapshot.currentUnitId]||'slide';
+      const scene=snapshotHelpScene(snapshot);
       const protectedCheck=supportCycles.protects(user,generation)||db.listProactivePolicyStates(user,proactiveStudyConfig.experimentId).some(hasPendingProactiveCheck);
-      if(!access.ok||protectedCheck||!acceptedOpen||!intervention||!['offered','shown','accepted'].includes(intervention.status)||decision.action==='switch_representation'||revision!==(record?.revision||0)||record?.profile?.proactivity==='reactive'||!['A2','A3','A4'].includes(record?.profile?.authorityLevel)||body.unitId!==decision.unit_id||body.chapterId!==decision.chapter_id||body.sceneType!==decision.scene_type||snapshot.currentUnitId!==body.unitId||scene!==body.sceneType){
+      if(!access.ok||protectedCheck||!activityAllowed||decision.action==='switch_representation'||revision!==(record?.revision||0)||record?.profile?.proactivity==='reactive'||!['A1','A2','A3','A4'].includes(authority)||body.unitId!==decision.unit_id||body.chapterId!==decision.chapter_id||body.sceneType!==decision.scene_type||snapshot.currentUnitId!==body.unitId||scene!==body.sceneType){
         sendJson(res,409,{ok:false,message:'学习位置、帮助权限或本轮状态已变化，请回到当前任务。'});return;
       }
       if(body.action==='tool'){
         if(body.unitId!==scope){sendJson(res,409,{ok:false,message:'请在知识点课件中使用辅助演示。'});return;}
         try{
-          const presentation=parseStoredJson(intervention.presentation||'{}',{});
           if(!presentation.assistanceActions?.some(tool=>tool.id===body.toolId))throw new Error('当前提示没有提出该操作');
           const previous=parseStoredJson(intervention.followup_outcome_json||'{}',{}).toolActions||[];
           const result=require('./lib/support-cycle').applyAssistanceTool(scope,previous,body,{round:1,at:nowIso()});
@@ -10850,7 +10860,7 @@ const server = http.createServer({ keepAliveTimeout: 130000 }, (req, res) => {
   }
   const url = new URL(rawUrl, `http://${req.headers.host || "localhost"}`);
   if (teamInvitations.join(req,res,url.pathname,{db,send,readJsonBody})) return;
-  const internalIssue=url.pathname==='/api/team-test/participant-invitation'&&teamInvitations.bridgeAuthorized(req);
+  const internalIssue=url.pathname===teamInvitations.bridgePath&&teamInvitations.bridgeAuthorized(req);
   if (!internalIssue && teamTest.access.guard(req,res,url.pathname,send,teamInvitations.learnerRequest)) return;
   if (teamTest.access.origin && teamTest.channel==='sequence' && url.pathname===teamTest.access.root+'/'){
     send(res,200,teamTest.page(basePath),'text/html; charset=utf-8');return;
@@ -10978,9 +10988,11 @@ const server = http.createServer({ keepAliveTimeout: 130000 }, (req, res) => {
       }
       if(teamTest.channel&&filePath===path.join(root,'index.html')){
         const link=teamTest.portal(basePath);
-        const loginCode=teamTest.channel==='sequence'?'<span data-team-login-code></span>':'';
-        const back=teamInvitations.learnerRequest(req,url.pathname)?'':'　<a href="'+link+'">返回内测入口</a>';
-        responseData=Buffer.from(String(responseData).replace(/<body\b[^>]*>/i, match=>match+'<aside class="team-test-notice">内部学习测试 · 进度单独保存'+back+loginCode+'</aside>'));
+        if(teamTest.channel==='sequence'){
+          responseData=Buffer.from(String(responseData).replace('<span id="auth-menu-identity">','<span data-team-login-code hidden></span><span id="auth-menu-identity">'));
+        }else if(!teamInvitations.learnerRequest(req,url.pathname)){
+          responseData=Buffer.from(String(responseData).replace(/<body\b[^>]*>/i, match=>match+'<aside class="team-test-notice"><a href="'+link+'">返回内测入口</a></aside>'));
+        }
       }
       if (req.method === "HEAD") {
         res.writeHead(200, {

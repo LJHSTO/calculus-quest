@@ -838,8 +838,8 @@ function renderKnowledgeUnit(unit) {
       module.source?.resourceRoot || ""
     )
     : `<div class="empty-state multi-scene-empty-resource">
-         <h2>讲解页暂无可渲染画布</h2>
-         <p>当前知识点仍保留目标、误解和核心问题；后续重新导入课件时会自动补齐讲解页画布。</p>
+         <h2>讲解暂时无法显示</h2>
+         <p>可以刷新页面重试。</p>
        </div>`;
 
   const coreTask = coreLearningTaskEnabled(unit);
@@ -858,7 +858,7 @@ function renderKnowledgeUnit(unit) {
     ? `<div class="multi-scene-resource-note">
          <span class="type-pill">${escapeHtml(knowledgeSceneDisplayLabel(selectedType))}</span>
          <strong>${escapeHtml(cleanStudentResourceTitle(candidate.title || candidate.file, unit.label))}</strong>
-         <small>${coreTask?'补充课件 · 可返回本节核心互动。':'已按你的选择加载，可随时切换其他场景。'}</small>
+         <small>${coreTask?'看完可以回到刚才的任务。':'已按你的选择加载，可随时切换其他场景。'}</small>
         </div>
        ${nativeFrame}`
     : selectedTypeId

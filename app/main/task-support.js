@@ -80,7 +80,7 @@
   function draftForm(parent, draftKey, questionId, responding){
     const prompt=responding?'回复知点':'向知点提问';
     const form=el("form",null,"task-response-form"), label=el("label",prompt), input=el("textarea");
-    input.rows=2;input.maxLength=2000;input.placeholder=responding?'写下你的回答，或说说哪一步还不清楚。':'写下你想问的问题。';input.value=drafts.get(draftKey)||"";input.setAttribute("aria-label",prompt);
+    input.rows=2;input.maxLength=2000;input.placeholder=responding?'写下你的回答，或说说哪一步还不清楚。':'例如：我应该先看图上的哪一处？';input.value=drafts.get(draftKey)||"";input.setAttribute("aria-label",prompt);
     input.dataset.taskDraftKey=draftKey;
     input.addEventListener("input",()=>{drafts.set(draftKey,input.value);persistDrafts();});label.append(input);
     const submit=el("button",responding?'回复知点':'发送'), status=el("p",null,"task-response-status");submit.type="submit";submit.disabled=snapshot.busy||Boolean(global.SupportCycleUI?.busy);
@@ -274,8 +274,8 @@
     if(!panel){panel=el("section",null,"task-support-panel");panel.tabIndex=-1;}
     panel.setAttribute("aria-label",snapshot.check?"独立检查作答":"任务中的知点帮助");
     panel.dataset.placement='inline';
-    // Mount in the native task flow, not a right-hand grid. Keep a live card
-    // during core redraws and use the current unfinished task step as its anchor.
+    // Anchor help to the current step in DOM activities. Original iframe
+    // activities keep the same panel beside the live frame on wide screens.
     if(core){
       const stages=[...core.querySelectorAll(':scope > .core-task-section')];
       const desired=typeof getUnit==='function'?global.CoreLearningActivity?.currentStep?.(getUnit()):'';

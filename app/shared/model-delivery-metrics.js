@@ -11,6 +11,7 @@
     if(!requested||!reported)return false;
     if(requested===reported)return true;
     const match=record.identityMatch||audit.identityMatch;
+    if(match==='ecnu_gateway_alias')return requested==='ecnu-max'&&reported==='deepseek-flash';
     return match==='dated_snapshot'&&reported.startsWith(requested+'-')&&/^\d{4}-\d{2}-\d{2}$/.test(reported.slice(requested.length+1));
   }
   function classify(record={},attached={}){

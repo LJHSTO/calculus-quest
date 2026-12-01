@@ -49,6 +49,9 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
       await page.evaluate(next=>drawCycle(next),cycle(descriptor(level),'当前层级中的文字提示。','接着核对这一处。'));
       assert.equal(await page.locator('.support-activity').count(),0,`${level}: do not add duplicate generic procedural depth`);
     }
+    const coreHint=activities.create({scope,sceneType:'core',plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:'L2'}});
+    await page.evaluate(next=>drawCycle(next),cycle(coreHint,'用同一个输入核对两条规则。',''));
+    assert.equal(await page.locator('.support-activity').count(),0,'a short hint beside the core task omits the generic question menu');
     const legacy={...step,version:'support-activity-r10-v1',items:step.items.map(i=>({...i,label:'1. '+i.body}))};
     await page.evaluate(a=>drawDirect(a,{activityId:a.id,viewed:['step0'],selected:'step0',skipped:true}),legacy);
     assert.equal(await page.locator('.support-activity li').count(),2,'legacy step descriptors remain readable');

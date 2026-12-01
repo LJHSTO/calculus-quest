@@ -6,7 +6,7 @@
   let configurationWindow=null,selectionSource='reviewed_choices',lastStep='';
   let preparation=null,refreshing=null,routing=false,currentGeneration=null,posttestComplete=false;
   let continuing=null;
-  const hasSavedPreferences=()=>Boolean(record&&configurationWindow?.kind!=='initial_configuration'&&(record.generation==null||record.generation===currentGeneration));
+  const hasSavedPreferences=()=>Boolean(record&&(configurationWindow?.kind!=='initial_configuration'||preparation?.rehearsal===true)&&(record.generation==null||record.generation===currentGeneration));
   let study=null;
   let orientation=null,orientationAnswers={},orientationFeedback=[];
   let configurationClock=null,configurationTimeQueue=Promise.resolve();

@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script>
+if (new URLSearchParams(location.search).has('cqCoreScene')) {
+    document.documentElement.dataset.coreCounterexample = 'true';
+}
+</script>
+<style>
+#counterexample-guide{display:none}
+html[data-core-counterexample] #counterexample-guide{display:block;margin:0 0 14px;padding:10px 14px;border-left:4px solid #487dcb;border-radius:6px;background:#eef5ff;color:#193755;line-height:1.5}
+#counterexample-guide p{margin:4px 0 0}
+html[data-core-counterexample] #game-screen .controls,
+html[data-core-counterexample] #result-screen button[onclick="resetGame()"] {
+    display: none !important;
+}
+</style>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>反例挑战：两个点能定出一条规则吗</title>
@@ -256,6 +270,7 @@
 <script src="依赖-9cb8dacfc0.js"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function() {
+    if (typeof window.renderMathInElement !== "function") return;
     const katexOptions = {
         delimiters: [
             {left: '\\[', right: '\\]', display: true},
@@ -438,6 +453,10 @@ html,body{overflow-x:clip}</style></head>
             <div class="step-dot" id="step-3"></div>
         </div>
 
+        <aside id="counterexample-guide" aria-label="任务步骤">
+            <strong id="counterexample-stage">第 1 组 / 共 2 组</strong>
+            <p>每组先选一个新输入，分别算出两个输出并提交，再完成下方的判断。</p>
+        </aside>
         <div class="points-display">
             <div style="font-size: 0.8rem; color: #888; margin-bottom: 5px;">已知点 (已确认)</div>
             <span class="point-tag" id="p1">(0, 1)</span>
@@ -651,6 +670,7 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // Update UI
         document.getElementById('level-title').textContent = `第 ${currentLevelIdx + 1} 关：寻找反例`;
+        document.getElementById('counterexample-stage').textContent = `第 ${currentLevelIdx + 1} 组 / 共 ${config.levels.length} 组`;
         document.getElementById('score-display').textContent = `积分: ${score}`;
         
         // Points
@@ -693,7 +713,12 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function selectInput(val, btn) {
-        if(selectedInput!==val){outputAttempted=false;syncContinue();}
+        if(selectedInput!==val){
+            outputAttempted=false;syncContinue();
+            document.getElementById('feedback').style.display='none';
+            const mirror=document.getElementById('cq-visible-feedback');
+            if(mirror)mirror.hidden=true;
+        }
         selectedInput = val;
         document.querySelectorAll('.input-btn').forEach(b => b.classList.remove('selected'));
         btn.classList.add('selected');
@@ -735,11 +760,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 showConclusion();
             }
         } else {
-            let errorMsg = "计算有误：";
-            const studyHelp = new URLSearchParams(window.location.search).get('cqStudySupport') === 'agent';
-            if (outA !== "" && parseFloat(outA) !== trueA) errorMsg += studyHelp ? '请核对'+level.rules[0].name+'的计算。' : `${level.rules[0].name}在 x=${selectedInput} 时是 ${trueA}。`;
-            if (outB !== "" && parseFloat(outB) !== trueB) errorMsg += studyHelp ? ' 请核对'+level.rules[1].name+'的计算。' : ` ${level.rules[1].name}在 x=${selectedInput} 时是 ${trueB}。`;
-            showFeedback(errorMsg, "error");
+            const rulesToCheck = [outA, outB].flatMap((value, index) =>
+                value === "" || Number(value) !== [trueA, trueB][index] ? [level.rules[index].name] : []);
+            showFeedback(`请把 x=${selectedInput} 代入${rulesToCheck.join('、')}，核对并填写对应的输出。`, "error");
             if(deeperCore){outputAttempted=true;syncContinue();}
         }
     };
@@ -834,7 +857,13 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('out-a').value=typeof s.outA==='string'?s.outA.slice(0,20):'';document.getElementById('out-b').value=typeof s.outB==='string'?s.outB.slice(0,20):'';
         if(s.conclusion&&selectedInput!==null)showConclusion();currentLevelIdx=s.currentLevelIdx;usedHint=s.usedHint===true;gameActive=s.gameActive===true;
         outputAttempted=deeperCore&&s.outputAttempted===true&&!s.conclusion;reasonAttempted=deeperCore&&s.reasonAttempted===true&&s.conclusion;syncContinue();
-      },after:(s,saved)=>{if(saved.pending&&currentLevelIdx<config.levels.length)window.R7Continue(initLevel);}
+      },after:(s,saved)=>{
+        const feedback=document.getElementById('feedback');
+        if(feedback.textContent.trim().startsWith('计算有误：')){
+          feedback.textContent='请把当前横坐标代入两条规则，核对并填写对应的输出。';
+        }
+        if(saved.pending&&currentLevelIdx<config.levels.length)window.R7Continue(initLevel);
+      }
     },['feedback','hint-box','result-desc']);
 });
 </script>

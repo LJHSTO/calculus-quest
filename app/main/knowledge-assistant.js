@@ -395,7 +395,7 @@ const proactiveJustificationDrafts = new Map();
           </div>
         </div>
         <div class="knowledge-assistant-header-actions">
-          <span class="knowledge-provider-badge" data-knowledge-provider>模拟回复</span>
+          <span class="knowledge-provider-badge review-only" data-knowledge-provider>模拟回复</span>
           <button type="button" class="knowledge-icon-button knowledge-dock-toggle" data-knowledge-dock-toggle aria-label="将知点靠边收起" title="将知点靠边收起" aria-pressed="false">⇥</button>
           <button type="button" class="knowledge-icon-button knowledge-new-chat" data-knowledge-new-conversation aria-label="创建新对话" title="创建新对话">＋</button>
           <button type="button" class="knowledge-icon-button knowledge-history-toggle" data-knowledge-history-toggle aria-label="查看历史对话" title="查看历史对话" aria-pressed="false">↶</button>
@@ -437,7 +437,7 @@ const proactiveJustificationDrafts = new Map();
         <section class="knowledge-proactive-preference" data-knowledge-proactive-preference hidden>
           <div>
             <strong>当前知识点提醒已关闭</strong>
-            <small data-knowledge-proactive-preference-status>恢复后，系统会继续按本组既定方案判断是否提供帮助。</small>
+            <small data-knowledge-proactive-preference-status>恢复后，知点会按当前学习设置提供提醒。</small>
           </div>
           <button type="button" class="knowledge-proactive-scope-restore" data-knowledge-proactive-scope-restore>恢复当前知识点提醒</button>
         </section>
@@ -509,7 +509,7 @@ const proactiveJustificationDrafts = new Map();
       <form class="knowledge-composer" data-knowledge-form>
         <label for="knowledge-question-input">输入你的问题</label>
         <div>
-          <textarea id="knowledge-question-input" data-knowledge-input rows="1" maxlength="1200" placeholder="输入你的问题…"></textarea>
+          <textarea id="knowledge-question-input" data-knowledge-input rows="1" maxlength="1200" placeholder="例如：这一步为什么要这样做？"></textarea>
           <button type="submit" data-knowledge-send aria-label="发送问题">↑</button>
         </div>
         <div class="knowledge-composer-meta">
@@ -3665,6 +3665,12 @@ const proactiveJustificationDrafts = new Map();
     return true;
   }
 
+  function proactiveOfferNeedsConfirmation(suggestion) {
+    return suggestion.followupConfirmationRequired
+      || suggestion.authority?.level === 'A1'
+      || suggestion.authority?.level === 'A4';
+  }
+
   function renderProactiveSuggestion() {
     if (proactiveDecision) proactiveCoach?.markPresented?.(proactiveDecision.id);
     scheduleDesignSpaceSync();
@@ -3679,9 +3685,13 @@ const proactiveJustificationDrafts = new Map();
       return;
     }
     els.proactiveEyebrow.textContent = suggestion.eyebrow || "知点留意到";
-    els.proactiveTitle.textContent = suggestion.title || "这里可能值得停一下";
-    els.proactiveBody.textContent = suggestion.followupConfirmationRequired?'这次检查结果已保存。是否继续一次补充帮助，由你选择。':suggestion.body || "先找一个观察点，再决定是否展开解释。";
-    els.proactiveAccept.textContent = suggestion.followupConfirmationRequired?'我还需要，再帮一次':suggestion.actionLabel || "带我看看";
+    const confirmFirst = proactiveOfferNeedsConfirmation(suggestion);
+    els.proactiveTitle.textContent = confirmFirst ? '需要知点帮你看一下吗？' : suggestion.title || "这里可能值得停一下";
+    els.proactiveBody.textContent = suggestion.followupConfirmationRequired
+      ? '这次检查结果已保存。是否继续一次补充帮助，由你选择。'
+      : confirmFirst ? '' : suggestion.body || "先找一个观察点，再决定是否展开解释。";
+    els.proactiveBody.hidden = !els.proactiveBody.textContent;
+    els.proactiveAccept.textContent = suggestion.followupConfirmationRequired?'我还需要，再帮一次':confirmFirst?'看看知点的提示':suggestion.actionLabel || "带我看看";
     const directCue=suggestion.authority?.level==='A2'&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation';
     els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'收起这条提示':'15分钟后再提醒';
     const options = suggestion.learnerOptions || {};
@@ -5255,7 +5265,7 @@ const proactiveJustificationDrafts = new Map();
     // observable trigger instead, and the raw text is kept in the view log.
     const position=suggestion.questionContext?.position;
     const lines=[
-      position?`依据：本次检测第 ${position} 题已批改，你的回答与参考答案不一致。`:'依据：你刚才的操作或作答里有一处可能需要再看看。',
+      position?`依据：本次检测第 ${position} 题已批改，你的回答与参考答案不一致。`:suggestion.kind==='mastery_enrichment'?'依据：你完成了本节核心互动，可以用刚掌握的关系试一道新任务。':suggestion.kind==='exploration_reflection'?'依据：你刚比较了两种情况，可以回看它们有什么不同。':'依据：你刚才的操作或作答里有一处可能需要再看看。',
       position?'时机：在你提交检测之后出现，没有打断作答。':'时机：在你完成当前这一步之后出现。',
       depth?`帮助程度：${depth}，来自当前的帮助设置。`:null,
       suggestion.followupConfirmationRequired?'接下来：只有你选择“我还需要”才会补充一次。':'接下来：接不接受由你决定；不回应不会被当作同意。'
@@ -5270,21 +5280,20 @@ const proactiveJustificationDrafts = new Map();
     article.dataset.proactiveDecisionId = suggestion.decisionId || "";
     const heading = document.createElement("div");
     const label = document.createElement("strong");
-    label.textContent = {
+    const confirmFirst = proactiveOfferNeedsConfirmation(suggestion);
+    label.textContent = confirmFirst ? '需要知点帮你看一下吗？' : {
       L1: "知点帮你理清思路",
       L2: "知点给你一个提示",
       L3: "知点带你分步思考",
       L4: "知点带你做下一步",
       L5: "知点给你一个例子"
     }[suggestion.supportLevel] || "知点建议";
-    const badge = document.createElement("small");
-    badge.textContent = suggestion.supportLevel || "可选";
     heading.append(label);
     const title = document.createElement("p");
-    setQuestionMathContent(title, suggestion.title || "这里可能需要一个更小的切入点");
+    if (!confirmFirst) setQuestionMathContent(title, suggestion.title || "这里可能需要一个更小的切入点");
     const detail = document.createElement("div");
     detail.className = "knowledge-proactive-inline-offer-detail";
-    setQuestionMathContent(detail, suggestion.body || "");
+    if (!confirmFirst) setQuestionMathContent(detail, suggestion.body || "");
     const format=suggestion.presentationFormat || supportView.format || "plain";
     article.dataset.presentationFormat=format;
     const readingKey=`${state.participant?.participantId || ''}:${exposureGeneration}:${suggestion.decisionId || ''}`;
@@ -5293,15 +5302,17 @@ const proactiveJustificationDrafts = new Map();
     function drawActivity(){
       activityHost.replaceChildren();
       const widget=global.SupportCycleUI?.renderActivity?.(suggestion.activity,suggestion.activityState,async command=>{
-        const status=document.createElement('p');status.setAttribute('role','status');status.textContent='正在保存操作…';activityHost.append(status);
+        let status=activityHost.querySelector(':scope > p[role="status"]');
+        if(!status){status=document.createElement('p');status.setAttribute('role','status');activityHost.append(status);}
+        status.textContent='正在保存操作…';
         activityHost.querySelectorAll('button,input').forEach(n=>n.disabled=true);
         try{const result=await global.KnowledgeAssistant.proactiveActivityRequest({decisionId:suggestion.decisionId,...command});suggestion.activityState=result.activityState;drawActivity();if(command.itemId)requestAnimationFrame(()=>activityHost.querySelector(`[data-support-choice="${CSS.escape(command.itemId)}"]`)?.focus({preventScroll:true}));}
         catch(error){status.textContent=error.message||'操作未保存，请重试。';activityHost.querySelectorAll('button,input').forEach(n=>n.disabled=false);}
       },{message:suggestion.body,nextStep:suggestion.nextStep});if(widget)activityHost.append(widget);
     }
-    if(suggestion.activity&&suggestion.serverIssued)drawActivity();
+    if(!confirmFirst&&suggestion.activity&&suggestion.serverIssued)drawActivity();
     let content=detail;
-    if(format==="steps") {
+    if(!confirmFirst&&format==="steps") {
       detail.replaceChildren();
       const parts=String(suggestion.body||"").match(/[^。！？\n]+[。！？]?|\n/g)||[String(suggestion.body||"")];
       let shown=Math.min(parts.length,proactiveReading.shown);
@@ -5315,9 +5326,8 @@ const proactiveJustificationDrafts = new Map();
     }else if(format==="bubble") {
       detail.setAttribute("role","note");detail.setAttribute("aria-label","知点的学习线索");
     }
-    if(activityHost.childNodes.length){const steps=document.createElement('details');steps.className='support-activity-details';const summary=document.createElement('summary');summary.textContent='分步对照课件（选看）';steps.append(summary,activityHost);detail.append(steps);}
-    if(suggestion.followupConfirmationRequired){detail.hidden=true;content=detail;}
-    else if(suggestion.authority?.level==="A1" || suggestion.authority?.level==="A4") {
+    if(activityHost.childNodes.length){const steps=document.createElement('details');steps.className='support-activity-details';const summary=document.createElement('summary');summary.textContent=suggestion.supportLevel==='L5'?'查看例子中的可选操作':'查看辅助步骤';steps.append(summary,activityHost);detail.append(steps);}
+    if(confirmFirst) {
       detail.hidden=true;
     }
     else if(format==="disclosure") {
@@ -5379,7 +5389,6 @@ const proactiveJustificationDrafts = new Map();
       });
       actions.removeAttribute('aria-label');actions.prepend(back);
     }
-    const actionHelp=document.createElement('small');actionHelp.className='support-action-explanation';actionHelp.textContent='接受后可继续提问或回课件尝试；这次先不看会收起本条，之后只在新的学习需要出现时再提醒。';
     article.append(heading, content, justify, actions);
     const reasoning=proactiveOfferReasoning(suggestion);if(reasoning)article.append(reasoning);
     if(suggestion.authority?.level==='A2'&&suggestion.assistanceActions?.length){
@@ -6323,7 +6332,7 @@ const proactiveJustificationDrafts = new Map();
       : "standard";
     const scopeMuted = preference !== "off" && proactiveScopeMuted(meta);
     els.proactivePreference.hidden = !scopePreferenceAvailable || !scopeMuted;
-    els.proactivePreferenceStatus.textContent = "恢复后，系统会继续按本组既定方案判断是否提供帮助。";
+    els.proactivePreferenceStatus.textContent = "恢复后，知点会按当前学习设置提供提醒。";
     els.proactiveScopeRestore.hidden = !scopePreferenceAvailable || !scopeMuted;
     els.proactiveScopeRestore.disabled = proactiveChoiceSaving;
     renderProactiveParticipation();

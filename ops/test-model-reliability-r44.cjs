@@ -22,6 +22,16 @@ async function main(){
   global.fetch=async()=>success('gpt-6-luna-2026-11-02');
   await assert.rejects(llm.completeChat({...options,model:'gpt-6-luna-2026-11-01'}),{code:'MODEL_IDENTITY_MISMATCH'});
   await assert.rejects(llm.completeChat({...options,baseUrl:'https://model.synthetic.invalid/v1'}),{code:'MODEL_IDENTITY_MISMATCH'});
+  global.fetch=async()=>success('deepseek-flash');
+  const ecnu={...options,baseUrl:'https://chat.ecnu.edu.cn/open/api/v1',model:'ecnu-max'};
+  out=await llm.completeChat(ecnu);
+  assert.equal(out.modelInfo.identityMatch,'ecnu_gateway_alias');
+  assert.equal(out.modelInfo.reportedModel,'deepseek-flash');
+  const delivery=require('../app/shared/model-delivery-metrics');
+  assert.equal(delivery.classify({status:'completed',modelAudit:out.modelInfo}),'liveCompleted');
+  await assert.rejects(llm.completeChat({...ecnu,baseUrl:'https://model.synthetic.invalid/v1'}),{code:'MODEL_IDENTITY_MISMATCH'});
+  global.fetch=async()=>success('deepseek-other');
+  await assert.rejects(llm.completeChat(ecnu),{code:'MODEL_IDENTITY_MISMATCH'});
   calls=0;global.fetch=async()=>{calls++;return httpError(401);};
   const auth={...options,apiKey:'synthetic-auth-error'};
   await assert.rejects(llm.completeChat(auth),e=>e.status===401&&e.transport.attempts===1);

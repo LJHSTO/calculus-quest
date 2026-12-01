@@ -150,6 +150,7 @@
   }
   function activity(c,onCommand,{hideHeading=false}={}){
     const a=c.content.activity;if(!a||!["support-activity-r10-v1","support-activity-r30-scene-v1"].includes(a.version))return null;
+    if(a.level==='L2'&&a.id?.includes(':cognitive:'))return null;
     if(a.kind==='steps'||a.presentation==='read_only')return staticActivity(c,a);
     const state=c.activityState?.activityId===a.id?c.activityState:{viewed:[],checked:[],selected:null,delta:null,skipped:false};
     const box=el('section');box.className='support-activity';box.dataset.supportActivity=a.kind;box.setAttribute('aria-label',a.title);
@@ -282,7 +283,16 @@
     if(c.rounds<=Number(c.profile?.supportFollowups||0)){const follow=button('还没弄懂，再讲一步',()=>request({action:'feedback',id:c.id,result:'not_helped',requestMore:true,note:''}));follow.dataset.supportChoice='followup';more.append(follow);}
     const close=button("结束这轮帮助",()=>request({action:"close",id:c.id}));close.className='support-quiet-action';if(!busy)close.disabled=false;more.append(close);nextSteps.append(more);
     section.append(nextSteps);
-    if(assistance||alternate){const options=el('details');options.className='support-optional-tools';options.append(el('summary','更多学习辅助'));if(assistance)options.append(assistance);if(alternate)options.append(alternate);section.append(options);}
+    if(assistance||alternate){
+      const options=el('details');options.className='support-optional-tools';
+      const optionsKey=`${owner}:${c.id}:${c.rounds}:optional-tools`;
+      options.open=opened.get(optionsKey)===true;
+      options.addEventListener('toggle',()=>{if(options.isConnected)opened.set(optionsKey,options.open);});
+      options.append(el('summary','更多学习辅助'));
+      if(assistance)options.append(assistance);
+      if(alternate)options.append(alternate);
+      section.append(options);
+    }
     section.append(cycleReasoning(next,c,'support_content'));return section;
   }
   function render(next){
