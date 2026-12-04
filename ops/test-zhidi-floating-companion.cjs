@@ -222,7 +222,7 @@ async function main(){
     const guideDialog=page.locator('dialog#workspace-operation-tour:visible');
     await guideDialog.waitFor();
     await guideDialog.locator('[data-guide-next]').click();
-    assert.match(await guideDialog.textContent(),/将知点拖到屏幕边缘可以收起，点击即可使用/);
+    assert.match(await guideDialog.textContent(),/拖到屏幕边缘会收起，点击后可以再次打开/);
     await guideDialog.locator('[data-guide-pause]').click();
     await page.waitForFunction(()=>!document.body.classList.contains('operation-guide-active'));
 
@@ -358,7 +358,7 @@ async function main(){
     await manualAccessible();
     sameRect(pinnedBeforeOffer,await launcher.boundingBox(),'Offer may expand horizontally but may not change manual dock height/size',['y','width','height']);
     // Accepting offer stays revealed in active help, then closing help re-tucks to edge.
-    await invitation.getByRole('button',{name:'请知点讲一下',exact:true}).click();
+    await invitation.getByRole('button',{name:'请知点点拨一下',exact:true}).click();
     await page.waitForFunction(()=>['offered','engaged'].includes(KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status),null,{timeout:65000});
     await away();
     await page.waitForTimeout(320);
@@ -366,7 +366,7 @@ async function main(){
     assert.equal(await launcher.getAttribute('data-dock-revealed'),'true');
     assert(await launcher.evaluate(n=>n.getBoundingClientRect().right<=1442));
     sameRect(pinnedBeforeOffer,await launcher.boundingBox(),'Accepted help may not relocate manually docked companion',['y','width','height']);
-    const endHelp=page.getByRole('button',{name:'结束这轮帮助',exact:true}).first();
+    const endHelp=page.getByRole('button',{name:'结束本次讨论',exact:true}).first();
     if(!await endHelp.isVisible())await launcher.click();
     await endHelp.click();
     await page.waitForFunction(()=>!SupportCycleUI.active(KnowledgeAssistant.designSpaceSnapshot().supportCycle));
@@ -536,8 +536,7 @@ async function main(){
     const secondStart=secondFrame.locator('#start-screen .btn-main');
     if(await secondStart.isVisible())await secondStart.click();
     await secondFrame.locator('#input-grid button').first().click();
-    await secondFrame.locator('#out-a').fill('0');await secondFrame.locator('#out-b').fill('0');
-    await secondFrame.getByRole('button',{name:'比较并提交',exact:true}).click();
+    // Standard sensitivity can issue the invitation on this first submission.
     await secondFrame.locator('#out-a').fill('1');await secondFrame.locator('#out-b').fill('0');
     let releaseDelayed,arrived;
     const gate=new Promise(resolve=>{releaseDelayed=resolve;});

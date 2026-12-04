@@ -16,7 +16,7 @@ const {chromium}=require('playwright-core');
     await page.evaluate(()=>{
       window.pressed=0;window.helpPressed=0;window.current={id:'GH-01-K01'};
       window.getUnit=()=>current;window.CoreLearningActivity={currentStep:()=> 'prediction'};
-      window.SupportCycleUI={active:c=>Boolean(c&&c.status==='offered'),deferInquiry:()=>false,manualOpen:()=>false,sync(){}};
+      window.SupportCycleUI={active:c=>Boolean(c&&c.status==='offered'),deferInquiry:()=>false,canOpenManual:()=>false,manualOpen:()=>false,sync(){}};
       window.KnowledgeAssistant={createSupportContent(){const n=document.createElement('div'),b=document.createElement('button');b.textContent='Help action';b.onclick=()=>helpPressed++;n.append(b);return n;},observeSupportOffer(){},unobserveSupportOffer(){},trackSupportSurface(){},designSpaceSnapshot(){return window.currentSnapshot;}};
       window.document.getElementById('course-control').onclick=()=>pressed++;
     });
@@ -25,7 +25,7 @@ const {chromium}=require('playwright-core');
     const workspaceSource=fs.readFileSync(path.resolve(__dirname,'../app/main/learning-workspace.js'),'utf8');
     const start=workspaceSource.indexOf('  let pendingSnapshot = null;'),end=workspaceSource.indexOf("  supportNotice.addEventListener('click',async()=>",start);
     assert.ok(start>=0&&end>start,'workspace notice harness uses production functions');
-    await page.addScriptTag({content:`(()=>{const global=window,shell=document.querySelector('#learn-view'),supportNotice=document.querySelector('#workspace-support-notice'),noticeStatus=document.querySelector('#notice-status');let toolsCollapsed=false,tab='chat';window.workspaceCollapsed=false;window.layoutChanges=0;const compactWorkspace=()=>false,setMobilePane=()=>{},setToolsCollapsed=value=>{toolsCollapsed=value;window.workspaceCollapsed=value;window.layoutChanges++;},selectTab=value=>{tab=value;},updateToolsIndicator=()=>{};${workspaceSource.slice(start,end)}\nwindow.syncWorkspace=syncSupportNotice;})();`});
+    await page.addScriptTag({content:`(()=>{const global=window,shell=document.querySelector('#learn-view'),manualHelp=document.createElement('button'),supportNotice=document.querySelector('#workspace-support-notice'),noticeStatus=document.querySelector('#notice-status');let toolsCollapsed=false,tab='chat';window.workspaceCollapsed=false;window.layoutChanges=0;const compactWorkspace=()=>false,setMobilePane=()=>{},setToolsCollapsed=value=>{toolsCollapsed=value;window.workspaceCollapsed=value;window.layoutChanges++;},selectTab=value=>{tab=value;},updateToolsIndicator=()=>{};${workspaceSource.slice(start,end)}\nwindow.syncWorkspace=syncSupportNotice;})();`});
     const base={ownerKey:'synthetic',generation:1,unitId:'GH-01-K01',scopeKey:'GH-01-K01',sceneType:'game',learningSurface:'interactive',unitType:'knowledge',signedIn:true,active:true,locked:false,taskReady:true,researchControls:{enabled:true},view:{placement:'inline',format:'plain',modality:'tip'},taskMessages:[],assistantOpen:true};
     const offer={id:'offer-a',decisionId:'decision-a',authority:{level:'A1'}};
     const sync=next=>page.evaluate(next=>{window.currentSnapshot=next;window.ProactiveSurface.sync(next);window.syncWorkspace(next);},next);

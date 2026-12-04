@@ -73,7 +73,7 @@
 /* Empty inline support must not add margins below the lesson. Its old 24px
    spacer caused needless ancestor scrolling when a game control took focus. */
 .proactive-inline-host:not(:has(> :not([hidden]))) { display: none; }
-.task-support-panel{flex:0 0 auto;width:100%;box-sizing:border-box;margin:18px 0 6px;padding:18px 22px;border:1px solid #d8d3eb;border-left:3px solid #7565d6;border-radius:8px;background:#fff;color:#293345;font-size:15px;line-height:1.8;overflow-wrap:anywhere}.task-support-panel .knowledge-message{max-width:100%;width:100%;box-sizing:border-box}.task-support-panel button,.question-task-review button{font:inherit;min-height:40px;border:1px solid #d8d3eb;border-radius:6px;background:white;color:#5143b4;padding:8px 14px;cursor:pointer;margin:5px 8px 5px 0}.task-support-panel button:disabled,.question-task-review button:disabled{opacity:.6;cursor:wait}.task-response-form label{display:block}.task-response-form textarea{display:block;width:100%;min-height:112px;box-sizing:border-box;resize:vertical;padding:12px;margin:10px 0;font:inherit;line-height:1.7;border:1px solid #d8d3eb;border-radius:6px;background:white;color:#273b43}.task-assessment-note{font-size:13px;line-height:1.8;color:#697386;margin:12px 0}.question-task-review{border-top:1px solid #e5e2ee;margin-top:22px;padding-top:16px}.question-task-review summary,.task-manual-help summary{cursor:pointer;color:#5143b4;font-weight:600;padding:8px 0;min-height:40px}.task-review-reply{white-space:pre-wrap;line-height:1.85}.task-review-reply:empty{display:none}.task-support-panel :is(button,textarea,summary):focus-visible,.question-task-review :is(button,textarea,summary):focus-visible{outline:3px solid #8b79d4;outline-offset:3px}.task-support-panel .knowledge-proactive-verification-options{display:grid;gap:8px}.task-support-panel .knowledge-proactive-verification-options button{text-align:left;white-space:normal}@media(max-width:650px){.task-support-panel{padding:15px;font-size:14px}}
+.task-support-panel{flex:0 0 auto;width:100%;box-sizing:border-box;margin:18px 0 6px;padding:18px 22px;border:1px solid #d8d3eb;border-left:3px solid #7565d6;border-radius:8px;background:#fff;color:#293345;font-size:15px;line-height:1.8;overflow-wrap:anywhere}.task-support-panel .knowledge-message{max-width:100%;width:100%;box-sizing:border-box}.task-support-panel button,.question-task-review button{font:inherit;min-height:40px;border:1px solid #d8d3eb;border-radius:6px;background:white;color:#5143b4;padding:8px 14px;cursor:pointer;margin:0}.task-support-panel button:disabled,.question-task-review button:disabled{opacity:.6;cursor:wait}.task-response-form label{display:block}.task-response-form textarea{display:block;width:100%;min-height:112px;box-sizing:border-box;resize:vertical;padding:12px;margin:10px 0;font:inherit;line-height:1.7;border:1px solid #d8d3eb;border-radius:6px;background:white;color:#273b43}.task-assessment-note{font-size:13px;line-height:1.8;color:#697386;margin:12px 0}.question-task-review{border-top:1px solid #e5e2ee;margin-top:22px;padding-top:16px}.question-task-review summary,.task-manual-help summary{cursor:pointer;color:#5143b4;font-weight:600;padding:8px 0;min-height:40px}.task-review-reply{white-space:pre-wrap;line-height:1.85}.task-review-reply:empty{display:none}.task-support-panel :is(button,textarea,summary):focus-visible,.question-task-review :is(button,textarea,summary):focus-visible{outline:3px solid #8b79d4;outline-offset:3px}.task-support-panel .knowledge-proactive-verification-options{display:grid;gap:8px}.task-support-panel .knowledge-proactive-verification-options button{text-align:left;white-space:normal}@media(max-width:650px){.task-support-panel{padding:15px;font-size:14px}}
 /* Research inspection replaces a side pane rather than covering the lesson. */
 .proactive-hud-toggle-btn { position: static; padding: 8px 12px; white-space: nowrap; box-shadow: none; }
 .proactive-hud-header { cursor: default; touch-action: auto; }
@@ -114,7 +114,7 @@
   .core-learning-workspace .workspace-canvas-toolbar .multi-scene-scene-option :is(.coach-recommendation-badge, .scene-selection-badge) { font-size: 10px; padding: 0 4px; }
 }
 
-/* Both responses express the learner's decision about the same invitation. */
+/* An invitation has one primary action and a pair of alternatives. */
 [role="group"][aria-label="回应知点邀请"],
 #learn-view [role="group"][aria-label="回应知点邀请"] {
   display:grid;
@@ -122,10 +122,10 @@
   align-items:stretch;
   gap:8px;
 }
-[role="group"][aria-label="回应知点邀请"] > button:is(:first-child,:last-child),
-#learn-view [role="group"][aria-label="回应知点邀请"] > button:is(:first-child,:last-child) {
+[role="group"][aria-label="回应知点邀请"] > button,
+#learn-view [role="group"][aria-label="回应知点邀请"] > button {
   width:100%; min-width:0; min-height:44px; margin:0; padding:8px 10px;
-  border:1px solid #796b9d; border-radius:8px; background:#fff; color:#40315e;
+  border:1px solid #b9abd7; border-radius:10px; background:#fff; color:#40315e;
   box-shadow:none; font-family:inherit; font-size:15px; font-weight:600; line-height:1.45;
   white-space:normal; cursor:pointer;
 }

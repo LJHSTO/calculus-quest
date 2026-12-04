@@ -340,12 +340,6 @@ document.addEventListener("DOMContentLoaded", function() {
   };
   entry();
   document.addEventListener('click',e=>{ const b=e.target.closest?.('button'); if(b && (b.id==='hint-btn'||b.id==='btn-hint'||/showHint\s*\(/.test(b.getAttribute('onclick')||'')||/^(提示|查看提示|显示提示|提示一下|💡\s*提示)$/.test(b.textContent.trim()))) CQ.hint(); },true);
-  document.addEventListener('DOMContentLoaded',()=>{
-    const p=document.createElement('details'); p.id='cq-record';
-    p.style.cssText='position:fixed;left:8px;bottom:8px;z-index:100;max-width:min(360px,90vw);padding:6px 10px;border:1px solid #64748b;border-radius:8px;background:#fff;color:#172033;font:12px/1.6 system-ui';
-    p.innerHTML='<summary style="cursor:pointer">本页练习记录</summary><div id="cq-record-list" style="white-space:pre-wrap"></div><small>记录主动提示按钮；页面常驻说明不计次数。重试保留记录；未用提示不等于独立掌握。</small>';
-    document.body.appendChild(p); render();
-  });
 })();
 </script>
 <script>window.alert=function(message){let n=document.getElementById('cq-notice');if(!n){n=document.createElement('aside');n.id='cq-notice';n.setAttribute('role','status');n.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;max-width:90vw;background:#fff;color:#172f37;border:2px solid #537d78;border-radius:12px;padding:14px 18px;box-shadow:0 6px 22px #0002;display:flex;gap:12px;align-items:center';n.innerHTML='<span></span><button type="button" aria-label="关闭提示">关闭</button>';n.querySelector('button').onclick=()=>n.remove();document.body.append(n);}n.querySelector('span').textContent=message;};</script><script type="application/json" id="openmaic-semantic-contract" data-openmaic-semantic-contract="1">{"schema_version":"openmaic.semantic-contract.v1","contract_revision":"functions-limits-integrated-r10-20261106","course_version":"functions-limits-integrated-r10-20261106","chapter_id":"V14-C1","chapter_title":"函数与极限","module_id":"GH-01","module_title":"函数、坐标与图像读法入门","knowledge_point_id":"GH-01-K02","concept_tag":"坐标点与函数图像","scene_type":"game","resource_id":"GH-01-K02:game","resource_title":"审核挑战：这些点在图像上吗","learning_objective":"按刻度读取坐标，用规则核对图像点，保留化简前的定义域，区分空点与实际点值。","misconception":"有序对先横后纵；图像上的点还必须满足 y=f(x)，不能只看点在哪里。","observable_evidence":"逐点代入规则审核记录。把“计算出的输出”和“给定纵坐标”分开比较，不合格的点再修正。","evidence_events":["scene_entered","scene_completed","attempt_submitted","challenge_result","independent_check_completed"],"capabilities":{"widget_type":"game","controls":["number","button"],"reports_attempt":true,"reports_challenge":true,"reports_hint":false,"reports_reset":false,"judges_correctness":true,"requires_webgl":false,"requires_network":false,"keeps_local_state":false},"safe_entry_points":{"open_at_start":true,"deep_link_supported":false,"resume_supported":false,"reentry_after_help":"restart_scene"},"assessment_restrictions":{"independent_evidence_allowed":false,"independent_requires":"该场景不上报提示使用，无法确认本次尝试是否无辅助，因此不作为独立掌握证据","counts_toward_mastery":false,"mastery_source":"platform_verification_items"},"completion_semantics":{"success_requires":"由关卡真实判定函数产生 is_correct=true，不能由点击次数或打开页面代替","independent_requires":"游戏结果只作辅助行为记录，independent=false；掌握度必须使用平台独立验证题","failure_is_evidence":true},"independent_evidence_allowed":false}</script><link rel="stylesheet" href="课件布局.css"><style>.r8-figure{display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;width:0;height:100%;margin:0;overflow:hidden}.r8-figure.r8-column{width:100%;height:0}
@@ -450,7 +444,7 @@ html,body{overflow-x:clip}</style></head>
     <div id="game-screen" class="screen">
         <div class="hud">
             <div>得分: <span id="score">0</span></div>
-            <div id="level-indicator">第一关: f(x) = 2x - 1</div>
+            <div id="level-indicator" data-task-progress role="status">第一关: f(x) = 2x - 1</div>
         </div>
 
         <div class="rule-display" id="current-rule">f(x) = 2x - 1</div>
@@ -463,20 +457,21 @@ html,body{overflow-x:clip}</style></head>
 
         <div class="controls">
             <button class="btn-secondary" onclick="resetGame()">重置本页</button>
-            <button class="btn-hint" onclick="showHint()">提示</button>
+
             <button class="btn-main" style="margin-top:0; padding: 10px 30px;" onclick="submitTask()">提交审核</button>
         </div>
     </div>
 
     <!-- Reasoning Screen -->
     <div id="reasoning-screen" class="screen">
-        <h2>最后一步：判断依据</h2>
+        <h2 data-task-progress>当前第 3 / 3 步 · 选择理由后确认</h2>
         <p>你如何判断一个点是否在函数图像上？</p>
         <div class="reasoning-options">
             <div class="reasoning-opt" onclick="selectReasoning('A', event)">A. 判断依据是纵坐标是否等于规则在该横坐标处算出的输出</div>
             <div class="reasoning-opt" onclick="selectReasoning('B', event)">B. 只要横纵坐标都是整数就属于图像</div>
             <div class="reasoning-opt" onclick="selectReasoning('C', event)">C. 点画在坐标轴上就属于图像</div>
         </div>
+        <p id="reason-feedback" role="status"></p>
         <button class="btn-main" onclick="finishGame()">确认选择</button>
     </div>
 
@@ -600,7 +595,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         let allCorrect = true;
         let hasWrongPoint = false;
-        const wrongIndices = [];
+        const wrongCalculations=[],wrongMembership=[];
 
         state.points.forEach((p, idx) => {
             const calcVal = parseFloat(document.getElementById(`calc-${idx}`).value);
@@ -612,13 +607,14 @@ document.addEventListener('DOMContentLoaded', function() {
             const membershipWrong = !hasChoice || isOnGraph !== p.correct;
             if (calcWrong || membershipWrong) {
                 allCorrect = false;
-                wrongIndices.push(idx + 1);
+                if(calcWrong)wrongCalculations.push(idx+1);
+                else wrongMembership.push(idx+1);
             }
 
             if (!p.correct) hasWrongPoint = true;
         });
         if (!allCorrect) {
-            showFeedback(`第 ${wrongIndices.join('、')} 个点的代入结果或图像判断还需核对：把横坐标 x 重新代入当前规则计算，再比较算出的结果与点中的纵坐标是否一致。`, 'error');
+            showFeedback(wrongCalculations.length?`第 ${wrongCalculations.join('、')} 个点的计算还没对上。先用这一行的横坐标核对规则。`:`第 ${wrongMembership.join('、')} 个点的计算已对上。再比较算出的高度和卡片上的纵坐标。`, 'error');
         }
 
         CQ.attempt(allCorrect,"坐标审核",{task:"audit",round:state.currentLevel,values:state.points.flatMap((p,i)=>{const input=document.getElementById(`calc-${i}`),on=document.getElementById(`on-${i}`);return [input.value===""?null:Number(input.value),on.classList.contains("active")?true:on.nextElementSibling.classList.contains("active")?false:null];})});
@@ -638,6 +634,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.selectReasoning = function(choice, event) {
         state.reasoningChoice = choice;
+        document.getElementById('reason-feedback').textContent='';
         document.querySelectorAll('.reasoning-opt').forEach(opt => {
             opt.style.borderColor = 'var(--primary)';
             opt.style.background = '#eef6ff';
@@ -647,13 +644,15 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     window.finishGame = function() {
+        const feedback=document.getElementById('reason-feedback');
+        if(!state.reasoningChoice){feedback.textContent='先点选一个理由，再确认。';return;}
         CQ.attempt(state.reasoningChoice==='A','图像归属理由',{task:'reason',round:state.currentLevel,values:[state.reasoningChoice]});
         if (state.reasoningChoice === 'A') {
             updateScore(20);
             showScreen('result-screen');
             document.getElementById('result-text').innerText = "两轮审核与理由完成："+CQ.complete();
         } else {
-            alert("这个选择似乎不太对，再想想？");
+            feedback.textContent=state.reasoningChoice==='B'?'这个理由只看坐标是不是整数。把它和上一组的记录对照一下。':'这个理由看的是点是否在坐标轴上。回看你刚核对过的一个点，看看计算用到了哪个量。';
         }
     };
 
@@ -662,7 +661,7 @@ document.addEventListener('DOMContentLoaded', function() {
         state.transitioning=false;
         const levelData = state.config.levels[idx];
         document.getElementById('current-rule').innerText = levelData.rule;
-        document.getElementById('level-indicator').innerText = `第 ${idx + 1} 关: ${levelData.rule}`;
+        document.getElementById('level-indicator').innerText = `当前第 ${idx + 1} / 3 步 · 给每个点填计算结果，选好后一起提交`;
         
         const grid = document.getElementById('point-grid');
         grid.innerHTML = '';
@@ -840,7 +839,7 @@ document.head.appendChild(style);
   '先选一种函数，代入一两个横坐标算出应有的高度，再启动并拖动橙点验证。吸附容差只是操作辅助；点是否属于图像，仍由公式决定。',
   '先关闭趋势指示器，按横坐标从小到大的顺序观察，再打开提示核对。试着反向拖动：鼠标的移动方向变了，函数在该区间的增减是否改变？',
   '先预测初始函数的输出趋近哪个数，再分别从左右靠近2并减小步长。利用原有数表与预测框验证；最后用x≠2时的规则x+2解释观察，而不只看最后一行。',
-  '先比较跳跃情形的两侧读数，再切换到可去间断。分开看运动点当前高度、两侧趋近值和单点取值。δ是输入靠近目标的停止距离，不是输出误差。',
+  '先比较跳跃情形的两侧读数，再切换到可去间断。分开看运动点当前高度、两侧趋近值和单点取值。留意运动点与目标输入还隔着多远，再读它现在的高度。',
   '先判断紫点应移到哪里，再拖动并检查连续性；随后故意移开一点，观察哪一项条件失效。空心圈的大小只影响显示，不删除邻近输入。'
  ],
  mindMap:[
@@ -952,7 +951,7 @@ document.head.appendChild(style);
     return result(true,'每一行恰有一个输出，这张有限对应表定义了一个函数。输出列不必各占一格；若要定义更多输入，还需要说明它们的规则。');}
    case 'point':if(!finite(s.x,-3,3)||!finite(s.y,-7,7))return null;return result(s.y===2*s.x-1,s.y===2*s.x-1?'蓝点的纵坐标等于2x−1，所以属于这条图像。换一个x后，再找到对应点。':'横坐标是'+s.x+'，代入得到2×('+s.x+')−1='+ (2*s.x-1)+'，与当前纵坐标'+s.y+'不同。上下移动蓝点，或重新选择横坐标。');
    case 'counterexample':if(!finite(s.a,-3,3)||!finite(s.b,-3,3)||s.a>=s.b)return null;return result(s.a*s.a>=s.b*s.b,s.a*s.a>=s.b*s.b?'右点不比左点高，这一对就否定了整个区间严格上升。它不说明整个区间都下降；0右侧仍在上升。':'这一对的右点更高，只能说明这两个位置符合上升关系。把标记移到0左侧，再看能否找到反例。');
-   case 'neighborhood':if(!finite(s.delta,.01,1)||![.2,.05].includes(s.epsilon))return null;return result(s.delta<=s.epsilon,s.delta<=s.epsilon?'对所有0<|x−2|<δ，都有|f(x)−4|=|x−2|<δ≤允许误差。理由覆盖整个邻近范围。':'当前范围太宽。例如选取距2为'+((s.delta+s.epsilon)/2).toFixed(3)+'的输入，仍在范围内，但输出已超出允许误差。请缩小δ。');
+   case 'neighborhood':if(!finite(s.delta,.01,1)||![.2,.05].includes(s.epsilon))return null;return result(s.delta<=s.epsilon,s.delta<=s.epsilon?'输入离 2 多远，输出就离 4 多远。你选的范围能让附近每个输出都落在允许的误差内。':'当前范围太宽。例如选取距2为'+((s.delta+s.epsilon)/2).toFixed(3)+'的输入，仍在范围内，但输出已超出允许误差。把输入靠近的范围再缩小一些。');
    case 'repair':{
     if(!['hole','jump','corner'].includes(s.case)||!['apply','leave','impossible'].includes(s.action)||!finite(s.value,-2,5))return null;
     const ok=s.case==='hole'?s.action==='apply'&&s.value===2:s.case==='jump'?s.action==='impossible':s.action==='leave'||s.action==='apply'&&s.value===0;
@@ -973,7 +972,7 @@ document.head.appendChild(style);
  const version='native-construction-r10-v1',courseVersion='functions-limits-integrated-r10-20261106';
  const tasks=JSON.parse(JSON.stringify(base.tasks));
  Object.assign(tasks['GH-01-K02-mindMap'],{kind:'domain',title:'还原空点与真正的点值',goal:'x≠2时，f(x)=(x²−4)/(x−2)=x+2。先看题目是否另外规定f(2)，再还原图像。约分不能替原函数补上定义；紫点是你正在调整的草稿。'});
- Object.assign(tasks['GH-02-K01-mindMap'],{title:'倍率改变后，输入范围该多大',goal:'附近规则为f(x)=k(x−2)+4。先看输出误差要求，再调整输入范围δ；切换倍率k，说明为什么一个范围不能照搬到所有规则。'});
+ Object.assign(tasks['GH-02-K01-mindMap'],{title:'倍率改变后，输入范围该多大',goal:'附近规则为f(x)=k(x−2)+4。先看输出误差要求，再调整输入靠近的范围；切换倍率k，说明为什么一个范围不能照搬到所有规则。'});
  Object.assign(tasks['GH-01-K03-visualization3d'],{title:'在可读的截面上寻找反例',goal:'黄色截面固定z=0，规则为f(x)=s(x²/32−1)，s是正的高度倍率。选择x₁<x₂但f(x₁)≥f(x₂)的一对，否定整段严格上升；负输出也可以增大。'});
  const finite=(v,a,b)=>typeof v==='number'&&Number.isFinite(v)&&v>=a&&v<=b;
  function evaluate(id,s){
@@ -986,7 +985,7 @@ document.head.appendChild(style);
   if(id==='GH-02-K01-mindMap'){
    if(!finite(s.delta,.01,1)||![.2,.05].includes(s.epsilon)||![1,2,3,4].includes(s.gain))return null;
    const correct=s.gain*s.delta<=s.epsilon;
-   return {correct,feedback:correct?`对于所有0<|x−2|<δ，都有|f(x)−4|=${s.gain}|x−2|<${s.gain}δ≤${s.epsilon}。正倍率越大，允许的输入半径越小。`:`这个范围过宽。取输入距离r=(${s.delta}+${s.epsilon}/${s.gain})/2，它小于δ，却有${s.gain}r>${s.epsilon}，所以输出误差超标。把δ缩到不大于${s.epsilon}/${s.gain}（精确上界），再用倍率关系说明整个范围。`};
+   return {correct,feedback:correct?`输入每离开 2 一格，输出就离开 4 达 ${s.gain} 格。在所选范围内，输出的偏差始终小于 ${s.epsilon}。`:`把离 2 的距离乘以 ${s.gain}，就得到输出离 4 的距离。现在靠近范围边缘的输入会超出允许的误差 ${s.epsilon}。试着缩小输入范围。`};
   }
   if(id==='GH-01-K03-visualization3d'){
    if(!finite(s.a,-7,7)||!finite(s.b,-7,7)||s.a>=s.b||!finite(s.scale,.5,3))return null;
@@ -1048,7 +1047,7 @@ document.head.appendChild(style);
   }else if(task.kind==='neighborhood'){
    let delta=.5,epsilon=.2,gain=1;const read=line(''),track=document.createElement('div');track.className='r9-band';track.setAttribute('role','img');work.prepend(track);
    function update(){read.textContent='输入范围：0<|x−2|<'+delta+'；允许输出误差：|f(x)−4|<'+epsilon+'。输出距离是输入距离的'+gain+'倍。';track.style.setProperty('--span',delta*100+'%');track.style.setProperty('--allowed',epsilon/gain*100+'%');track.setAttribute('aria-label','紫色输入范围半径'+delta+'，绿色允许半径'+epsilon/gain);track.innerHTML='<i class="r9-allowed"></i><i class="r9-chosen"></i><span>中心：a=2 / L=4</span>';}
-   getDraft=()=>({delta,epsilon,gain});restoreDraft=s=>{if(Number.isFinite(s.delta)&&s.delta>=.01&&s.delta<=1)delta=s.delta;if([.2,.05].includes(s.epsilon))epsilon=s.epsilon;if([1,2,3,4].includes(s.gain))gain=s.gain;update();};slider('倍率k',1,4,1,gain,v=>{gain=v;update();});slider('邻近范围δ',.01,1,.01,delta,v=>{delta=v;update();});button('采用这个邻近范围',()=>commit({delta,epsilon,gain}));button('换成误差0.05',()=>{epsilon=epsilon===.2?.05:.2;update();say('误差已改变。重新选择能覆盖整个邻域的范围。');});update();
+   getDraft=()=>({delta,epsilon,gain});restoreDraft=s=>{if(Number.isFinite(s.delta)&&s.delta>=.01&&s.delta<=1)delta=s.delta;if([.2,.05].includes(s.epsilon))epsilon=s.epsilon;if([1,2,3,4].includes(s.gain))gain=s.gain;update();};slider('倍率k',1,4,1,gain,v=>{gain=v;update();});slider('输入靠近的范围',.01,1,.01,delta,v=>{delta=v;update();});button('采用这个邻近范围',()=>commit({delta,epsilon,gain}));button('换成误差0.05',()=>{epsilon=epsilon===.2?.05:.2;update();say('误差已改变。重新选择能覆盖整个邻域的范围。');});update();
   }else if(task.kind==='sides'){
    const read=line('运行原判定器后，这里会保留对照。');getDraft=()=>({read:read.textContent.slice(0,300)});restoreDraft=s=>{if(typeof s.read==='string')read.textContent=s.read.slice(0,300);};const run=document.querySelector('.sim-btn');run?.addEventListener('click',()=>{const values=['sim-left','sim-right'].map(k=>document.getElementById(k).value.trim());if(values.some(v=>!v))return;const [left,right]=values.map(Number);if(![left,right].every(v=>Number.isFinite(v)&&Math.abs(v)<=1000))return;read.textContent='左：'+left+' → '+(left===right?'同一个有限数 → 双侧极限为'+left:'不同的有限数 → 无双侧有限极限')+' ← 右：'+right;observe({left,right},left===right?'这个结论来自两侧有限且相等；没有用到点值。':'这不是操作失败，而是一个对照情形。两侧均值不能替代共同极限。');});
   }else if(task.kind==='repair'){
@@ -1120,7 +1119,7 @@ document.head.appendChild(style);
   goal:'区分a、L与f(a)，从数表过渡到邻域规则，用误差关系给出对所有允许输入有效的范围。',
   core:'a是输入靠近的位置，L是附近输出趋近的数，f(a)是输入恰好为a时的输出。讨论x→a时看x≠a的邻近输入；L不由单点取值决定。数表提供线索，规则让我们说明未列出的邻近输入。',
   example:{title:'从倍率1到倍率3',setup:'x≠2时g(x)=3x+1，另设g(2)=0。要求附近输出与7的距离小于0.3。',steps:['附近规则给出L=7；点值g(2)=0另看。','|g(x)−7|=|3x+1−7|=3|x−2|：输出误差是输入误差的3倍。','取0<|x−2|<0.1，就有|g(x)−7|<0.3。取更小的正半径也有效，不必取最大半径。'],conclusion:'本例应将允许的输出误差除以3；不能照搬倍率1时“输入误差等于输出误差”的数值。'},
-  extension:{title:'“足够近”需要保证所有输入',setup:'用ε表示给定的正输出误差，用δ表示待选的正输入范围半径。',steps:['先给ε>0，再根据规则选择δ>0；不是先固定一批测试点。','若附近f(x)=k(x−a)+L且k≠0，取0<δ≤ε/|k|，就能保证0<|x−a|<δ时，|f(x)−L|<ε。','k=0时附近输出恒为L，误差为0；任何仍落在该规则适用邻域内的正δ都有效。'],conclusion:'一次试点合格不是范围保证。这里的线性公式为邻域内全部允许输入提供了依据。'},
+  extension:{title:'“足够近”需要保证所有输入',setup:'先定一个允许的输出误差，再看看输入要靠多近。',steps:['例如要求输出离目标不到 0.2。','若输入每移动 1 格，输出就移动 2 格，那么输入离目标不到 0.1 格就够了。','若附近的输出始终等于目标值，就可以使用这一整段输入。'],conclusion:'知道附近的变化规则，就可以一起判断范围内的每个输入。'},
   caution:'x→∞是输入不断增大，和x→a不是同一种方向。例3+1/x在x→∞时趋近3，但有限正输入处不等于3。离散轮次n则是数列，不能只凭有限训练曲线宣布收敛。',
   transfer:'一个简化预测器ŷ=3x+1中，输入误差0.02会造成输出误差0.06。这里说明的是固定模型对输入扰动的反应，不是证明模型对新数据预测准确。',refs:['CN-TJ-1.3','CN-TJ-1.5','CN-SC-1.3','OS-2.5','GOOGLE-LOSS']},
  {id:'GH-02-K02',title:'图像上的左右极限',minutes:9,
@@ -1142,24 +1141,5 @@ document.head.appendChild(style);
  return {version,lessons,byId:Object.fromEntries(lessons.map(x=>[x.id,x])),learningMinutes:60,openingMinutes:3,closingMinutes:3};
 });
 
-(function(){
- 'use strict';
- function init(){
-  const id=window.R10_LESSON_ID||String(window.R7_TASK_ID||'').slice(0,9),lesson=window.R10Lessons?.byId[id];
-  if(!lesson)return;
-  const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
-  const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
-  const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
-  const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
-  const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
-  section.append(heading,setup,list,conclusion,transfer);
-  // It stays in the existing scroll region; native controls remain in their footer.
-  if(old)old.after(section);else host.prepend(section);
-  window.dispatchEvent(new Event('resize'));
- }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-})();
 </script></body>
 </html>

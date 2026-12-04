@@ -7,13 +7,16 @@ const configuration=process.env.CORE_TEST_CONFIGURATION?.split(',');
 const depthFor={hint:'L2',guided:'L3',example:'L5'};
 (async()=>{
   const output=fs.mkdtempSync(path.join(os.tmpdir(),'cq-original-core-'));
-  const db=fs.mkdtempSync(path.join(root,'data/rehearsal/original-core-'));
+  const db=fs.mkdtempSync(path.join(root,'data/rehearsal/temp-original-core-'));
   const port=await new Promise(resolve=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
   const base='http://127.0.0.1:'+port+'/calculus_quest/';
   const log=fs.openSync(path.join(output,'server.log'),'w');
   const server=spawn(process.execPath,['server.js',String(port)],{cwd:root,env:{...process.env,NODE_ENV:'development',HOST:'127.0.0.1',BASE_PATH:'/calculus_quest',
     LOCAL_REVIEW_MODE:'true',TEAM_TEST_CHANNEL:'',TEAM_TEST_PUBLIC_ORIGIN:'',DB_PATH:path.join(db,'test.db'),ADMIN_TOKEN:crypto.randomBytes(32).toString('hex'),
     LLM_PROVIDER:'mock',GRADING_LLM_PROVIDER:'mock',ASSESSMENT_LLM_ENABLED:'false',COACH_NARRATION_LLM_ENABLED:'false',MAIN_LEARNING_PROTOCOL_FILE:'',
+    PROACTIVE_EXPERIMENT_CHAPTER_ID:'V14-C1',PROACTIVE_POLICY_MODE:'active',PROACTIVE_PARTICIPATION_MODE:'implicit-pilot',
+    PROACTIVE_ASSIGNMENT_SALT:'synthetic-only',PROACTIVE_EXPERIMENT_ARMS:'treatment_full',PROACTIVE_DISPLAY_ARMS:'treatment_full',
+    PROACTIVE_ADAPTER_VERSION:'functions-limits-adapter-r37',RESEARCH_CONTROLS_ENABLED:'true',RESEARCH_CONTROLS_DEMO:'true',
     PROACTIVE_EXPERIMENT_ID:path.basename(output),APP_VERSION:'isolated-original-core-r43',RATE_LIMIT_MAX:'5000'},stdio:['ignore',log,log]});
   let browser,page;
   const failures=[];
@@ -50,35 +53,38 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
     for(const [point,scene] of Object.entries(core.originalScenes)){
       if(process.env.CORE_TEST_POINT&&point!==process.env.CORE_TEST_POINT)continue;
       await page.goto(base+'?study=B');
-      if(configuration){
-        const [placement,authority,depth,followup='stop']=configuration;
+      if(configuration||point==='GH-01-K03'){
+        const [placement,authority,depth,followup='stop']=configuration||['inline','ask','hint'];
         await page.waitForFunction(()=>Boolean(state.authToken&&ThreeArmStudyUI.run));
-        const saved=await page.evaluate(async ({placement,authority,depth,followup,answers})=>{
+        const saved=await page.evaluate(async ({point,placement,authority,depth,followup,answers})=>{
           for(const [id,value] of Object.entries({D3:depth,D4:placement,D5:authority,D6:followup})) answers[id].value=value;
+          if(point==='GH-01-K03'){answers.D1.value='cautious';answers.D2.value='boundary';}
           const headers={Authorization:'Bearer '+state.authToken,'Content-Type':'application/json'};
           const url='api/learning/learner-preferences';
           const prior=await fetch(url,{headers}).then(r=>r.json());
           const response=await fetch(url,{method:'POST',headers,body:JSON.stringify({answers,expectedRevision:prior.data.record?.revision||0})});
           return {status:response.status,...await response.json()};
-        },{placement,authority,depth,followup,answers:Object.fromEntries(Object.entries(preferenceContract.defaults()).map(([id,a])=>[id,{...a,reason:'try'}]))});
+        },{point,placement,authority,depth,followup,answers:Object.fromEntries(Object.entries(preferenceContract.defaults()).map(([id,a])=>[id,{...a,reason:'try'}]))});
         assert.equal(saved.status,200,saved.message);
         assert.equal(saved.data.record.profile.placement,placement);
         await page.reload();
-        await page.getByLabel('体验环节').selectOption('settings');
-        await page.getByRole('button',{name:'进入环节',exact:true}).click();
-        const settings=page.locator('#learner-setup[open]');
-        await settings.waitFor();
-        for(const [name,group,value] of [
-          ['讲解方式','D3',depth],
-          ['提示位置','D4-placement',placement],
-          ['帮助授权','D5',authority],
-          ['帮助后怎么继续','D6',followup]
-        ]){
-          await settings.getByRole('button',{name,exact:true}).click();
-          assert.equal(await settings.locator(`input[name="${group}"]:checked`).inputValue(),value);
+        if(configuration){
+          await page.getByLabel('体验环节').selectOption('settings');
+          await page.getByRole('button',{name:'进入环节',exact:true}).click();
+          const settings=page.locator('#learner-setup[open]');
+          await settings.waitFor();
+          for(const [name,group,value] of [
+            ['讲解方式','D3',depth],
+            ['提示位置','D4-placement',placement],
+            ['帮助授权','D5',authority],
+            ['帮助后怎么继续','D6',followup]
+          ]){
+            await settings.getByRole('button',{name,exact:true}).click();
+            assert.equal(await settings.locator(`input[name="${group}"]:checked`).inputValue(),value);
+          }
+          await page.keyboard.press('Escape');
+          await settings.waitFor({state:'hidden'});
         }
-        await page.keyboard.press('Escape');
-        await settings.waitFor({state:'hidden'});
       }
       if(process.env.CORE_TEST_RESUME==='true'&&!process.env.CORE_TEST_POINT&&point==='GH-02-K03'){
         await page.waitForFunction(()=>getUnit()?.id==='GH-02-K02'&&learningSnapshotReady);
@@ -132,7 +138,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
       if(point==='GH-01-K01'){
         await frame.locator('#input-grid button').filter({hasText:/^2$/}).click();
         await fill('#out-a',5);await fill('#out-b',5);await click('button[onclick="submitComparison()"]');
-        assert.match(await frame.locator('#feedback').innerText(),/代入乙/);
+        assert.match(await frame.locator('#feedback').innerText(),/乙栏的数和对应算式/);
         assert.doesNotMatch(await frame.locator('#feedback').innerText(),/时是|\b7\b/);
         await frame.locator('#input-grid button').filter({hasText:/^-2$/}).click();
         assert.equal(await frame.locator('#feedback').isVisible(),false);
@@ -241,7 +247,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         await fill('#out-a',8);await fill('#out-b',10);await click('button[onclick="submitComparison()"]');
         assert.equal(await frame.locator('#compare-rule-a').innerText(),'丙');
         assert.equal(await frame.locator('#compare-rule-b').innerText(),'丁');
-        assert.match(await frame.locator('#reason-question').innerText(),/既不同于丙也不同于丁/);
+        assert.match(await frame.locator('#reason-question').innerText(),/x = 0 时与丙、丁的输出都不同/);
         await click(frame.locator('#options-container button').first());
       }else if(point==='GH-01-K02'){
         if(process.env.CORE_TEST_RESUME==='true'){
@@ -274,6 +280,10 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
           try{await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===2,{},{timeout:3000});}
           catch(error){console.error('native second submission diagnostic',{outer:await page.evaluate(()=>qaPointerEvents.slice(-20)),inner:await frame.evaluate(()=>qaPointerEvents.slice(-20))});throw error;}
         }
+        assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
+        await click('#height-next-case');
+        await fill('#height-answer',1);await click('#height-task button[type=submit]');
+        await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.correct===true);
       }else if(point==='GH-01-K03'){
         for(let i=0;i<3;i++)await frame.locator('#input-controls input').nth(i).fill(String([-8,-9,-1][i]));
         await page.screenshot({path:path.join(output,'K03-high-values.png')});
@@ -294,10 +304,10 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         await frame.evaluate(()=>{window.qaTaskClicks=[];for(const type of ['pointerdown','pointerup','click'])document.addEventListener(type,event=>{if(window.qaTaskClicks.length<30)qaTaskClicks.push({type,target:event.target.tagName,className:String(event.target.className||''),text:event.target.textContent?.slice(0,35),x:event.clientX,y:event.clientY});},true);});
         await wrongOffer.click();
         await click('.r7-continue');
-        try{await frame.waitForFunction(()=>document.getElementById('level-info').textContent==='关卡 2');}
+        try{await frame.waitForFunction(()=>/当前第 2 \/ 3 关/.test(document.getElementById('level-info').textContent));}
         catch(error){console.error('native continuation diagnostic',await frame.evaluate(()=>({clicks:qaTaskClicks,level:document.getElementById('level-info').textContent,continue:document.querySelector('.r7-continue')?.getBoundingClientRect().toJSON()})),process.env.CORE_TEST_TRACE==='true'?await page.evaluate(()=>qaPointerEvents.slice(-30)):null);throw error;}
         for(let i=0;i<3;i++)await frame.locator('#input-controls input').nth(i).fill(String([4,1,3][i]));
-        if(process.env.CORE_TEST_RESUME==='true')await restoreFrame(()=>document.getElementById('level-info')?.textContent==='关卡 2'&&Array.from(document.querySelectorAll('#input-controls input')).map(n=>n.value).join(',')==='4,1,3');
+        if(process.env.CORE_TEST_RESUME==='true')await restoreFrame(()=>/当前第 2 \/ 3 关/.test(document.getElementById('level-info')?.textContent)&&Array.from(document.querySelectorAll('#input-controls input')).map(n=>n.value).join(',')==='4,1,3');
         await click('button[onclick="checkConstruction()"]');
         await traceOnFailure(page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===2));
         await decline();
@@ -306,7 +316,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         assert.equal(await frame.locator('#input-controls input').first().isVisible(),false);
         await click('button[onclick*="checkExplanation(\'B\')"]');
         assert.equal(await frame.locator('button[onclick*="checkExplanation(\'B\')"]').isDisabled(),true);
-        assert.equal(await frame.locator('#level-info').innerText(),'关卡 3','no automatic fourth exercise');
+        assert.match(await frame.locator('#level-info').innerText(),/当前第 3 \/ 3 关/,'no automatic fourth exercise');
       }else if(point==='GH-02-K01'){
         await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button');
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
@@ -354,7 +364,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
       assert.equal(summary.stageCount,core.requiredOriginalStages[point].length);
       assert.equal(summary.correct,!['GH-01-K01','GH-01-K03','GH-02-K03'].includes(point));
       await page.waitForFunction(()=>LearningWorkspace.knowledgePrimaryAction()?.kind==='complete');
-      assert.match(await page.locator('[data-original-core-status]').innerText(),/已完成/);
+      assert.match(await page.locator('[data-original-core-status]').innerText(),summary.correct===false?/已提交全部必做步骤/:/已完成/);
       await page.screenshot({path:path.join(output,point+'.png')});
       console.log('PASS',point,scene.sceneType,summary.correct,summary.comparisonCount);
       if (process.env.CORE_TEST_RESUME==='true' && !process.env.CORE_TEST_POINT && point==='GH-02-K02') {
@@ -373,5 +383,5 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
     assert.deepEqual(failures,[]);
     console.log('Original courseware evidence:',output);
   }catch(error){if(page&&!page.isClosed()){await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});console.error(await page.evaluate(()=>({unit:getUnit()?.id,state:CoreLearningActivity.originalResult(getUnit()),scene:selectedKnowledgeSceneType(getUnit()),page:currentView})).catch(()=>null));}console.error('Evidence:',output);throw error;}
-  finally{await browser?.close();if(server.exitCode===null){const closed=new Promise(resolve=>server.once('exit',resolve));server.kill('SIGTERM');await closed;}fs.closeSync(log);}
+  finally{await browser?.close();if(server.exitCode===null){const closed=new Promise(resolve=>server.once('exit',resolve));server.kill('SIGTERM');await closed;}fs.closeSync(log);fs.rmSync(db,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict'), budget = require('../lib/first-session-budget');
-const start = Date.UTC(2026, 10, 7), run = { mode: 'formal', firstSessionBudget: budget.start(new Date(start).toISOString()) };
+const start = Date.UTC(2026, 10, 7), run = { mode: 'formal', firstSessionBudget: budget.start(new Date(start).toISOString(),budget.legacyVersion) };
 assert.equal(budget.project({}, start), null);
 assert.equal(budget.project(run, start + 3839e3).reservePosttest, false);
 assert.equal(budget.project(run, start + 3840e3).reservePosttest, true);

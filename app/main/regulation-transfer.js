@@ -48,6 +48,7 @@
     clearTimeout(saveTimer);clearTimeout(visibleTimer);observer?.disconnect();clearInterval(timer);draft={...(model.draft||{})};
     if(!dialog){dialog=el('dialog');dialog.id='regulation-transfer-dialog';dialog.className='reg-transfer-window';document.body.append(dialog);dialog.oncancel=e=>{e.preventDefault();perform(async()=>{await persist();close();});};}
     const head=el('header',undefined,'reg-header'),title=el('div');title.append(el('p','新情境任务','reg-eyebrow'),el('h2',model.task?.title||'在新任务中作出决定'));clockNode=el('span',undefined,'reg-clock');head.append(title,clockNode);body=el('main',undefined,'reg-body');status=el('p','', 'reg-status');status.setAttribute('role','status');const footer=el('footer',undefined,'reg-footer');dialog.replaceChildren(head,body,status,footer);
+    if(model.configurationReview?.length){body.append(el('h3','我在情境里选的设置'));for(const [name,label] of model.configurationReview)body.append(el('p',name+' · '+label));}
     if(model.status==='available'){body.append(el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'两道实际任务各约6分钟，随后一道配置情境约3分钟。先阅读说明，再开始。':'这一部分含两道新题和两个配置情境。先阅读操作说明，再进入任务。'),el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'按自己的情况作决定。需要更多时间或遇到技术问题时请告知主试；作答会持续保存。':'进入第一个任务后开始计时，已有作答会保存。')); footer.append(button('阅读任务说明',async()=>{await post('start');render();},'reg-primary'),button('稍后开始',close));}
     else if(model.status==='locked'||model.status==='legacy'){body.append(el('p',model.reason));footer.append(button('返回',close));}
     else if(model.status!=='active'){

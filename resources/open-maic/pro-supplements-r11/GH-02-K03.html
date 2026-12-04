@@ -64,8 +64,8 @@ html,body{height:100%;background:#fff;overflow:hidden;font-family:'Microsoft YaH
 <table class='ct'>
 <tr><th style="width:172px">三个条件</th><th>(a) f(1) = 4</th><th>(b) f(1) = 2</th></tr>
 <tr><td>① f(1) 有定义</td><td>✓ 取值 4</td><td>✓ 取值 2</td></tr>
-<tr><td>② 双侧共同有限极限 L 存在</td><td>✓ L = 2</td><td>✓ L = 2</td></tr>
-<tr><td>③ 极限 = f(1)</td><td class='x'>✗ 2 ≠ 4</td><td class='v'>✓ 2 = 2</td></tr>
+<tr><td>② 左右两侧靠近同一个数 L</td><td>✓ L = 2</td><td>✓ L = 2</td></tr>
+<tr><td>③ 点值等于两侧靠近的数</td><td class='x'>✗ 2 ≠ 4</td><td class='v'>✓ 2 = 2</td></tr>
 </table>
 </div>
 <div class='side'>
@@ -75,7 +75,7 @@ html,body{height:100%;background:#fff;overflow:hidden;font-family:'Microsoft YaH
 <div class='steps' id='steps' aria-live='polite'>
 <div class='step' data-lit='#ha'><span class='n'>1</span>(a)：f(1) = 4 有定义，双侧共同有限极限 L = 2 存在；但 2 ≠ 4，第三条不成立，这一点不连续，是可去间断点。</div>
 <div class='step' data-lit='#hb'><span class='n'>2</span>(b)：只把 f(1) 改成 2，前两条本来就成立，第三条随之成立，图像接上，这一点连续。改点值改的是第三条。</div>
-<div class='step' data-lit='#axb'><span class='n'>3</span>边界：若该点原本没有定义，补一个点值可以满足第一条；若两侧趋于不同的数，共同极限不存在，只改点值修不好第二条。一张截图只显示这一处，不能说别处也连续。</div>
+<div class='step' data-lit='#axb'><span class='n'>3</span>边界：若该点原本没有定义，补一个点值可以满足第一条；若两侧趋于不同的数，共同极限不存在，只改点值修不好第二条。</div>
 </div>
 </div>
 <div class='concl' id='concl'>本例前两条已成立，改点值补齐第三条；原点未定义则补点满足第一条；共同极限不存在时，只改点值修不好第二条。</div>

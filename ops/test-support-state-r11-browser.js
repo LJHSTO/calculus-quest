@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto'),{createRequire}=require('node:module');
 const root=path.resolve(__dirname,'..'),deps=require,{chromium}=require('playwright-core');
 const goals=require(root+'/lib/support-goals'),{createStore}=require(root+'/lib/support-cycle'),{defaults}=require(root+'/lib/research-controls'),adapter=require(root+'/lib/proactive-policy/adapters/functions-limits-r10');
-const out=path.join(root,'tmp/support-state-r11-browser');fs.mkdirSync(out,{recursive:true});
+const out=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'cq-support-state-'));
 const source=fs.readFileSync(root+'/app/main/knowledge-assistant.js','utf8');
 const sha=f=>crypto.createHash('sha256').update(fs.readFileSync(path.join(root,f))).digest('hex');
 const section=(a,b)=>{const x=source.indexOf(a),y=source.indexOf(b,x+1);assert(x>=0&&y>x);return source.slice(x,y);};
@@ -29,20 +29,21 @@ async function main(){
     const setQuestionMathContent=(node,value)=>node.textContent=value;
     const render=()=>KnowledgeAssistant.refreshSupportSurface();
     ${section('  function feedbackStorageKey(','  function designSpaceSnapshot(')}
+    ${section('  function quizQuestionContextNode(','  function proactivePromptNode(')}
     ${section('  function proactiveCheckFeedbackNode(','  function proactiveInlineOfferNode(')}
   `});
   await page.evaluate(c=>{
    window.fixture={ownerKey:'synthetic',generation:1,scopeKey:c.scope,unitId:c.scope,sceneType:'slide',unitType:'knowledge',signedIn:true,active:true,locked:false,check:null,taskReady:true,researchControls:{enabled:true},view:{placement:'inline',modality:'tip',format:'plain'},supportCycle:c,taskMessages:[],busy:false};
    window.LearningWorkspace={showTask(){}};
    window.KnowledgeAssistant={
-    createQuestionContext(id){const n=document.createElement('p');n.className='support-question-context';n.textContent='当前题：'+id;return n;},
+    createQuestionContext(id){const second=id==='q2';return quizQuestionContextNode({questionId:id,position:second?2:1,question:second?'两个点的高度怎样比较？':'图上有几个点？',studentResponse:second?'右端较高':'两个'});},
     createSupportContent(){const f=document.createDocumentFragment();f.append(SupportCycleUI.render(fixture));if(fixture.feedback)f.append(proactiveCheckFeedbackNode(fixture.feedback));return f;},
     refreshSupportSurface(){fixture.feedback=currentCheckFeedback(fixture);fixture.supportBusy=SupportCycleUI.busy;TaskSupport.sync(fixture);},
     async supportCycleRequest(command){fixture.supportCycle=await applyRealCycle(command);this.refreshSupportSurface();},
     observeSupportOffer(){},trackSupportSurface(){},askInTask:async()=>true
    };KnowledgeAssistant.refreshSupportSurface();
   },current);
-  await page.getByRole('button',{name:'做一次独立检查',exact:true}).click();
+  await page.getByRole('button',{name:'用一道题独立检验',exact:true}).click();
   await page.waitForFunction(()=>fixture.supportCycle.status==='awaiting_check'&&!SupportCycleUI.busy);
   const rail=await page.locator('#lesson-rail').evaluate(n=>getComputedStyle(n).visibility);
   observe('检查中路径栏应可见且锁定，而不是整栏隐去','visible',rail);
@@ -69,14 +70,18 @@ async function main(){
   await page.locator('.question-card[data-question="q2"]').getByRole('button',{name:'和知点讨论这道题',exact:true}).click();
   const anchor=await page.evaluate(()=>({inTarget:!!document.querySelector('.question-card[data-question="q2"] .task-support-panel'),inTopHost:!!document.querySelector('[data-quiz-support-host] .task-support-panel')}));
   observe('第二题求助应附着第二题而不是全局顶端',true,anchor.inTarget,anchor);
+  assert.equal(await page.locator('.task-support-panel').count(),1);
+  assert.equal(await page.evaluate(()=>TaskSupport.selectedQuestion),'q2');
+  const target=page.locator('.question-card[data-question="q2"] .support-question-context');
+  await target.locator('summary').click();assert.match(await target.innerText(),/第 2 题[\s\S]*你提交的回答：右端较高/);
   await page.close();
 
   // Execute the actual message renderer and public workspace snapshot together.
   const sidebar=await browser.newPage();sidebar.on('pageerror',e=>errors.push(e.message));await origin(sidebar,'<html lang="zh-CN"><meta charset="utf-8"><body><button id="open">打开知点</button><div id="messages"></div></body></html>');
-  const renderer=section('  function renderMessages() {','  function renderProactiveOutcomeEntry() {');
+  const renderer=section('  let messagesRenderKey =','  function renderProactiveOutcomeEntry() {');
   const workspace=section('    workspaceSnapshot() {','    editWorkspaceNote(').trim().replace(/^workspaceSnapshot\(\)/,'function workspaceSnapshot()').replace(/,\s*$/,'');
   await sidebar.addScriptTag({content:`
-   let messagesRenderKey='',messages=[],pendingProactivePrompt=null,loadingHistory=false,isOpen=true,proactiveCheckSelection='',proactiveCheckSubmitting=false,openMessageSourceId='',supportView={placement:'inline',modality:'tip'},noteSyncState='synced';
+   let messages=[],pendingProactivePrompt=null,loadingHistory=false,isOpen=true,proactiveCheckSelection='',proactiveCheckSubmitting=false,openMessageSourceId='',supportView={placement:'inline',modality:'tip'},noteSyncState='synced';
    const pendingIndependentCheck=()=>null,checkFeedbackHistory=()=>[],designSpaceSnapshot=()=>({offer:proactiveDecision,supportCycle:null});const meta={unitId:'quiz',unitLabel:'检测',chapterId:'V14-C1',sceneType:'quiz'},state={participant:{participantId:'synthetic',nickname:'合成'}},proactiveStudy={loaded:false};let proactiveStudyKey='';
    const proactiveDecision={unitId:'quiz',sceneType:'quiz',serverIssued:true},els={messages:document.getElementById('messages'),empty:document.createElement('div')};els.empty.textContent='可以在这里提问';
    const scheduleDesignSpaceSync=()=>{},courseMeta=()=>meta,syncProactiveCheckState=()=>null,currentCheckFeedback=()=>null,supportSurfaceOwnsContent=()=>true,quizAssistantLocked=()=>false,proactiveVerificationCheck=()=>null,activeProactiveOutcomeSession=()=>null,isSignedInNow=()=>true,proactiveStudyManaged=()=>true,Notes={notesFor:()=>[]},noteOwnerKey=()=>'';
@@ -116,4 +121,4 @@ async function main(){
   fs.writeFileSync(out+'/regression-results.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));if(!report.passed)process.exitCode=1;
  }finally{await browser.close();database.close();}
 }
-main().catch(error=>{console.error(error.stack);process.exitCode=1;});
+main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(()=>fs.rmSync(out,{recursive:true,force:true}));

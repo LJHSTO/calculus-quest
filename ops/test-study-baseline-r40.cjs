@@ -43,21 +43,21 @@ async function main() {
   assert(!questions.some(q => q.id === 'pa_expect_trigger'));
   assert.equal(store.surveyItems(pending.id,'final').length, prior.surveys.filter(q => q.time === '即时后测后' && q.group==='A B C').length);
   const answers = Object.fromEntries(questions.map(q => [q.id,1]));
-  answers.prior_trust_goal = 'unknown';
+  const revised=registry.current();
   answers.pa_experience = 4;
   assert.throws(() => store.submitSurvey(pending.id, 'baseline', {instrumentVersion: prior.version,answers}), /已更新/);
-  for (const wrong of [0,6,'na']) {
+  for (const wrong of [0,6,'na','unknown']) {
     assert.throws(() => store.submitSurvey(pending.id,'baseline',{answers:{...answers,prior_trust_goal:wrong}}));
   }
   assert.throws(() => store.submitSurvey(pending.id,'baseline',{answers:{...answers,ai_experience:2,pa_experience:null}}));
-  const receipt = JSON.parse(JSON.stringify(store.submitSurvey(pending.id,'baseline',{instrumentVersion:current.version,answers})));
-  assert.equal(receipt.instrumentVersion, current.version);
+  const receipt = JSON.parse(JSON.stringify(store.submitSurvey(pending.id,'baseline',{instrumentVersion:revised.version,answers})));
+  assert.equal(receipt.instrumentVersion, revised.version);
   assert.equal(receipt.items.length, 17);
   assert.equal(receipt.answers.pa_experience, null);
-  assert.equal(receipt.answers.prior_trust_goal, 'unknown');
+  assert.equal(receipt.answers.prior_trust_goal, 1);
   assert.equal(store.get(pending.id).studyId, oldProtocol.id);
   assert.deepEqual(store.submitSurvey(pending.id,'baseline',{answers:{}}),receipt);
   db.close();
-  console.log('Baseline edition, 17 items, conditional skip, unknown response, atomic survey receipt, and archived r39 replay verified.');
+  console.log('Baseline edition, 17 items, conditional skip, revised response options, atomic survey receipt, and archived r39 replay verified.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

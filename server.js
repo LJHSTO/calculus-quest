@@ -179,9 +179,15 @@ function pilotFacts(user,scope,unitId,generation) {
   return {scope,courseFacts:supportGoals.CURRICULUM[scope],events,
     evidenceLimit:"只显示作答和操作事实；未记录的困难和心理状态均为未知，不据此猜测动机。"};
 }
+function learnerModelAudit(audit){
+  if(!audit)return audit;
+  const {promptSnapshot,replacedModelText,unvalidatedModelText,originalNextStep,...visible}=audit;
+  return visible;
+}
 function publicSupportCycles(user,generation,{deliver=true}={}){
   const rows=deliver?supportCycles.forDelivery(user,generation):supportCycles.state(user,generation),protectedCheck=rows.some(c=>c.status==="awaiting_check");
-  return rows.map(({pendingContent,...c})=>({...c,content:protectedCheck?null:c.content&&{...c.content,audit:{...c.content.audit,promptSnapshot:undefined}},
+  return rows.map(({pendingContent,...c})=>({...c,content:protectedCheck?null:c.content&&{...c.content,audit:learnerModelAudit(c.content.audit)},
+    ...(!protectedCheck&&['offered','engaged'].includes(c.status)&&c.rounds>1?supportCycles.earlierTurns(user,c):{}),
     assistanceActions:!protectedCheck&&['offered','engaged'].includes(c.status)?require('./lib/agent-assistance-actions').list(c.scope):[],
     toolActions:protectedCheck?[]:c.toolActions||[]}));
 }
@@ -193,6 +199,15 @@ function snapshotHelpScene(snapshot){
 }
 function leaveHelpContext(user,generation,scope,sceneType=''){
   supportCycles.leaveContext(user,generation,scope,sceneType||'slide');
+  for(const row of db.listProactivePolicyStates(user,proactiveStudyConfig.experimentId)){
+    if(!(Date.parse(row.cooldown_until)>Date.now()))continue;
+    const life=parseStoredJson(row.lifecycle_json||'{}',{}),prior=life.lastTimedResponse;
+    if(prior?.resolution==='snoozed' && (row.scope_key!==scope || (sceneType&&prior.sceneType!==sceneType))){
+      const released=nowIso();
+      db.upsertProactivePolicyState(proactivePolicyStateRecord(row,{userId:user,scopeKey:row.scope_key,updatedAt:released,cooldownUntil:'',
+        lifecycle:{...life,lastTimedResponse:{...prior,until:released}}}));
+    }
+  }
   const s=db.getDbSync().prepare("SELECT d.id FROM proactive_decisions d JOIN proactive_interventions i ON i.decision_id=d.id WHERE d.user_id=? AND d.learning_generation=? AND i.status IN ('offered','shown') AND d.unit_id<>?");
   const ids=[];try{s.bind([user,generation,scope]);while(s.step())ids.push(s.getAsObject().id);}finally{s.free();}
   for(const id of ids)db.resolveProactiveIntervention({userId:user,decisionId:id,resolution:'ignored',resolvedAt:nowIso(),followupOutcome:{outcome:'context_changed'}});
@@ -247,6 +262,7 @@ try {
     path.join(root, "app", "main", "courseware-bridge.js"),
     "utf8"
   );
+  coursewareBridgeScript += "\n" + fs.readFileSync(path.join(root, "app/main/courseware-micro-activity.js"), "utf8");
   coursewareBridgeScript += "\n" + fs.readFileSync(path.join(root, "app/main/courseware-inline-support.js"), "utf8");
   coursewareBridgeScript += "\n" + fs.readFileSync(path.join(root, "app/main/courseware-task-support.js"), "utf8");
 } catch (error) {
@@ -1465,6 +1481,7 @@ function safeStaticPath(urlPath) {
     decoded === "/" ? "index.html"
     : decoded === "/admin" ? "admin.html"
     : decoded === "/flow-test" ? "flow-test.html"
+    : decoded === "/three-arm-admin" ? "three-arm-admin.html"
     : /^\/studies\/(?:index|authorization|timing|recheck|clarification|value|memory|placement|efficacy|design-space)\/$/.test(decoded) ? "research-study.html"
     : decoded.replace(/^\/+/, "");
   const normalized = publicPath.replaceAll("\\", "/");
@@ -1474,7 +1491,7 @@ function safeStaticPath(urlPath) {
     && !/^resources\/open-maic\/(?:prompts|versions)(?:\/|$)/.test(normalized)
     && (
       normalized === "resources/open-maic/course-index.json"
-      || ["resources/open-maic/主动探索证据/exploration-model.js","resources/open-maic/主动探索证据/exploration-runtime.js","resources/open-maic/主动探索证据/free-exploration.js","resources/open-maic/主动探索证据/free-exploration-runtime.js","resources/open-maic/主动探索证据/课件工作区.css"].includes(normalized)
+      || ["resources/open-maic/主动探索证据/native-task-observation.js","resources/open-maic/主动探索证据/exploration-model.js","resources/open-maic/主动探索证据/exploration-runtime.js","resources/open-maic/主动探索证据/free-exploration.js","resources/open-maic/主动探索证据/free-exploration-runtime.js","resources/open-maic/主动探索证据/课件工作区.css"].includes(normalized)
       || /^resources\/open-maic\/函数极限-OpenMAIC修订\/(?:课件布局\.css|课件交互\.js|字体-[a-f0-9]{10}\.css|依赖-[a-f0-9]{10}\.js)$/.test(normalized)
       || publicResourceExtensions.has(extension)
     );
@@ -1532,7 +1549,7 @@ function assistantProviderInfo() {
     wireApi: runtime.wireApi || "",
     credentialSource: runtime.credentialSource || "",
     verification: live ? "pending" : "local",
-    label: live ? "AI 助教" : "模拟回复"
+    label: live ? "AI 助教" : "课程提示"
   };
 }
 
@@ -2174,7 +2191,7 @@ function proactiveOutcomeState(
     || terminalSessionStatuses.has(sessionByStage.get(stageId)?.status)
   );
   const frozenRun=threeArmStudy.get(userId);
-  const frozenOutcomeVersion=frozenRun?.delayedVersion||frozenRun?.runtimeManifest?.proactiveDefinition?.outcomeInstrumentVersion||mathInstruments.delayedVersion(mathVersionFor(userId));
+  const frozenOutcomeVersion=frozenRun?.delayedVersion||frozenRun?.runtimeManifest?.proactiveDefinition?.outcomeInstrumentVersion||(chapterId==='V14-C1'?mathInstruments.delayedVersion(mathVersionFor(userId)):proactiveOutcomes.version);
   const priorVersion = sessions[0]?.instrument_version || attempts[0]?.instrument_version || frozenOutcomeVersion;
   const priorWorkflow=priorVersion?outcomeRegistry.forVersion(priorVersion):null;
   const legacyPostWithoutVersion=!priorVersion&&!posttest.ready&&proactiveOutcomes.version==='functions-limits-delayed-r10'
@@ -2722,6 +2739,10 @@ function proactiveEvidenceForRequest({
   now = Date.now()
 }) {
   const evidenceGeneration=db.currentLearningGeneration(userId);
+  const evidenceProfile=researchControlStore.read(userId)?.profile;
+  const cautious=(evidenceProfile?.minimumEvidenceFamilies||1)>1;
+  const activeScene=resolved.scene?.type || resolved.contextRef?.sceneType || (resolved.isQuiz?'quiz':'slide');
+  const minimumDwellSeconds=assistantMinimumDwellSeconds(resolved,activeScene,{cautious});
   const pointId=resolved.unit.knowledgePointId||resolved.unit.id;
   const rows = db.recentInteractionEventsForUnit(userId, resolved.unit.id, 800)
     .filter(row=>Number(row.learning_generation || 1)===evidenceGeneration);
@@ -2772,6 +2793,7 @@ function proactiveEvidenceForRequest({
     confirmedGapCount: gap.current,
     historicalBaselineGapCount:gap.baseline,
     dwellSeconds: 0,
+    minimumDwellSeconds,
     naturalBoundary: false,
     pendingCandidateValid: pendingQuiet.valid,
     pendingCandidateAt: pendingQuiet.candidateAtIso,
@@ -2813,11 +2835,12 @@ function proactiveEvidenceForRequest({
         sourceType: "quiz_result",
         capturedAt: row.created_at
       }));
+    if(resolved.unit.phase==='formative')evidence.lastFormativeSubmissionAt=Math.max(0,...currentQuizResults.map(proactiveEventAt).filter(at=>at<=now));
     if (resolved.unit.phase==='formative'&&evidence.confirmedIncorrect>0&&Number(evidence.pendingReview||0)===0) {
       // A completed formative submission is a new learning boundary, not a
       // replay of the preceding lesson's practice/check. Use server results
       // and deliveries to give each submission at most one initial offer.
-      const submittedAt=Math.max(0,...currentQuizResults.map(proactiveEventAt).filter(at=>at<=now));
+      const submittedAt=evidence.lastFormativeSubmissionAt;
       if(submittedAt>0){
         const prior=db.getDbSync().prepare(`SELECT 1 FROM proactive_decisions WHERE user_id=? AND learning_generation=? AND unit_id=?
           AND candidate_kind IN ('quiz_review','formative_outcome') AND delivery_decision='intervene' AND created_at>=? LIMIT 1`);
@@ -2852,15 +2875,18 @@ function proactiveEvidenceForRequest({
     evidence.boundaryEventType = evidence.naturalBoundary ? boundaryState.entry.type : "";
   }
   const opportunityRules=require('./lib/proactive-policy/classroom-opportunity-rules');
-  const recordedOpportunity=require('./lib/proactive-policy/classroom-opportunities').collect(rows,pointId,now);
-  const activeScene=resolved.scene?.type||resolved.contextRef?.sceneType;
-  const nativeScene=require('./app/shared/core-learning-task').originalScenes[pointId]?.sceneType;
-  const classroomOpportunity=opportunityRules.isNativeV2(recordedOpportunity)&&activeScene!==nativeScene&&activeScene!=='core'
-    ? null : recordedOpportunity;
+  const visit=require('./lib/proactive-policy/dwell-evidence').visitEvidence(eventEntries,pointId,activeScene,now);
+  const reading=activeScene==='slide' || resolved.unit.type==='slide';
+  evidence.sceneType=activeScene;
+  evidence.stageId=resolved.isQuiz?resolved.unit.id:(visit?.stageId || (reading?'slide:1':'scene:'+activeScene));
+  evidence.activeLearningUnit=Boolean(visit && resolved.unit.type==='knowledge');
+  evidence.lastStageFailureAt=visit?.lastStageFailureAt || 0;
+  evidence.lastContextChangeAt=Math.max(0,...eventEntries.filter(e=>e.at<=now&&(e.type==='unit_exit'||(e.type==='classroom_surface_enter'&&e.row.payload?.data?.sceneType!==activeScene))).map(e=>e.at));
+  const classroomOpportunity=classroomTasks.collect(rows,pointId,now,activeScene||'slide');
   if(classroomOpportunity&&['exploration_reflection','mastery_enrichment','task_difficulty','quiet_dwell'].includes(signal.kind))evidence.classroomOpportunity=classroomOpportunity;
   if(['exploration_reflection','mastery_enrichment'].includes(signal.kind)){
     const laterActivity=classroomOpportunity&&eventEntries.some(e=>e.at>classroomOpportunity.latestAt&&['interactive_input','interactive_drag_start','parameter_change','unit_exit','knowledge_scene_select'].includes(e.type));
-    evidence.naturalBoundary=Boolean(classroomOpportunity&&now-classroomOpportunity.latestAt<=24000&&!laterActivity);
+    evidence.naturalBoundary=Boolean(classroomOpportunity&&now-classroomOpportunity.latestAt<=60000&&!laterActivity);
     evidence.boundaryEventType=evidence.naturalBoundary?classroomOpportunity.latestType:'';
     const directExposure=pointDirectExposureEvents(userId,pointId,evidenceGeneration);
     evidence.priorPointHelp=supportCycles.hasPointExposure(userId,pointId,evidenceGeneration)||directExposure.length>0;
@@ -2877,12 +2903,19 @@ function proactiveEvidenceForRequest({
     evidence.sceneAttemptCount=practice.attempts.length;
     evidence.practiceEvidenceScope='server_rechecked_assisted_process_not_mastery';
     const last=practice.latest;
+    if (last?.correct===false) {
+      const d=last.row.payload.data,stageId=d.stage_id || d.stageId || d.challenge_id || evidence.stageId;
+      evidence.practiceOpportunity={verified:true,completed:true,correct:false,latestAt:last.at,stageId,distinctFailures:practice.failures.length,
+        conceptualError:['concept_exploration_attempt','assisted_game_attempt'].includes(d.evidence_scope)||Boolean(d.parameters?.task==='reason')};
+      evidence.stageId=stageId;evidence.lastStageFailureAt=last.at;
+    }
     const laterInput=rows.some(row=>proactiveEventAt(row)>last?.at && ['interactive_input','interactive_drag_start','parameter_change','unit_exit'].includes(proactiveEventType(row)));
     evidence.naturalBoundary=Boolean(last&&!last.correct&&now-last.at<=12000&&!laterInput);
     evidence.boundaryEventType=evidence.naturalBoundary?'courseware_challenge_result':'';
-    if(practice.failures.length>=2){families.add('process');if(evidence.naturalBoundary)families.add('task');}
+    if(practice.failures.length>=(cautious?2:1)&&evidence.naturalBoundary){families.add('process');families.add('task');}
     for(const entry of practice.failures)refs.push({id:entry.row.id,sourceType:'interaction',eventType:'courseware_challenge_result',capturedAt:entry.row.created_at,assisted:true,serverRechecked:true});
-    if(opportunityRules.verifiedTaskError(classroomOpportunity)){
+    if(opportunityRules.verifiedTaskError(classroomOpportunity) && (!last || classroomOpportunity.latestAt>=last.at)){
+      evidence.stageId=classroomOpportunity.stageId||evidence.stageId; evidence.lastStageFailureAt=classroomOpportunity.latestAt;
       evidence.assistedTaskFailures=Math.max(evidence.assistedTaskFailures,classroomOpportunity.distinctFailures);
       evidence.sceneAttemptFailures=Math.max(evidence.sceneAttemptFailures,classroomOpportunity.distinctFailures);
       const laterAction=eventEntries.some(e=>e.at>classroomOpportunity.latestAt&&['interactive_input','interactive_drag_start','parameter_change','unit_exit','knowledge_scene_select'].includes(e.type));
@@ -2897,6 +2930,8 @@ function proactiveEvidenceForRequest({
       evidence.sceneAttemptFailures=0;
       evidence.naturalBoundary=false;
       evidence.boundaryEventType='';
+    }else if(last && classroomOpportunity && last.at>classroomOpportunity.latestAt){
+      delete evidence.classroomOpportunity;
     }
   }
   if (signal.kind === "quiet_dwell") {
@@ -2911,6 +2946,27 @@ function proactiveEvidenceForRequest({
       // A single numeric slip (or a recovered stage) is not a difficulty cue
       // even if the quiet-dwell request also sees the raw widget result.
       evidence.sceneAttemptFailures=0;
+    }
+    if (!signal.boundaryRecheck && !resolved.isQuiz && (evidenceProfile || evidence.activeLearningUnit)) {
+      evidence.slideDwellTriggered=false;
+      if (visit) {
+        const {slideBacktrackFromFailure,slideThrashing,lastSlideActivityAt,lastMicroActivityAt,lastProgressAt}=visit;
+        Object.assign(evidence,{slideBacktrackFromFailure,slideThrashing,lastSlideActivityAt,lastProgressEventAt:lastProgressAt,lastMicroEventAt:lastMicroActivityAt});
+        evidence.minimumDwellSeconds=assistantMinimumDwellSeconds(resolved,activeScene,{cautious,shortened:slideBacktrackFromFailure||slideThrashing});
+        const stall=!reading && signal.unproductiveStageDwell===true && now-lastProgressAt>=(cautious?150000:90000) && now-lastMicroActivityAt>=6000;
+        evidence.dwellSeconds=Math.floor((now-(reading?visit.pageEnteredAt:stall?lastProgressAt:lastMicroActivityAt))/1000);
+        evidence.slideDwellTriggered=reading && evidence.dwellSeconds>=evidence.minimumDwellSeconds && now-lastSlideActivityAt>=6000;
+        evidence.unproductiveStageDwell=stall;
+        if (evidence.slideDwellTriggered || stall) {
+          const source=reading?visit.anchor:visit.progress;
+          evidence.naturalBoundary=true;
+          evidence.boundaryEventType=reading?'slide_reading_pause':'unproductive_stage_dwell';
+          evidence.boundaryToken=source.row.id+':'+evidence.boundaryEventType;
+          if(reading)evidence.slidePage=visit.page;
+          families.add('time');families.add('task');
+          for (const entry of new Set([source,visit.micro])) refs.push({id:entry.row.id,sourceType:'interaction',eventType:entry.type,capturedAt:entry.row.created_at});
+        } else if (reading) evidence.naturalBoundary=false;
+      }
     }
     if (signal.boundaryRecheck === true) {
       const boundaryAfterCandidate = pendingQuiet.valid
@@ -2937,7 +2993,7 @@ function proactiveEvidenceForRequest({
         });
       }
     } else if (
-      evidence.dwellSeconds >= assistantMinimumDwellSeconds(resolved, resolved.contextRef?.sceneType||resolved.scene?.type)
+      evidence.dwellSeconds >= evidence.minimumDwellSeconds
     ) {
       families.add("time");
       if (evidence.confirmedGapCount > 0) families.add("result");
@@ -2958,6 +3014,11 @@ function proactiveEvidenceForRequest({
       .slice(0, 20).forEach(row => refs.push({ id: row.id, sourceType: "interaction",
         eventType: proactiveEventType(row), capturedAt: row.created_at }));
   }
+
+  evidence.signalKind=signal.kind;
+  evidence.stageProgressionUnlocked=supportCycles.cycleGate(supportCycles.current(userId,pointId,evidenceGeneration),evidence,signal.kind)==='stage_progression_unlocked';
+  evidence.errorFocus=opportunityRules.turnFocus(signal.kind,evidence);
+  evidence.distinctFailures=evidence.classroomOpportunity?.distinctFailures ?? evidence.assistedTaskFailures ?? 0;
 
   // The agent's own decision to change the KIND of activity, not a rung on the
   // scaffold ladder. The route is the only place that knows which activity types a
@@ -3135,7 +3196,7 @@ function proactiveEvidenceForRequest({
   const clamp01 = (value) => Math.max(0, Math.min(1, Number(value) || 0));
   evidence.familyStrength = {
     // 90 秒起算满强度——与前端 dwell 门槛一致
-    time: evidence.dwellSeconds ? clamp01(Number(evidence.dwellSeconds) / 180) : 0,
+    time: evidence.dwellSeconds ? clamp01(Number(evidence.dwellSeconds) / (evidence.minimumDwellSeconds * 2)) : 0,
     // 3 次参数提交或 1 次判定失败即达满强度
     process: Math.max(
       families.has('process')&&evidence.classroomOpportunity?.verified===true?0.8:0,
@@ -3225,6 +3286,12 @@ function proactiveSilentAssistantDecision(policyDecision = {}) {
     participation_config_required: "本章研究参与配置尚未冻结，主动政策保持关闭。",
     policy_mode_off: "当前主动政策已关闭。",
     intervention_budget_exhausted: "知点今天已减少主动打扰。",
+    selective_concept_space_reserved:'这次概念判断先留给你再试一次。',
+    slide_dwell_reading_pause:'在同一页讲义停了一会儿，可以一起梳理。',
+    unproductive_stage_dwell:'在同一步试了一会儿，可以一起看看从哪儿下手。',
+    verified_slide_dwell:'翻页和滚动停下来后，知点发来讲义帮助邀请。',
+    stage_progression_unlocked:'进入了新一步，可以按这一步的情况提醒。',
+    declined_stage_waiting_for_attempt:'你选择了先自己试，知点会等下一次作答。',
     policy_cooldown_active: "正在遵守学生的冷却与降频选择。",
     open_intervention_exists: "当前已有一条建议等待处理，知点暂不重复打扰。",
     quiet_dwell_waiting_for_boundary: "知点先记录这处停留，等你完成当前一步后再判断是否需要介入。",
@@ -3302,6 +3369,7 @@ function publicProactivePolicyState(row = {}, options = {}) {
     pendingBoundaryEvaluation: pendingQuiet.valid,
     lifecycle: {
       phase: lifecycleState.phase,
+      ...(contextActive?{activeDecisionId:lifecycleState.activeDecisionId,activeInterventionId:lifecycleState.activeInterventionId}:{}),
       activeAction: lifecycleState.activeAction,
       supportLevel: lifecycleState.supportLevel,
       reasonCode: lifecycleState.reasonCode,
@@ -3309,6 +3377,7 @@ function publicProactivePolicyState(row = {}, options = {}) {
       responseSubmittedAt: lifecycleState.responseSubmittedAt,
       lastOutcome: lifecycleState.lastOutcome,
       lastOutcomeAt: lifecycleState.lastOutcomeAt,
+      lastTimedResponse:lifecycleState.lastTimedResponse,
       lastVerificationCheckId: lifecycleState.lastVerificationCheckId,
       activeVerificationCheckId: verificationCheck?.id || lifecycleState.activeVerificationCheckId,
       attemptCount: lifecycleState.attemptCount,
@@ -3399,11 +3468,13 @@ function learningMemoryFor(userId, chapterId) {
   return history;
 }
 
-function recoverDirectOffer(userId) {
-  const raw=db.getLearningSnapshotState(userId,nowIso()).snapshot?.data;
-  const snapshot=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};
-  const unitId=snapshot.currentUnitId;
-  const unit=assistantContextIndex.units.get(unitId);
+function recoverDirectOffer(userId,currentUnit) {
+  if(!currentUnit){
+    const raw=db.getLearningSnapshotState(userId,nowIso()).snapshot?.data;
+    const snapshot=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};
+    currentUnit=assistantIndexForUser(userId).units.get(snapshot.currentUnitId);
+  }
+  const unit=currentUnit,unitId=unit?.id;
   if(!unit||unit.chapterId!==proactiveStudyConfig.chapterId||supportCycles.protects(userId,db.currentLearningGeneration(userId)))return [];
   if(unit.type==='quiz'&&(unit.phase!=='formative'||!db.getQuizResultsByUserUnit(userId,unitId).length))return [];
   const scopeKey=unit.knowledgePointId||unitId;
@@ -3416,9 +3487,10 @@ function recoverDirectOffer(userId) {
   if(revision!==(current?.revision||0)||current?.profile?.proactivity==='reactive')return [];
   const presentation=parseStoredJson(intervention.presentation||'{}',{});
   if(!presentation.intervene)return [];
+  const outcome=parseStoredJson(intervention.followup_outcome_json||'{}',{});
   return [{...presentation,id:'recovered:'+decision.id,decisionId:decision.id,interventionId:intervention.id,
     kind:decision.candidate_kind,unitId:decision.unit_id,sceneType:decision.scene_type||'slide',createdAt:decision.created_at,
-    expiresAt:decision.expires_at,serverIssued:true,toolActions:parseStoredJson(intervention.followup_outcome_json||'{}',{}).toolActions||[]}];
+    expiresAt:decision.expires_at,serverIssued:true,activityState:outcome.activityState||null,toolActions:outcome.toolActions||[]}];
 }
 
 function proactiveStudyState(userId, chapterId) {
@@ -3604,7 +3676,7 @@ function proactivePolicyStateAfterResolution({
     resolution,existing.dismiss_streak,researchControlStore.read(decision.user_id)?.profile.cooldownSeconds||600);
   const resolvedMs=Date.parse(resolvedAt);
   const previousCooldown=Date.parse(existing.cooldown_until || '')||0;
-  const cooldownUntil=cooldownMs ? new Date(Math.max(previousCooldown,resolvedMs+cooldownMs)).toISOString()
+  const cooldownUntil=cooldownMs ? new Date(resolvedMs+cooldownMs).toISOString()
     : existing.cooldown_until || "";
   const preservePause=resolution==='ignored'&&previousCooldown>resolvedMs
     &&/^(dismissed|snoozed):/.test(existing.last_reason_code||'');
@@ -3615,6 +3687,10 @@ function proactivePolicyStateAfterResolution({
     resolution,
     resolvedAt
   });
+  if(cooldownMs){
+    const evidence=parseStoredJson(decision.evidence_snapshot_json||'{}',{});
+    lifecycleState.lastTimedResponse={streak:nextStreak,decisionId:decision.id,interventionId,supportFollowups:evidence.supportFollowups,resolution,at:resolvedAt,until:cooldownUntil,stageId:evidence.stageId||evidence.classroomOpportunity?.stageId||'',sceneType:decision.scene_type||''};
+  }
   return {
     user_id: decision.user_id,
     experiment_id: decision.experiment_id,
@@ -3717,6 +3793,7 @@ function publicAssistantMessage(row = {}) {
     proactivePromptVisible,
     ...contextRef
   } = storedContext;
+  if(contextRef.modelAudit)contextRef.modelAudit=learnerModelAudit(contextRef.modelAudit);
   return {
     id: row.id || "",
     role: row.role === "assistant" ? "assistant" : "user",
@@ -3768,6 +3845,7 @@ function issueAssistantIntervention(
     unitId: resolved.unit.id,
     threadKey: resolved.threadKey,
     action: boundedLearningText(decision.action, 40),
+    supportFollowups:decision.supportFollowups,errorFocus:decision.errorFocus,
     assistantPrompt,
     reviewIndex: Math.max(0, Math.trunc(Number(decision.reviewIndex || 0))),
     reviewTotal: Math.max(0, Math.trunc(Number(decision.reviewTotal || 0))),
@@ -3950,7 +4028,7 @@ function restoreAcceptedSupportPrompt(userId, resolved, sceneType) {
   const interventionId=issueAssistantIntervention(userId,resolved,presentation,Date.now(),{id:intervention.id,decisionId:decision.id});
   return {id:decision.id,interventionId,content:presentation.assistantPrompt,action:decision.action,unitId:resolved.unit.id,scopeKey,sceneType,
     questionId:presentation.questionId||'',questionContext:presentation.questionContext||null,
-    replyOptions:presentation.replyOptions||[],restored:true,acceptedAt:life.acceptedAt||null};
+    supportFollowups:presentation.supportFollowups,errorFocus:presentation.errorFocus,replyOptions:presentation.replyOptions||[],restored:true,acceptedAt:life.acceptedAt||null};
 }
 
 function normalizeAssistantQuizReviewProgress(progress = {}) {
@@ -4097,14 +4175,15 @@ function sendAssistantSignalMismatch(res, message) {
   });
 }
 
-function assistantMinimumDwellSeconds(resolved, sceneType = "") {
+function assistantMinimumDwellSeconds(resolved, sceneType = "", {cautious=true,shortened=false} = {}) {
   const normalizedSceneType = boundedLearningText(
     sceneType || resolved?.scene?.type || resolved?.contextRef?.sceneType,
     80
   );
   const readingScene = resolved?.unit?.type === "slide" || normalizedSceneType === "slide"
     || resolved?.unit?.type==='knowledge'&&!normalizedSceneType;
-  return readingScene ? 150 : 90;
+  const timing=require("./app/shared/proactive-timing").thresholds({minimumEvidenceFamilies:cautious?2:1});
+  return (readingScene ? shortened?timing.backtrackDwellThresholdMs:timing.readingDwellThresholdMs : timing.dwellThresholdMs)/1000;
 }
 
 /**
@@ -4215,7 +4294,7 @@ function verifyAssistantProactiveSignal({ resolved, signal = {}, quizAttempt = n
     }
     if (
       resolved.isQuiz
-      || Number(signal.dwellSeconds || 0) < assistantMinimumDwellSeconds(resolved, sceneType)
+      || Number(signal.dwellSeconds || 0) < (evidence?.minimumDwellSeconds||assistantMinimumDwellSeconds(resolved, sceneType))
     ) {
       return {
         ok: false,
@@ -4315,6 +4394,30 @@ function writeNdjson(res, payload) {
 // browser keeps its HTTP connection open to receive the close acknowledgement.
 const activeSupportModelRequests=new Map();
 const activeAssistantModelRequests=new Map();
+const classroomTasks=require('./lib/proactive-policy/classroom-opportunities');
+const stageGuidance=require('./lib/courseware/interactive-stage-guidance');
+function assistantInteractiveStage(user,resolved,question='',enrichment=false){
+  if(resolved.isQuiz)return null;
+  const scope=resolved.unit.knowledgePointId||resolved.unit.id;
+  const native=require('./app/shared/core-learning-task').originalScenes[scope];
+  if(!native)return null;
+  const raw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;
+  const snapshot=typeof raw==='string'?parseStoredJson(raw,{}):raw;
+  let scene=resolved.scene?.type;
+  if(!scene){
+    // A task question can also be sent from the lecture or a restored chat.
+    const current=snapshot?.currentUnitId===scope&&snapshot.learningSurface==='interactive'&&snapshotHelpScene(snapshot);
+    scene=current&&current!=='slide'?current:native.sceneType;
+  }
+  if(!scene)return null;
+  const extension=enrichment||/延伸挑战|拓展任务/.test(question)||snapshot?.currentUnitId===scope&&scene===native.sceneType
+    &&snapshot.analytics?.interactionEvidence?.[scope]?.advancedChallenge?.open===true;
+  const events=db.coreLearningTaskSubmissionRows(user,scope,{includePractice:true});
+  const required=classroomTasks.interactiveTaskState(scope,scene,events);
+  const stage=extension&&!required?.isUnfinishedInteractiveTask?classroomTasks.interactiveTaskState(scope,scene,events,{extension:true}):required;
+  if(!resolved.scene&&stage)stage.displayScene='slide';
+  return stage;
+}
 function abortAssistantRequestsForWithdrawal(user){
   const reason=Object.assign(new Error('Study participation ended'),{code:'MODEL_CANCELLED',name:'AbortError'});
   for(const controller of activeAssistantModelRequests.get(user)||[])controller.abort(reason);
@@ -4343,7 +4446,12 @@ async function generateAssistantTurn({
     learningMemory,
     supportContext
   });
-  const clarification = learningAssistant.unresolvedVisualReferenceReply({ resolved, question });
+  const {protectedReply,firstReviewCue,firstReadingCue}=prompt.responseGuard;
+  const fallbackReply=()=>protectedReply||firstReviewCue||firstReadingCue||learningAssistant.mockAssistantAnswer({
+    resolved,question,quizSubmitted,assistantIntent,proactivePrompt,history,supportContext,
+    completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
+  });
+  const clarification = !prompt.responseGuard.independentCheckInProgress&&learningAssistant.unresolvedVisualReferenceReply({ resolved, question });
   if(prompt.guidance.focusQuestionId)resolved={...resolved,contextRef:{...resolved.contextRef,questionId:prompt.guidance.focusQuestionId}};
   if(prompt.acknowledgementReply)return {provider:'conversation-control',text:prompt.acknowledgementReply,policy:prompt.policy,guidance:{...prompt.guidance,showUnderstandingCheck:false,actions:[]},fallback:false};
   if (clarification) {
@@ -4360,13 +4468,7 @@ async function generateAssistantTurn({
     return {
       provider: providerInfo.id==='mock'?'mock':'fallback',
       modelAudit:{contextAudit:prompt.contextAudit,promptVersion:assistantPrompt.version,failureCode:llm.runtimeInfo().configErrorCode||'MODEL_PROVIDER_NOT_LIVE'},
-      text: prompt.responseGuard.firstReadingCue||learningAssistant.mockAssistantAnswer({
-        resolved,
-        question,
-        quizSubmitted,
-        assistantIntent,
-        proactivePrompt,history,supportContext,completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
-      }),
+      text: fallbackReply(),
       policy: prompt.policy,
       guidance: prompt.guidance,
       fallback: true
@@ -4387,11 +4489,12 @@ async function generateAssistantTurn({
       ).trim() || undefined,
       signal, onQueue, timeoutMs:45000,totalTimeoutMs:55000,retryTransientHttp:true,requireModelIdentity:true
     });
-    const originalText = learningAssistant.enforceQuizSafety(result.text, {
+    const quizSafeText = learningAssistant.enforceQuizSafety(result.text, {
       isQuiz: resolved.isQuiz,
       quizSubmitted,
       resolved
     });
+    const originalText=learningAssistant.enforceInteractiveStageSafety(quizSafeText,prompt.responseGuard);
     const authoredMath=learningAssistant.authoredScaffolds(resolved);
     const pointCheck=require('./lib/assistant-math-check-r18'),pointFacts=!resolved.isQuiz?pointCheck.questionFacts(question):null;
     const pointValidation=pointCheck.validateReply(pointFacts,originalText);
@@ -4401,23 +4504,26 @@ async function generateAssistantTurn({
     const stepValidation=authoredMath.validateGuidedStep(prompt.responseGuard?.guidedStep,originalText);
     const readingCueIssue=prompt.responseGuard.firstReadingCue && authoredMath.readingCueRevealsTarget?.(originalText)
       ? 'first_table_hint_supplies_target' : '';
-    const validation={version:'course-response-guard-r20',valid:pointValidation.valid&&authoredValidation.valid&&scopeValidation.valid&&arithmeticValidation.valid&&stepValidation.valid&&!readingCueIssue,issues:[...(readingCueIssue?[readingCueIssue]:[]),...authoredValidation.issues,...pointValidation.issues,...scopeValidation.issues,...arithmeticValidation.issues,...stepValidation.issues]};
-    const text=validation.valid?originalText:prompt.responseGuard.firstReadingCue||prompt.responseGuard?.guidedStep?.correction||(pointFacts?pointCheck.explanation(pointFacts):(prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation)||authoredMath.correctionForQuestion(prompt.guidance.focusQuestionId,validation.issues)||authoredMath.forQuestion(prompt.guidance.focusQuestionId,supportContext?.scaffoldLevel||'L3')?.text||'先把这一小步的算式写出来，我们核对各个数值，再继续。');
+    const focus=resolved.quizAttempt?.incorrectItems?.find(item=>item.questionId===prompt.guidance.focusQuestionId);
+    const reviewDump=prompt.responseGuard.guideFirstReview&&(/(?:正确|标准)(?:答案|选项)|(?:应(?:该)?选|选择|选|填)\s*(?:[A-H]项?|\d+号?选项)|完整解析/.test(originalText)
+      ||[focus?.correctAnswer,focus?.analysis].some(value=>typeof value==='string'&&value.trim() &&
+        (originalText.trim()===value.trim()||value.trim().length>=10&&originalText.includes(value.trim()))));
+    const issues=[...(protectedReply&&quizSafeText!==originalText?['unfinished_task_response_replaced']:[]),...(reviewDump?['first_review_supplies_solution']:[]),...(readingCueIssue?[readingCueIssue]:[]),...authoredValidation.issues,...pointValidation.issues,...scopeValidation.issues,...arithmeticValidation.issues,...stepValidation.issues];
+    const validation={version:'course-response-stage-v1',valid:!issues.length,issues};
+    const text=validation.valid?originalText:protectedReply||firstReviewCue||firstReadingCue||prompt.responseGuard?.guidedStep?.correction||(pointFacts?pointCheck.explanation(pointFacts):(prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation)||authoredMath.correctionForQuestion(prompt.guidance.focusQuestionId,validation.issues)||authoredMath.forQuestion(prompt.guidance.focusQuestionId,supportContext?.scaffoldLevel||'L3')?.text||'先把这一小步的算式写出来，我们核对各个数值，再继续。');
+    const example=validation.valid&&!prompt.responseGuard.independentCheckInProgress&&!prompt.contextAudit.activeCheckId&&(!resolved.isQuiz||quizSubmitted)
+      &&stageGuidance.requestedExampleLead(resolved.interactiveStage||{scope:resolved.unit.knowledgePointId||resolved.unit.id},
+        question,text,history,resolved.isQuiz?authoredMath.forQuestion(prompt.guidance.focusQuestionId,'L5')?.text:'');
     return {
       provider: validation.valid?(result.provider || providerInfo.id):'course-math-guard',
       modelAudit: { ...result.modelInfo,
         promptVersion:assistantPrompt.version,
+        ...(example?{exampleSource:'courseware'}:{}),
         contextAudit:prompt.contextAudit,
-        responseValidation:validation,...(!validation.valid?{replacedModelText:originalText}:{}),
+        responseValidation:validation,...(!validation.valid?{replacedModelText:String(result.text||'').slice(0,10000)}:{}),
         promptHash: crypto.createHash("sha256").update(prompt.system + "\n" + prompt.user).digest("hex"),
         latencyMs: Date.now() - generationStarted, maxTokens: 700 },
-      text: text || learningAssistant.mockAssistantAnswer({
-        resolved,
-        question,
-        quizSubmitted,
-        assistantIntent,
-        proactivePrompt,history,supportContext,completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
-      }),
+      text: example?example+'\n\n'+text:text||fallbackReply(),
       policy: prompt.policy,
       guidance: prompt.guidance,
       fallback: !text || !validation.valid
@@ -4431,13 +4537,7 @@ async function generateAssistantTurn({
         promptVersion:assistantPrompt.version,
         failureCode:error.code||error.name,httpStatus:error.status||error.httpStatus||null,causeCode:error.causeCode||null,retryAfterMs:error.retryAfterMs||null,reportedModel:error.reportedModel||null,transport:error.transport||null,...error.modelTiming,
         promptHash:crypto.createHash('sha256').update(prompt.system+'\n'+prompt.user).digest('hex'),latencyMs:Date.now()-generationStarted},
-      text: prompt.responseGuard.firstReadingCue||learningAssistant.mockAssistantAnswer({
-        resolved,
-        question,
-        quizSubmitted,
-        assistantIntent,
-        proactivePrompt,history,supportContext,completedCheckFocus:Boolean(prompt.contextAudit.activeCheckId)
-      }),
+      text: fallbackReply(),
       policy: prompt.policy,
       guidance: prompt.guidance,
       fallback: true
@@ -4573,8 +4673,12 @@ async function handleManagedProactiveIntervention({
   // Deterministic policy scores remain explicitly uncalibrated.
   evidence.decisionSource = "rule";
   const engineeringControl = researchControlStore.read(auth.participant.id);
-  const agentProfile = {...researchControls.defaults,...engineeringControl?.profile};
+  const configuredProfile={...researchControls.defaults,...researchControls.effectiveProfile(engineeringControl?.profile)};
+  const agentProfile=require('./lib/proactive-policy/classroom-opportunity-rules').turnProfile(configuredProfile,evidence.errorFocus,evidence.distinctFailures);
+  evidence.supportFollowups=agentProfile.supportFollowups;
+  evidence.followupPolicy=agentProfile.followupPolicy;
   if (engineeringControl) evidence.engineeringControl = engineeringControl;
+  evidence.firstLessonCalibratedAt=threeArmStudy.get(auth.participant.id)?.firstLessonCalibratedAt||null;
 
   let evaluationTime = now.getTime();
   if (signal.kind === "quiet_dwell" && signal.boundaryRecheck === true) {
@@ -4598,7 +4702,7 @@ async function handleManagedProactiveIntervention({
       unitId: resolved.unit.id,
       knowledgePointId: resolved.unit.knowledgePointId || "",
       policyScopeKey,
-      sceneType,
+      unitType:resolved.unit.type,sceneType,
       isQuiz: resolved.isQuiz,
       quizSubmitted: resolved.quizSubmitted,
       phase: resolved.unit.phase || "",
@@ -4714,7 +4818,7 @@ async function handleManagedProactiveIntervention({
         pendingEvidence: {
           candidateDecisionId: decisionId,
           context:{unitId:resolved.unit.id,scopeKey:policyScopeKey,generation,profileRevision:engineeringControl?.revision||0,protocolFingerprint:proactiveProtocolFingerprint},
-          minimumDwellSeconds:assistantMinimumDwellSeconds(resolved,sceneType),
+          minimumDwellSeconds:evidence.minimumDwellSeconds,
           recoveryTarget: evidence.recoveryTarget || null,
           families: evidence.families.filter(family => ["time", "result", "process"].includes(family)),
           dwellSeconds: evidence.dwellSeconds,
@@ -4793,6 +4897,7 @@ async function handleManagedProactiveIntervention({
       availableSceneTypes,
       signal,
       evidence,
+      supportLevel: policyDecision.supportLevel,
       quizAttempt
     }) || learningAssistant.deterministicInterventionDecision({
       resolved,
@@ -4871,6 +4976,7 @@ async function handleManagedProactiveIntervention({
       needInquiry=supportCycles.invite(auth.participant.id,policyScopeKey,generation,{
         sceneType:sceneType||resolved.sceneType||'slide',evidence:inquiryContext,signal,decisionId,profile:agentProfile,profileRevision:engineeringControl?.revision||0});
       if(needInquiry){
+        if(needInquiry.inquiry?.basis==='verified_slide_dwell')policyDecision={...policyDecision,reasonCodes:[...policyDecision.reasonCodes,'verified_slide_dwell']};
         evidence.needInquiry={id:needInquiry.id,stage:"awaiting_student_confirmation",cue:needInquiry.inquiry};
         policyDecision={...policyDecision,displayAllowed:false,deliveryDecision:"stay_silent",
           reasonCodes:[...policyDecision.reasonCodes,"need_confirmation_offered"]};
@@ -4891,7 +4997,17 @@ async function handleManagedProactiveIntervention({
   if(policyDecision.displayAllowed && renderedDecision.intervene) {
     const adapter=verificationAdapter(resolved.unit.chapterId,auth.participant.id);
     const sceneGuide=!resolved.isQuiz&&!optionalOpportunity&&policyDecision.action!=='switch_representation'&&require('./lib/courseware/scene-support-guidance')(policyScopeKey,sceneType);
-    if(sceneGuide&&policyDecision.supportLevel!=='L5'){
+    const observedOpportunity=evidence.classroomOpportunity;
+    const stage=!resolved.isQuiz&&signal.kind!=='mastery_enrichment'&&policyDecision.action!=='switch_representation'
+      &&(observedOpportunity?.latestCorrect===false&&stageGuidance.fromOpportunity(policyScopeKey,sceneType,observedOpportunity)||assistantInteractiveStage(auth.participant.id,resolved));
+    const move=stage?.isUnfinishedInteractiveTask&&stageGuidance.guidance(stage,{level:policyDecision.supportLevel});
+    if(evidence.slideDwellTriggered){
+      const reading=supportGoals.readingSupport(policyScopeKey,evidence.slidePage,policyDecision.supportLevel);
+      if(reading){const text=reading.message+' '+reading.nextStep;renderedDecision={...renderedDecision,title:'一起看看这页讲义',body:text,assistantPrompt:text};}
+    }else if(move){
+      const text=stageGuidance.text(move);
+      renderedDecision={...renderedDecision,body:text,assistantPrompt:text,replyOptions:[],contentVersion:stageGuidance.version};
+    }else if(sceneGuide&&policyDecision.supportLevel!=='L5'){
       const text=policyDecision.supportLevel==='L3'?sceneGuide.steps.join(' '):sceneGuide.focus;
       renderedDecision={...renderedDecision,body:text,assistantPrompt:text,contentVersion:'scene-support-guidance-r30'};
     }
@@ -4901,7 +5017,12 @@ async function handleManagedProactiveIntervention({
       if(scaffold){
         renderedDecision={...renderedDecision,body:scaffold.text,assistantPrompt:scaffold.text,
           questionContext,questionId:questionContext.questionId,contentVersion:scaffold.version};
+        if(!renderedDecision.replyOptions?.length&&agentProfile.supportFollowups>0)
+          renderedDecision.replyOptions=['题目里哪个条件最重要？','我该怎样核对刚才的判断？'];
       }
+    }
+    if(renderedDecision.action!=='switch_representation'&&!String(renderedDecision.assistantPrompt||'').trim()){
+      renderedDecision.assistantPrompt=renderedDecision.body?.trim()||renderedDecision.title?.trim()||'一起看看这一步。哪个条件让你拿不准？';
     }
     const check=adapter?.nextVerificationCheck?.(policyScopeKey,policyDecision.supportLevel,
       parseStoredJson(policyState.lifecycle_json||"{}",{}).lastVerificationCheckId,supportCycles.issuedChecks(auth.participant.id,policyScopeKey,db.currentLearningGeneration(auth.participant.id)),renderedDecision.questionId||'');
@@ -4923,13 +5044,16 @@ async function handleManagedProactiveIntervention({
       renderedDecision.questionContext=learningAssistant.quizQuestionContext(resolved,renderedDecision.questionId);
       if(renderedDecision.questionContext)renderedDecision.questionId=renderedDecision.questionContext.questionId;
     }
+    Object.assign(renderedDecision,{errorFocus:evidence.errorFocus,stageId:evidence.stageId,distinctFailures:evidence.distinctFailures,
+      supportFollowups:agentProfile.supportFollowups,followupPolicy:agentProfile.followupPolicy});
+    if(agentProfile.supportFollowups===0)renderedDecision.replyOptions=[];
     renderedDecision.presentationFormat=agentProfile.presentationFormat;
     renderedDecision.followupConfirmationRequired=followupConfirmationRequired;
     renderedDecision.authority={level:authorityLevel,autoExpanded:Boolean(receipt),
       receiptId:receipt?.id||"",permissionId:receipt?.permission_id||"",reversibleAction:"expand_hint_only"};
     evidence.authority=renderedDecision.authority;
     if(!resolved.isQuiz&&policyDecision.action!=='switch_representation') {
-      renderedDecision.activity=require('./lib/support-activity').create({scope:policyScopeKey,sceneType,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:policyDecision.supportLevel}});
+      renderedDecision.activity=move?null:require('./lib/support-activity').create({scope:policyScopeKey,sceneType,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:policyDecision.supportLevel}});
       renderedDecision.assistanceActions=['A2','A3','A4'].includes(authorityLevel)?require('./lib/agent-assistance-actions').list(policyScopeKey):[];
       renderedDecision.toolActions=[];
     }
@@ -4997,6 +5121,14 @@ async function handleManagedProactiveIntervention({
   }
   if (policyDecision.stateTransition) {
     const transition = policyDecision.stateTransition;
+    let cooldownUntil=Number(transition.cooldownMs)>0?new Date(Date.parse(policyDecision.createdAt)+transition.cooldownMs).toISOString():policyState.cooldown_until||'';
+    const nextLifecycle={...transition.lifecycle,lastOutcomeAt:policyDecision.createdAt};
+    if(engineeringControl && (responseExtras.checkResult || evidence.independentAttemptVerified) && ['exited','closed','maximum_support_reached'].includes(nextLifecycle.phase)){
+      const timing=require('./lib/proactive-policy/intervention-resolution').responseTiming('independent_check_finished',0,agentProfile.cooldownSeconds);
+      cooldownUntil=new Date(Date.parse(policyDecision.createdAt)+timing.cooldownMs).toISOString();
+      nextLifecycle.lastTimedResponse={resolution:'independent_check_finished',at:policyDecision.createdAt,until:cooldownUntil,
+        stageId:priorLifecycle.lastTimedResponse?.stageId||evidence.stageId,sceneType};
+    }
     policyState = db.upsertProactivePolicyState(proactivePolicyStateRecord(
       policyState,
       {
@@ -5009,16 +5141,7 @@ async function handleManagedProactiveIntervention({
         fadeLevel: Number(
           transition.fadeLevel ?? policyState.fade_level ?? 0
         ),
-        cooldownUntil: Number(transition.cooldownMs || 0) > 0
-          ? new Date(
-              Date.parse(policyDecision.createdAt)
-              + Number(transition.cooldownMs)
-            ).toISOString()
-          : policyState.cooldown_until || "",
-        lifecycle: {
-          ...(transition.lifecycle || {}),
-          lastOutcomeAt: policyDecision.createdAt
-        }
+        cooldownUntil,lifecycle:nextLifecycle
       }
     ));
   }
@@ -5131,6 +5254,7 @@ async function handleManagedProactiveIntervention({
       studentPreference,
       deliveryDecision: policyDecision.deliveryDecision,
       supportCycles: publicSupportCycles(auth.participant.id,generation),
+      ...(evidence.openInterventionId?{directOffers:recoverDirectOffer(auth.participant.id,resolved.unit)}:{}),
       observation: require("./lib/proactive-policy/design-space").observation({
         decision: policyDecision, evidence, signal, scopeKey: policyScopeKey, decisionId
       }),
@@ -6307,9 +6431,14 @@ async function handleApi(req, res, url) {
           const orientation=threeArmStudy.completeOrientation(user,body);
           sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.get(user)),orientation,preparation:ordinaryPreparation(user)}});return;
         }
+        if(url.pathname==='/api/study/calibrate'&&req.method==='POST'){
+          if(body.action!=='keep')throw Object.assign(new Error('请选择保留当前设置。'),{status:400});
+          const snapshot=parseStoredJson(db.getLearningSnapshotState(user,nowIso()).snapshot?.data||'{}',{});
+          sendJson(res,200,{ok:true,data:threeArmStudy.calibrate(user,'keep',snapshot,pilotProtection(user,generation))});return;
+        }
         if(url.pathname==='/api/study/configuration-time'&&req.method==='POST'){
           if(!['open','pause'].includes(body.action))throw Object.assign(new Error('配置计时操作无效'),{status:400});
-          if(body.action==='open'&&!rehearsal.is(run)&&ordinaryPreparation(user).stage!=='configuration'&&!run.pendingConfiguration)throw Object.assign(new Error('当前不是配置环节'),{status:409});
+          if(body.action==='open'&&!rehearsal.is(run)&&ordinaryPreparation(user).stage!=='configuration'&&!threeArmStudy.editWindow(run,parseStoredJson(db.getLearningSnapshotState(user,nowIso()).snapshot?.data||'{}',{}),pilotProtection(user,generation)).allowed)throw Object.assign(new Error('当前不是配置环节'),{status:409});
           const timing=threeArmStudy.configurationTime(user,body);
           sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.get(user)),timing,preparation:ordinaryPreparation(user)}});return;
         }
@@ -6387,6 +6516,7 @@ async function handleApi(req, res, url) {
       const auth=authenticate(req);if(!auth){sendJson(res,401,{ok:false,message:'请先登录'});return;}
       res.setHeader('Cache-Control','no-store');const user=auth.participant.id,generation=db.currentLearningGeneration(user),e=learnerEnrollment(user);
       try{
+        const input=req.method==='POST'?await readJsonBody(req):null;
         const snapshot=parseStoredJson(db.getLearningSnapshotState(user,nowIso()).snapshot?.data||'{}',{});
         const run=threeArmStudy.get(user);
         const window=threeArmStudy.editWindow(run,snapshot,pilotProtection(user,generation))||require('./lib/learner-journey').editWindow(e,snapshot,db.getQuizResultsByUser(user));
@@ -6396,8 +6526,9 @@ async function handleApi(req, res, url) {
           assertFirstSessionOpen(user);
           if(!enabled)throw Object.assign(new Error(preparation.stage==='pretest'?'请先完成知识前测，再设置学习方式。':window.message||'当前预试条件不能修改学习偏好'),{status:403});
           if(pilotProtection(user,generation))throw Object.assign(new Error('请先结束独立测量或当前帮助，再修改偏好'),{status:409});
-          const input=await readJsonBody(req);const record=learnerPreferences.save(user,{...input,generation,experimental:Boolean(run)||e?.arm==='configurable',configurationWindow:window});
-          if(run)threeArmStudy.confirm(user);
+          const record=learnerPreferences.save(user,{...input,generation,experimental:Boolean(run)||e?.arm==='configurable',configurationWindow:window});
+          if(window.kind==='rehearsal_configuration')threeArmStudy.configurationTime(user,{action:'complete'});
+          else if(run)threeArmStudy.confirm(user,window,snapshot);
           pilotStudy.configure(user,generation,record);cancelLearnerSupport(user,generation);
           pilotStudy.recordConfiguration(user,generation,pilotRuntime(user),'学生通过学习偏好页面保存六维选择与理由');
         }
@@ -6513,6 +6644,8 @@ async function handleApi(req, res, url) {
             resolution:"ignored",resolvedAt:nowIso(),followupOutcome:{outcome:"student_confirmed_different_support"}});
         } else if(body.action!=="advance") {
           const owned=supportCycles.current(user,scope,generation);
+          // A manual report can be cancelled while its new cycle is still being generated.
+          if(body.action==='close'&&!body.id&&owned?.requestId&&owned.requestId===body.requestId)body.id=owned.id;
           if(!owned || owned.id!==body.id)throw Object.assign(new Error("帮助记录与当前知识点不匹配"),{status:409});
           if(body.action==='tool'&&owned.profileRevision!==revision)throw Object.assign(new Error('设置已变化，请先打开当前学习帮助。'),{status:409});
           if(body.action==="start_check" && supportCycles.protects(user,generation))throw Object.assign(new Error("请先完成已有的独立检查"),{status:409});
@@ -6531,7 +6664,7 @@ async function handleApi(req, res, url) {
           const explicitRequest=body.action==='report'||Boolean(pendingInquiry?.followupRequestedAt);
           if(body.action==="advance"&&pendingInquiry?.status==="awaiting_confirmation"){
             const basis=pendingInquiry.inquiry.basis;
-            const fresh=proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:['repeated_task_failures','core_task_error'].includes(basis)?"task_difficulty":"quiet_dwell"},policyState:{},now:Date.now()});
+            const fresh=proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:['repeated_task_failures','core_task_error','verified_practice_error'].includes(basis)?"task_difficulty":"quiet_dwell"},policyState:{},now:Date.now()});
             const disabled=proactiveStudentPreference(user,scope)==="off"||!require('./lib/support-cycle').inquiryAllowed(profile,pendingInquiry.inquiry)
               ||proactiveStudyConfig.mode!=="active"||proactiveExperimentRuntime()?.status==="paused";
             const latestCheck=agentRuntime.state(user,generation).memory.find(r=>r.scope===scope);
@@ -6572,6 +6705,16 @@ async function handleApi(req, res, url) {
               const at=new Date(), live=assistantProviderInfo().live;
               if(!explicitRequest && !consumeAssistantInterventionBudget(user,at).ok)throw Object.assign(new Error("今日主动建议预算已用完，可以主动选择当前需要"),{status:429});
               automaticBudgetReserved=!explicitRequest;
+              const authored=supportGoals.authoredExtensionSupport(input);
+              if(authored)return authored;
+              // Re-evaluate the current stage on confirmation, including a
+              // manual request that had no prior invitation or observation.
+              input.interactiveStage=assistantInteractiveStage(user,resolved,input.previous?.feedback?.note||input.need?.note);
+              if(cycle?.id){
+                input.recentConversation=db.getLearningAssistantMessages(user,resolved.threadKey,assistantHistoryMessageLimit)
+                  .filter(row=>parseAssistantContextJson(row.context_json).supportCycleId===cycle.id)
+                  .map(({role,content})=>({role,content}));
+              }
               const reserved=assistantRequestConsumesQuota();
               if(reserved && !consumeAssistantQuota(user,at).ok)throw Object.assign(new Error("今日模型调用额度已用完，请稍后再试"),{status:429});
               let content;
@@ -7944,11 +8087,15 @@ async function handleApi(req, res, url) {
         }catch(error){sendJson(res,400,{ok:false,message:error.message});}
         return;
       }
-      const activity=require('./lib/support-activity').create({scope,sceneType:decision.scene_type,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:decision.support_level}});
-      const prior=db.recentInteractionEventsForUnit(user,body.unitId,800).filter(r=>Number(r.learning_generation||1)===generation).find(r=>r.payload?.eventType==='proactive_support_activity_interaction'&&r.payload?.data?.decisionId===decisionId);
-      let applied;try{applied=require('./lib/support-activity').apply(activity,prior?.payload?.data?.activityState,body);}catch(error){sendJson(res,400,{ok:false,message:error.message});return;}
-      if(activity.kind==='range'&&applied.state.delta!==null)applied.state.feedback=require('./lib/support-activity').rangeFeedback(applied.state.delta);
-      if(applied.changed){db.insertEvent({id:crypto.randomUUID(),user_id:user,type:'interaction',payload:{schemaVersion:1,eventType:'proactive_support_activity_interaction',source:'support_activity_server',chapterId:decision.chapter_id,unitId:decision.unit_id,sceneType:decision.scene_type,data:{decisionId,activityId:activity.id,operation:body.operation,activityState:applied.state,evidenceScope:applied.evidenceScope,independent:false}},created_at:nowIso()});await db.flush();}
+      const activity=presentation.activity;
+      const prior=parseStoredJson(intervention.followup_outcome_json||'{}',{}).activityState||db.recentInteractionEventsForUnit(user,body.unitId,800).find(r=>Number(r.learning_generation||1)===generation&&r.payload?.eventType==='proactive_support_activity_interaction'&&r.payload?.data?.decisionId===decisionId)?.payload?.data?.activityState;
+      let applied;try{applied=require('./lib/support-activity').apply(activity,prior,body);}catch(error){sendJson(res,400,{ok:false,message:error.message});return;}
+      if(activity.kind==='range'&&applied.state.delta!==null)applied.state.feedback=require('./lib/support-activity').rangeFeedback(applied.state.delta,activity);
+      if(applied.changed){
+        db.updateProactiveInterventionFollowup({userId:user,interventionId:intervention.id,followupOutcome:{activityState:applied.state},updatedAt:nowIso()});
+        db.insertEvent({id:crypto.randomUUID(),user_id:user,type:'interaction',payload:{schemaVersion:1,eventType:'proactive_support_activity_interaction',source:'support_activity_server',chapterId:decision.chapter_id,unitId:decision.unit_id,sceneType:decision.scene_type,data:{decisionId,activityId:activity.id,operation:body.operation,activityState:applied.state,evidenceScope:applied.evidenceScope,independent:false}},created_at:nowIso()});
+        await db.flush();
+      }
       sendJson(res,200,{ok:true,data:{activityState:applied.state}});return;
     }
     const proactiveResolutionMatch = url.pathname.match(
@@ -8233,6 +8380,27 @@ async function handleApi(req, res, url) {
         proactiveStudyConfig.experimentId,
         scopeKey
       );
+      if(body.action==='finish_discussion'){
+        const user=auth.participant.id,decision=db.getProactiveDecisionForUser(user,boundedLearningText(body.decisionId,180));
+        const life=proactivePolicy.lifecycle.normalize(parseStoredJson(policyState?.lifecycle_json||'{}',{}));
+        if(!decision||decision.unit_id!==unitId||decision.chapter_id!==chapterId||(decision.scope_key||unitId)!==scopeKey
+          ||(decision.scene_type||'slide')!==(sceneType||'slide')||decision.experiment_id!==proactiveStudyConfig.experimentId
+          ||Number(decision.learning_generation||1)!==db.currentLearningGeneration(user)){
+          sendJson(res,409,{ok:false,message:'这轮帮助已变化，请回到当前题目。'});return;
+        }
+        const intervention=db.getProactiveInterventionForDecision(user,decision.id);
+        if(!parseStoredJson(intervention?.followup_outcome_json||'{}',{}).discussionEndedAt){
+          if(life.phase!=='accepted_pending_response'||life.activeDecisionId!==decision.id||intervention?.status!=='accepted'){
+            sendJson(res,409,{ok:false,message:'这条帮助当前无法结束，请先查看当前任务。'});return;
+          }
+          const at=nowIso();
+          db.updateProactiveInterventionFollowup({userId:user,interventionId:intervention.id,followupOutcome:{discussionEndedAt:at},updatedAt:at});
+          db.upsertProactivePolicyState(proactivePolicyStateRecord(policyState,{userId:user,scopeKey,updatedAt:at,
+            lifecycle:{...life,phase:'idle',activeDecisionId:'',activeInterventionId:'',activeAction:'',reasonCode:'learner_ended_discussion'}}));
+          db.saveNow();
+        }
+        sendJson(res,200,{ok:true,data:{policyState:publicProactivePolicyState(db.getProactivePolicyState(user,proactiveStudyConfig.experimentId,scopeKey))}});return;
+      }
       if(body.action==='start'){
         const existing=db.listProactivePolicyStates(auth.participant.id,proactiveStudyConfig.experimentId).find(hasPendingProactiveCheck);
         if(existing){
@@ -8457,7 +8625,7 @@ async function handleApi(req, res, url) {
       const body = await readJsonBody(req);
       const auth = authenticate(req, body);
       if (!auth) { sendJson(res, 401, { ok: false, message: "请先登录。" }); return; }
-      if (rejectAgentAssistanceDuringOutcome(res, auth.participant.id)) return;
+      if (rejectAgentAssistanceDuringOutcome(res, auth.participant.id,{checkRoute:body.signal?.kind==='independent_attempt_outcome'})) return;
       const unitId = boundedLearningText(body.unitId, 180);
       const chapterId = boundedLearningText(body.chapterId, 180);
       const sceneType = boundedLearningText(body.sceneType, 80);
@@ -8469,6 +8637,7 @@ async function handleApi(req, res, url) {
         "exploration_reflection",
         "mastery_enrichment",
         "repeated_parameter",
+        "representation_switch",
         "quiz_review",
         "quiet_dwell",
         "formative_outcome",
@@ -9302,7 +9471,7 @@ async function handleApi(req, res, url) {
           &&['offered','engaged'].includes(cycle.status)&&confirmed&&Boolean(cycle.content)&&Number.isInteger(cycle.rounds)&&cycle.rounds>0;
         if(!valid){sendJson(res,409,{ok:false,code:'assistant_support_cycle_mismatch',message:'当前帮助已变化，请在这轮帮助中重新发送回复。'});return;}
         associatedSupportCycle=cycle;
-        resolved.contextRef={...resolved.contextRef,supportCycleId:cycle.id,supportRound:cycle.rounds,supportScope:scope};
+        resolved.contextRef={...resolved.contextRef,supportCycleId:cycle.id,supportRound:cycle.rounds,supportScope:scope,errorFocus:cycle.errorFocus,supportFollowups:cycle.profile.supportFollowups};
       }
       let proactiveIntervention = proactiveInterventionId
         ? getAssistantIntervention(auth.participant.id, unitId, proactiveInterventionId)
@@ -9312,6 +9481,7 @@ async function handleApi(req, res, url) {
         if (restored?.interventionId === proactiveInterventionId)
           proactiveIntervention = getAssistantIntervention(auth.participant.id, unitId, proactiveInterventionId);
       }
+      if(proactiveIntervention)resolved.contextRef={...resolved.contextRef,supportFollowups:proactiveIntervention.supportFollowups,errorFocus:proactiveIntervention.errorFocus};
       const independentCheckState = db.getProactivePolicyState(
         auth.participant.id, proactiveStudyConfig.experimentId, resolved.unit.knowledgePointId || resolved.unit.id
       );
@@ -9327,6 +9497,18 @@ async function handleApi(req, res, url) {
           quota: assistantQuotaInfo(auth.participant.id)
         });
         return;
+      }
+      if(proactiveIntervention){
+        const issued=db.getProactiveIntervention(proactiveIntervention.id);
+        const presentation=parseStoredJson(issued?.presentation||'{}',{});
+        if(issued&&['offered','shown'].includes(issued.status)&&presentation.authority?.level==='A2'){
+          const acceptedAt=nowIso();
+          if(issued.status==='offered')db.resolveProactiveIntervention({userId:auth.participant.id,decisionId:issued.decision_id,resolution:'shown',resolvedAt:acceptedAt,latencyMs:0});
+          db.resolveProactiveIntervention({userId:auth.participant.id,decisionId:issued.decision_id,resolution:'accepted',resolvedAt:acceptedAt,latencyMs:0});
+          const decision=db.getProactiveDecisionForUser(auth.participant.id,issued.decision_id);
+          const state=db.getProactivePolicyState(auth.participant.id,issued.experiment_id,decision?.scope_key||issued.unit_id);
+          if(decision)db.upsertProactivePolicyState(proactivePolicyStateAfterResolution({existing:state||{},decision,interventionId:issued.id,resolution:'accepted',resolvedAt:acceptedAt}));
+        }
       }
       const policyInterventionAccess = proactiveIntervention
         ? policyAssistantInterventionAccess(
@@ -9530,6 +9712,7 @@ async function handleApi(req, res, url) {
       // the client ignores heartbeat frames and continues reading the turn.
       const heartbeat=setInterval(()=>writeNdjson(res,{type:'heartbeat'}),10000);
       let generated,generationError;
+      resolved.interactiveStage=assistantInteractiveStage(auth.participant.id,resolved,question,associatedSupportCycle?.need?.need==='enrichment');
       try{generated = await generateAssistantTurn({
         signal:requestController.signal,
         onQueue:({position})=>{if(!position)executionStarted??=Date.now();writeNdjson(res,{type:'status',phase:position?'queued':'generating',position,message:position?`知点正在依次回答，你在等待队列中排第 ${position} 位。可以停止等待，继续学习。`:'知点正在组织这一步的解释…'});},
@@ -9554,17 +9737,23 @@ async function handleApi(req, res, url) {
             ...(activeCycle?{supportCycleId:activeCycle.id,supportRound:activeCycle.rounds,helpOriginScene:activeCycle.sceneType,
               previousSupport:{message:boundedLearningText(activeCycle.content?.message,1600,true),nextStep:boundedLearningText(activeCycle.content?.nextStep,500,true)}}:{}),
             lastCompletedCheck:recentCheck?{checkId:recentCheck.checkId,sourceQuestionId:recentCheck.questionId,prompt:recentCheck.prompt,response:recentCheck.responseLabel,correctAnswer:recentCheck.correctLabel,explanation:recentCheck.explanation,status:recentCheck.status}:null,
-            scaffoldLevel:activeCycle?.plan?.knowledgeScaffoldLevel||(acceptedHere?life.supportLevel:null),
-            preferences:{maximumLevel:profile.maxSupportLevel||null,dose:profile.supportDose||null,format:profile.presentationFormat||null},
+            scaffoldLevel:activeCycle?.plan?.knowledgeScaffoldLevel||(acceptedHere?life.supportLevel:null)||profile.initialSupportLevel||null,
+            preferences:{initialLevel:profile.initialSupportLevel||null,maximumLevel:profile.maxSupportLevel||null,dose:profile.supportDose||null,format:profile.presentationFormat||null,supportFollowups:profile.supportFollowups},
             confirmedNeed:activeCycle?{need:activeCycle.need?.need,note:activeCycle.need?.note||''}:null,
             availableActions:['return_to_courseware','continue_conversation']};
         })()
       });}catch(error){generationError=error;}finally{clearInterval(heartbeat);res.removeListener('close',cancelRequest);activeRequests.delete(requestController);if(!activeRequests.size)activeAssistantModelRequests.delete(requestUser);}
       const withdrawn=threeArmStudy.get(requestUser)?.status==='withdrawn';
-      if(requestController.signal.aborted||res.destroyed||withdrawn){
+      const checkStarted=supportCycles.protects(requestUser,db.currentLearningGeneration(requestUser))
+        ||db.listProactivePolicyStates(requestUser,proactiveStudyConfig.experimentId).some(hasPendingProactiveCheck);
+      if(requestController.signal.aborted||res.destroyed||withdrawn||checkStarted){
         requestEvidence('cancelled',{queueMs:(executionStarted||Date.now())-requestStarted,executionMs:executionStarted?Date.now()-executionStarted:0,totalMs:Date.now()-requestStarted});
         if(quotaReserved)releaseAssistantQuota(auth.participant.id,requestedAt);await db.flush();
-        if(!res.destroyed&&!res.writableEnded){if(withdrawn)writeNdjson(res,{type:'error',code:'study_withdrawn',message:'本轮研究学习已结束。'});res.end();}return;
+        if(!res.destroyed&&!res.writableEnded){
+          if(withdrawn)writeNdjson(res,{type:'error',code:'study_withdrawn',message:'本轮学习已结束。'});
+          else if(checkStarted)writeNdjson(res,{type:'error',code:'independent_check_in_progress',message:'请先完成当前的独立检查。'});
+          res.end();
+        }return;
       }
       if(generationError||!generated){
         requestEvidence('failed',{failureCode:generationError?.code||generationError?.name||'ASSISTANT_GENERATION_FAILED',totalMs:Date.now()-requestStarted});
@@ -9766,7 +9955,7 @@ async function handleApi(req, res, url) {
           proactivePrompt: "",
           provider: generated.provider,
           quizSubmitted,
-          modelAudit: generated.modelAudit || null,
+          modelAudit: learnerModelAudit(generated.modelAudit) || null,
           createdAt: answeredAt
         },
         policy: generated.policy,
@@ -10830,7 +11019,7 @@ async function handleApi(req, res, url) {
 // 网关复用空闲连接两分钟；后端提前关闭会使思考后的提交偶发 502。
 const batchedAdmissionPaths = new Set([
   '/api/auth/register', '/api/auth/login', '/api/study/state',
-  '/api/study/confirm-defaults', '/api/study/survey', '/api/study/orientation', '/api/study/configuration-time',
+  '/api/study/confirm-defaults', '/api/study/calibrate', '/api/study/survey', '/api/study/orientation', '/api/study/configuration-time',
   '/api/learning/learner-preferences', '/api/learning/quiz/submit',
   '/api/learning/snapshot', '/api/learning/events', '/api/learning/assistant/intervention'
 ]);

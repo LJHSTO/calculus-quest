@@ -216,7 +216,7 @@ function shortAnswerReferenceText(question, result = {}) {
 }
 
 function renderQuestionReview({ question, result, index, unit }) {
-  if(/^fl-r\d+-(pre|post)-/.test(question.id))return '<div class="question-review" data-question-review><p>回答已保存。本次独立测量暂不显示分数和答案；简答题由评分者按量规复核。</p></div>';
+  if(/^fl-r\d+-(pre|post)-/.test(question.id))return '<div class="question-review" data-question-review><p>本题作答已保存。</p></div>';
   if(quizResponseIsOmitted(result.response))return '<div class="question-review" data-question-review>本题未作答，已单独记录。</div>';
   if (question.type === "short_answer" && result.response === "__unknown__") {
     return renderReviewBlock("你的回答", "我不会（0 分）") + renderAnalysisBlock(shortAnswerReferenceText(question, result));
@@ -430,6 +430,25 @@ function findNavTargets(unitId) {
   };
 }
 
+function firstLessonCalibrationCard(unit) {
+  const run=window.ThreeArmStudyUI?.run,submitted=state.submittedQuizzes||[];
+  if(unit.id!=='GH-01-K01-formative'||!submitted.includes(unit.id)||submitted.includes('GH-01-K02-formative')||!run?.editable||run.firstLessonCalibratedAt||run.status!=='active')return '';
+  return `<section class="first-lesson-calibration"><p>刚体验完第 1 课，知点的提醒节奏和讲法合你心意吗？</p>
+    <button type="button" class="button" data-calibration="keep">挺合适，继续第 2 课</button>
+    <button type="button" class="button soft" data-calibration="change">微调一下设置</button><span role="status"></span></section>`;
+}
+async function chooseFirstLessonCalibration(button) {
+  const card=button.closest('.first-lesson-calibration'),study=window.ThreeArmStudyUI;
+  for(const control of card.querySelectorAll('button'))control.disabled=true;
+  try {
+    if(button.dataset.calibration==='change')await window.LearnerSetup.open();
+    else {
+      study.setRun(await study.request('calibrate',{action:'keep'}));
+      if(getUnit()?.id==='GH-01-K01-formative')selectUnit('GH-01-K02');
+    }
+  } catch(error){card.querySelector('[role=status]').textContent=error.message;}
+  finally{for(const control of card.querySelectorAll('button'))control.disabled=false;}
+}
 function renderQuizPathNavigation(unit) {
   // Study posttests continue through the fixed review/survey action dock.
   // A generic adaptive-path spinner has no recommendation to await here.
@@ -448,6 +467,7 @@ function renderQuizPathNavigation(unit) {
         ? '<button class="button primary quiz-nav-btn" type="button" disabled>正在生成学习建议</button>'
         : '<button class="button primary quiz-nav-btn" type="button" disabled>当前路径已完成</button>';
   return `
+    ${firstLessonCalibrationCard(unit)}
     <div class="quiz-nav-buttons">
       <button class="button soft quiz-nav-btn" type="button" data-unit="${escapeHtml(prevId || "")}" ${prevId ? "" : "disabled"}>上一节</button>
       ${nextButton}
@@ -511,7 +531,7 @@ async function submitQuiz(unitId) {
     && !agenticUnitCompletionAllowed(unit.id)
   ) {
     feedback = document.querySelector(`#feedback-${unit.id}`);
-    if (feedback) feedback.textContent = "该测验当前仅供预览；接受学习建议后才能提交并记录本节。";
+    if (feedback) feedback.textContent = "先确认学习路径，就可以提交本节作答。";
     return;
   }
   const allQuestions = unit.scene.content.questions;
@@ -716,7 +736,7 @@ async function submitQuiz(unitId) {
     if (existingHint) existingHint.remove();
     const summaryQuestions = unit.adaptiveFormative ? questions : allQuestions;
     const summary = summarizeQuizAttempt(state.quizResults.filter((r) => r.unitId === unit.id), summaryQuestions);
-    const outcomeHtml = /^fl-r\d+-/.test(allQuestions[0]?.id||'')&&['pre','post'].includes(unit.assessmentPhase)?'回答已保存，答案与分数将在研究规定的反馈时间提供':quizOutcomeHtml(summary);
+    const outcomeHtml = /^fl-r\d+-/.test(allQuestions[0]?.id||'')&&['pre','post'].includes(unit.assessmentPhase)?'已保存全部作答':quizOutcomeHtml(summary);
     const isPost = unit.assessmentPhase === "post";
     if (isPre) {
       quizCard.insertAdjacentHTML("afterbegin", `<div class="quiz-encouragement-banner" id="quiz-top-banner-${unitId}">前测已提交：${outcomeHtml}。</div>`);

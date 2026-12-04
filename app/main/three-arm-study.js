@@ -50,7 +50,7 @@
   }
   let reviewMonitor=null;
   function stopReviewExposure(){reviewMonitor?.dispose();reviewMonitor=null;}
-  function modal(title){stopReviewExposure();dismissDetail();if(!dialog){dialog=el('dialog');dialog.id='three-arm-dialog';document.body.append(dialog);}dialog.oncancel=null;dialog.onclose=null;dialog.classList.remove('study-review-dialog','study-survey-dialog');delete dialog.dataset.consentForm;delete dialog.dataset.withdrawnRun;dialog.replaceChildren(el('h2',title));dialog.setAttribute('aria-label',title);return dialog;}
+  function modal(title){dialog?.reviewCleanup?.();dialog?.onclose?.();global.KnowledgeAssistant?.close?.();stopReviewExposure();dismissDetail();global.dispatchEvent(new CustomEvent('cq:knowledge-assistant-visibility',{detail:{open:false}}));document.querySelectorAll('#rehearsal-toolbar [role="status"],.task-response-status').forEach(n=>n.textContent='');if(!dialog){dialog=el('dialog');dialog.id='three-arm-dialog';document.body.append(dialog);}dialog.oncancel=null;dialog.onclose=null;dialog.classList.remove('study-review-dialog','study-survey-dialog');delete dialog.dataset.consentForm;delete dialog.dataset.withdrawnRun;dialog.replaceChildren(el('h2',title));dialog.setAttribute('aria-label',title);return dialog;}
   async function show(){const host=document.fullscreenElement||document.body;if(dialog.parentElement!==host)host.append(dialog);if(!dialog.open)dialog.showModal();dialog.scrollTop=0;}
   function showWithdrawal(){
     if(!run||run.status!=='withdrawn')return false;
@@ -92,6 +92,13 @@
     const at=minutes=>new Date(start+minutes*60000).toISOString();
     const configuration={revision:1,at:at(0),answers:Object.fromEntries(global.LearnerPreferences.dimensions.map(d=>[d.id,{value:d.default}]))};
     sample.configurationHistory=[configuration];sample.results=[];sample.example=true;
+    if(sample.reviewFactsPolicy==='unlinked-basic-facts'){
+      const points=sample.pendingStage?.points||['GH-01-K01','GH-01-K02','GH-01-K03'];
+      sample.results=points.flatMap(id=>[true,false].map((correct,j)=>({unitId:id+'-formative',questionId:getUnit(id+'-formative')?.scene?.content?.questions?.[j]?.id,correct,at:at(3+j)})));
+      sample.ordinary={answered:sample.results.length,scored:sample.results.length,correct:points.length};
+      if(!sample.basicSettings?.length)sample.basicSettings=global.LearnerPreferences.dimensions.map(d=>({id:d.id,short:d.short,valueLabel:d.options.find(o=>o[0]===d.default)?.[1]}));
+      sample.basicHelpCounts={proactiveShown:2,helpViewed:1,learnerAsked:1,checksCompleted:1};sample.phases=undefined;sample.configurationHistory=undefined;return sample;
+    }
     sample.phases=(sample.phases||[]).map((p,index)=>{
       if(index&&!sample.finalReview)return {...p,started:false,configuration:null,rounds:[],experiences:[],results:[],decision:null};
       const point=p.points[0],offset=index*12;
@@ -134,17 +141,18 @@
     let countdown=null,stopReviewTiming=()=>{};const stopCountdown=()=>{clearInterval(countdown);countdown=null;stopReviewTiming();};
     const heading=el('header');heading.className='study-review-heading';heading.append(d.querySelector('h2'),button('返回学习',()=>d.close()));d.append(heading);
     const linkedExperience=data.reviewFactsPolicy==='linked-help-experience';
+    const unlinkedBasic=data.reviewFactsPolicy==='unlinked-basic-facts'||(!run.linkedFeedback&&Array.isArray(data.basicSettings));
     const personalReview=linkedExperience||data.reviewFactsPolicy==='timeline-self-review';
-    if(global.LOCAL_REVIEW&&(!personalReview||run.linkedFeedback)){const preview=el('aside');preview.className='study-review-reading';preview.append(el('p',options.example?'示例经历 · 用于预览，不写入学习记录。':'正在查看本轮体验记录，也可以预览一段示例经历。'),button(options.example?'返回本轮实际记录':'查看示例回顾',()=>openReview({example:!options.example})));d.append(preview);}
+    if(global.LOCAL_REVIEW&&(!personalReview||run.linkedFeedback)){const preview=el('aside');preview.className='study-review-reading';preview.append(el('p',options.example?(unlinkedBasic?'示例记录 · 看看三类基础记录。':'示例经历 · 看看一轮帮助的完整经过。'):(unlinkedBasic?'正在查看本阶段的基础记录，也可以查看示例记录。':'正在查看本轮体验记录，也可以预览一段示例经历。')),button(options.example?'返回本轮实际记录':'查看示例回顾',()=>openReview({example:!options.example})));d.append(preview);}
     const selfReview=personalReview&&!run.linkedFeedback;
     if(selfReview){
       d.querySelector('h2').textContent='自己回顾一下';
       if(!data.reflection)d.append(el('p',data.pendingStage?'花一点时间想想刚学的三个知识点。哪一步做得顺？哪一步还想再试？':'回想今天学过的内容。哪一步现在可以自己完成？哪一步还想再练？'));
     }else{
-    d.append(el('p',data.pendingStage?`回顾“${data.pendingStage.title}”这段学习经历，再想想接下来怎样学。`:'这里汇总知识点检测记录；前测和后测按研究安排另行反馈。'));
+    d.append(el('p',data.pendingStage?`回顾“${data.pendingStage.title}”这段学习经历，再想想接下来怎样学。`:'看看这段学习的小测与帮助记录。'));
     const summary=el('section');summary.className='study-review-summary';
     summary.append(el('h3','每个知识点的答题情况'));
-    const pointIds=[...new Set((data.phases||[]).flatMap(p=>p.points||[]))];
+    const pointIds=[...new Set([...(data.finalReview?global.StudyStages.order:[]),...(data.phases||[]).flatMap(p=>p.points||[]),...(data.results||[]).map(r=>(r.unitId||'').replace(/-formative$/,''))].filter(Boolean))];
     const questionsByPoint = Object.fromEntries(pointIds.map(id => {
       const unit = typeof getUnit === 'function' ? getUnit(id + '-formative') : null;
       return [id, (unit?.scene?.content?.questions || []).map(q => q.id)];
@@ -163,8 +171,8 @@
       if(coreResults.length){const core=coreResults.filter(r=>r.point===p.id);const cell=el('td');
         if(core.length){const first=core[0],last=core.at(-1),mark=reviewVerdict(last.correct===true,last.correct===false?'需核对':last.completed===false?'探索中':'已完成');
           mark.prepend(last.requiredCount?`${last.stageCount}/${last.requiredCount} 项 · `:core.length+' 次 · ');cell.append(mark);
-          const details=last.activity?[last.activity,...(first.details||[]),...(last!==first?(last.details||[]):[])]:[`首次预测：${first.prediction}`,`比较了 ${first.comparisonCount} 个条件`,`核验：${first.verification}`,core.length>1?'最近核验：'+last.verification:''];
-          reviewDetail(mark,(unit?.label||p.id)+' · 核心互动',details.filter(Boolean));
+          if(!linkedExperience){const details=last.activity?[last.activity,...(first.details||[]),...(last!==first?(last.details||[]):[])]:[`首次预测：${first.prediction}`,`比较了 ${first.comparisonCount} 个条件`,`核验：${first.verification}`,core.length>1?'最近核验：'+last.verification:''];
+          reviewDetail(mark,(unit?.label||p.id)+' · 核心互动',details.filter(Boolean));}
         }else cell.textContent='尚未记录';row.append(cell);}
       const cells=el('td'),marks=el('span');marks.className='study-result-marks';
       const slots=p.slots.length?p.slots:[null,null];
@@ -172,11 +180,11 @@
         const record=slots[i],mark=reviewVerdict(record?.correct===true,!record?'未答':record.correct===false?'答错':'待评分');
         mark.prepend((i+1)+' ');mark.classList.add('study-result-mark');
         mark.dataset.result=record?.correct===true?'correct':record?.correct===false?'incorrect':'pending';
-        if(record&&personalReview)reviewDetail(mark,(unit?.label||p.id)+' · 第 '+(i+1)+' 题',attemptDetails(p.id,record,i));
+        if(record&&personalReview&&!linkedExperience)reviewDetail(mark,(unit?.label||p.id)+' · 第 '+(i+1)+' 题',attemptDetails(p.id,record,i));
         marks.append(mark);
       }
       cells.append(marks);row.append(cells,el('td',p.checks?`${p.correctChecks} / ${p.checks} 题答对`:'尚未检查'));body.append(row);
-    }table.append(body);if(availableQuestions)summary.append(table);if(!linkedExperience)d.append(summary);
+    }table.append(body);if(availableQuestions)summary.append(table);if(!linkedExperience&&!unlinkedBasic)d.append(summary);
     const matchedFacts=data.reviewFactsPolicy==='matched-facts-r26';
     if(matchedFacts){
       const views=el('div');views.className='study-review-views';
@@ -190,6 +198,7 @@
       }else views.append(records);
       d.append(views,commonReviewSummary(data));
     }else if(linkedExperience)d.append(helpExperienceReview(data,pointRows,summary));
+    else if(data.reviewFactsPolicy==='unlinked-basic-facts'||(!run.linkedFeedback&&data.basicSettings))d.append(unlinkedBasicReview(data,pointRows));
     else if(data.reviewFactsPolicy==='timeline-self-review')d.append(studyTimeline(data,pointRows));
     else if(data.linked)d.append(linkedReview(data));
     }
@@ -198,7 +207,8 @@
     const actions=el('footer');actions.className='study-review-actions';
     if(data.reflection&&data.reviewWindow){
       if(data.pendingStage)seenReviews.add(run.id+data.pendingStage.id);
-      structuredReview(d,actions,data,stopCountdown,fn=>{countdown=fn;});
+      if(data.reviewWindow?.timingPolicy==='card-review-visible-r46') cardReview(d,actions,data,stopCountdown,fn=>{countdown=fn;});
+      else structuredReview(d,actions,data,stopCountdown,fn=>{countdown=fn;});
     }else if(data.pendingStage){
       seenReviews.add(run.id+data.pendingStage.id);
       const draftSlot='review:'+data.pendingStage.id,answers=formDraft(draftSlot,{stage:data.pendingStage.id});
@@ -344,6 +354,49 @@
     queueMicrotask(()=>pulse(!document.hidden&&d.open));
     tick();setTimer(setInterval(()=>{if(!d.open){disposeTiming();stop();return;}tick();if(++beats%16===0&&!document.hidden)pulse(true);},250));
     actions.prepend(timer,status,save);
+  }
+  function cardReview(d,actions,data,stop,setTimer){
+    const stage=data.reflection.stage,slot='card-review:'+stage,form=formDraft(slot,{decision:null,reason:''});
+    const area=el('section');area.className='study-card-review';const editable=Boolean(data.reflection.decisionRequired);
+    area.append(el('h3',stage==='final'&&editable?'回顾完这两阶段学习，如果接下来继续学下一章，你会怎样安排知点？':data.pendingStage?'准备进入下一阶段':'完成这次学习回顾'));
+    if(editable){
+      if(stage==='final'&&!form.decision)form.decision='keep';
+      const cards=el('div');cards.className='study-decision-cards';cards.setAttribute('role','radiogroup');
+      for(const [value,label] of (stage==='final'?[['keep','保持当前设置进入问卷'],['change','再调一下我理想的设置']]:[['keep','先保持当前设置，进入下一阶段'],['change','调整部分设置后再进入下一阶段']])){
+        const b=button(label,()=>{form.decision=value;for(const x of cards.children){const selected=x.dataset.value===value;x.classList.toggle('is-selected',selected);x.setAttribute('aria-checked',String(selected));}});b.dataset.value=value;b.setAttribute('role','radio');b.classList.toggle('is-selected',form.decision===value);b.setAttribute('aria-checked',String(form.decision===value));cards.append(b);
+      }
+      const note=el('input');note.placeholder='选填：记一句调整想法';note.maxLength=1000;note.value=form.reason||'';
+      const tags=el('div');tags.className='study-quick-tags';
+      const sync=()=>{for(const b of tags.children){const active=note.value.split('；').includes(b.textContent);b.classList.toggle('is-active',active);b.setAttribute('aria-pressed',String(active));}};
+      for(const text of ['目前节奏刚刚好','想让知点更早提醒我','希望减少打断','想要更细的步骤或例子','想换个帮助显示位置'])tags.append(button(text,()=>{const chosen=new Set(note.value.split('；').filter(Boolean));chosen.has(text)?chosen.delete(text):chosen.add(text);note.value=[...chosen].join('；');form.reason=note.value;sync();}));
+      note.oninput=()=>{form.reason=note.value;sync();};sync();area.append(cards,tags,note);
+    }
+    d.append(area);const timer=el('p');timer.className='study-review-timer';timer.setAttribute('role','status');
+    const sessionId=crypto.randomUUID();let remaining=data.reviewWindow.remainingSeconds||0,last=Date.now(),disposed=false,beats=0,timingQueue=Promise.resolve();
+    let confirmedReady=remaining===0||data.reviewWindow.secondsUntilCutoff===0,saving=false;
+    const save=button(data.pendingStage?'确认并继续下一阶段':'完成回顾并进入问卷',async()=>{
+      if(editable&&!form.decision){timer.textContent='请选择保持或调整设置。';return;}
+      if(saving||!confirmedReady)return;
+      saving=true;save.disabled=true;
+      try{await timingQueue;setRun(await request('review',{stage,decision:form.decision,reason:form.reason}));clearDraft(slot);dispose(false);stop();d.close();
+        if(run.pendingConfiguration||(data.pendingStage&&form.decision==='change')){pendingUnit=pendingUnit||data.pendingStage?.next||null;await global.LearnerSetup.open();}
+        else if(data.finalReview||stage==='final')await openSurvey('final');
+        else {const target=pendingUnit||data.pendingStage?.next;pendingUnit=null;if(target&&typeof selectUnit==='function')selectUnit(target);}
+      }catch(error){saving=false;save.disabled=!confirmedReady;timer.textContent=error.message;}
+    });
+    const tick=()=>{const now=Date.now();if(!document.hidden&&d.open)remaining=Math.max(0,remaining-(now-last)/1000);last=now;timer.textContent=confirmedReady?'可以继续。':remaining>0?`请继续阅读，还需 ${Math.ceil(remaining)} 秒。`:'正在确认阅读时间…';save.disabled=saving||!confirmedReady;};
+    const pulse=(visible=!document.hidden&&d.open)=>{
+      if(disposed||saving)return timingQueue;
+      const draft={answers:{},decision:form.decision,reason:form.reason};
+      timingQueue=timingQueue.then(async()=>{
+        try{const w=await request('review-pulse',{stage,sessionId,visible,draft});if(!disposed){remaining=w.remainingSeconds;confirmedReady=remaining===0||w.secondsUntilCutoff===0;last=Date.now();tick();}}
+        catch(error){if(!disposed)timer.textContent=error.message;}
+      });return timingQueue;
+    };
+    const visibility=()=>{last=Date.now();pulse();};
+    const dispose=(recordExit=true)=>{if(disposed)return;if(recordExit)pulse(false);disposed=true;document.removeEventListener('visibilitychange',visibility);d.removeEventListener('close',dispose);d.reviewCleanup=null;};
+    document.addEventListener('visibilitychange',visibility);d.reviewCleanup=()=>{dispose();stop();};d.addEventListener('close',dispose,{once:true});
+    actions.prepend(timer,save);tick();queueMicrotask(pulse);setTimer(setInterval(()=>{if(!d.open){dispose();stop();return;}tick();if(++beats%5===0)pulse();},1000));
   }
   function resultRow(label,rows,afterHelp=new Set()){
     const row=el('div');row.className='study-result-row';row.append(el('span',label));
@@ -529,24 +582,38 @@
     }
     return list;
   }
+  const {windowLabels:calibrationLabels,focusLabels}=global.LearnerPreferences;
   function helpExperienceReview(data,pointRows,summary){
     const section=el('section');
     section.dataset.linkedFeedback='experience';
     section.className='help-experience-review';
-    section.append(el('h3','我的帮助经历'),el('p','选择一次经历，看看当时为什么出现帮助、你怎样回应，以及后来能否继续自己做。紫色条目是这一轮对应的设置，点按可以查看含义。'));
     const history=data.configurationHistory||[];
     const rounds=global.ReviewEvidence.rounds(data).filter(global.ReviewEvidence.isReviewable);
     const pointName=r=>(typeof getUnit==='function'&&getUnit(r.scope)?.label)||'这个知识点';
-    const counts=el('div');counts.className='help-experience-counts';
-    const count=(label,n)=>{const x=el('div');x.append(el('strong',String(n)),el('span',label));return x;};
-    counts.append(count('知点主动出现',rounds.filter(r=>r.initiator!=='learner').length),count('我主动提问',rounds.filter(r=>r.initiator==='learner').length),count('帮助后独立检查',rounds.filter(r=>['correct','incorrect'].includes(r.check)).length));
-    section.append(counts);
+    const correct=pointRows.reduce((n,p)=>n+p.correct,0),total=pointRows.reduce((n,p)=>n+p.first.filter(r=>typeof r.correct==='boolean').length,0);
+    const proactiveCount=rounds.filter(r=>r.initiator!=='learner').length,checksPassed=rounds.filter(r=>r.check==='correct').length;
+    const answers=history.at(-1)?.answers||{},value=id=>answers[id]?.value;
+    const declines=rounds.filter(r=>['declined','postponed'].includes(r.response)).length;
+    let insight='回想最近一次提醒，你当时想继续自己试，还是想听知点再讲一步？';
+    if(total>0&&correct<total&&value('D1')==='cautious'&&proactiveCount<=1)insight='小测里还有没弄清的地方，可以试试“有明确线索就提醒”，让知点在下一阶段更早陪你看清卡点。';
+    else if(declines>=2&&(value('D2')==='boundary'||value('D5')==='cue'))insight='你有几次选择先自己试。下次可以把两次提醒隔久一点，给自己多留些时间。';
+    else if(value('D3')==='hint'&&rounds.some(r=>r.response==='accepted')&&(correct<total||rounds.some(r=>r.check==='incorrect')))insight='关键线索之后还有值得再练的地方，可以试试“拆成小步骤引导”或“先看一个直观例子”。';
+    if(value('D1')==='selective')insight='你选了小失误快提醒、概念先留白。算错或看漏时可以马上核对，概念判断先自己再试一次。';
+    if(value('D6')==='adaptive')insight+=' 小失误点到即止，遇到难点可以再拆一步。';
+    const selectiveRounds=rounds.filter(r=>r.initiator!=='learner' && global.ReviewEvidence.configurationAt(r,history)?.answers?.D1?.value==='selective');
+    const seenFocus=['slip','concept','dwell'].map(focus=>[focus,selectiveRounds.filter(r=>r.errorFocus===focus).length]).filter(([,n])=>n);
+    if(seenFocus.length)insight+=' 选用这个提醒节奏时，你遇到过'+seenFocus.map(([focus,n])=>`${n} 次${focusLabels[focus]}提醒`).join('、')+'。';
+    const changes=el('details');changes.className='help-saved-config';changes.append(el('summary','我的设置记录'));
+    for(const item of data.configurationTrajectory||history)changes.append(el('p',`${calibrationLabels[item.windowKind]||'保存设置'} · ${reviewTime(item.at)}${item.action==='keep'?' · 保持设置':''}`));
+    const hero=el('section');hero.className='study-review-hero';hero.append(el('h3','本阶段学习与帮助小结'));
+    const stats=el('div');stats.className='study-review-stat-row';for(const text of [`本阶段检测答对 ${correct} / ${total} 题`,`知点主动陪伴 ${proactiveCount} 次`,`辅导后独立巩固过关 ${checksPassed} 次`])stats.append(el('span',text));
+    const advice=el('div');advice.className='study-review-insight';advice.append(el('h4','💡 一眼看懂设置怎么影响了这一段'),el('p',insight));hero.append(stats,advice);section.append(hero,changes);
     if(!rounds.length){
-      section.append(summary);
-      section.append(el('p','这段学习没有可回顾的帮助记录。下表列出了各知识点的首次作答。'));
-      if(history.length)section.append(configurationList(history.at(-1)));
-      return section;
+      const quiet=el('section');quiet.className='study-review-zero-state';quiet.append(el('h4','这一段，知点安静陪你学习'),el('p','按当前的提醒与授权设置，这一段还没有展开帮助。需要时，你随时可以主动问知点。'));
+      if(history.length)quiet.append(configurationList(history.at(-1)));
+      section.append(summary,quiet);return section;
     }
+    section.append(el('h3','每次帮助的完整经过'));
     const layout=el('div');layout.className='help-experience-layout';
     const sidebar=el('aside');sidebar.className='help-experience-sidebar';summary.classList.add('help-experience-results');
     sidebar.append(summary,el('h4','每次帮助'));
@@ -568,9 +635,9 @@
       const name=el('h4',pointName(round));
       title.append(el('span','第 '+(index+1)+' 次互动 · '+reviewTime(round.at)),name,el('p',round.initiator==='learner'?'我主动发起的讨论':[reviewPurpose[round.purpose]||'知点主动帮助',sceneNames[round.sceneType]||'学习活动'].join(' · ')));
       pane.replaceChildren(title);
-      const journey=el('ol');journey.className='help-experience-journey';
+      const journey=el('ol');journey.className='help-experience-journey study-episode-flow';
       const addStep=(number,title,at)=>{
-        const step=el('li');step.dataset.round=round.id;
+        const step=el('li');step.dataset.round=round.id;step.className='study-episode-step';
         const marker=el('span',String(number));marker.className='help-journey-number';marker.setAttribute('aria-hidden','true');
         const heading=el('div');heading.className='help-journey-heading';heading.append(el('h5',title));
         if(at){const time=el('time',reviewTime(at));time.dateTime=at;heading.append(time);}
@@ -589,65 +656,35 @@
         }
         return row;
       };
-      // Pair the explanation with the precise attempt that prompted the
-      // intervention. Do not guess a related question from time alone.
-      const original=round.triggerQuestion;
-      const first=point?.first.find(r=>r.questionId===(original?.id||round.questionId)&&Date.parse(r.at)<=Date.parse(round.at));
-      const start=addStep(1,'当时在做什么',first?.at);
-      if(original?.text||first){
-        const question=el('div');question.className='help-journey-question';
-        const index=point?.slots.indexOf(first)??-1;
-        question.append(el('span',index>=0?'检测第 '+(index+1)+' 题':'当时的题目'));
-        const details=first?attemptDetails(round.scope,first,Math.max(0,index)):[original.text,original.response?'你的回答：'+original.response:''];
-        question.append(el('p',original?.text||details[0]));
-        if(original?.response||first)question.append(el('p',first?details[1]:'我的回答：'+original.response));
-        if(first){const status=reviewVerdict(first.correct===true,first.correct===false?'首次答错':'待评分','strong');if(first.correct===true)status.prepend('首次作答 · ');status.dataset.result=first.correct===true?'correct':first.correct===false?'incorrect':'pending';question.append(status);}
-        start.append(question);
-      }else start.append(el('p',round.initiator==='learner'?'学习过程中，我想弄清眼前的任务。':(sceneNames[round.sceneType]||'学习活动')+' · '+pointName(round)));
-      if(round.trigger?.signal||round.triggerText)start.append(el('p',round.trigger?.signal||round.triggerText));
-      const intervention=addStep(2,round.initiator==='learner'?'我主动打开知点':'知点怎样出现',round.offerSeenAt||round.at);
+      const start=addStep(1,'① 当时卡点',round.at);
+      start.append(el('p',round.initiator==='learner'?'我主动提出了问题。':(focusLabels[round.errorFocus]||sceneNames[round.sceneType]||'学习活动')));
+      const intervention=addStep(2,'② 起作用的设置 → 知点出现方式',round.offerSeenAt||round.at);
       if(round.initiator!=='learner'){
         intervention.append(configurationTags(['D1','D2']));
         if(round.trigger?.timing)intervention.append(el('p',round.trigger.timing+'，知点根据这次学习记录提供帮助。'));
         intervention.append(configurationTags(['D4','D5']));
-        const appearance=round.initiator==='agent_cue'?'知点直接显示知识提示':(round.invitation||'知点先询问要不要帮助');
+        const appearance=round.initiator==='agent_cue'?'知点直接显示知识提示':'知点先询问要不要帮助';
         intervention.append(el('p',appearance));
       }else intervention.append(el('p','这一轮从我的提问开始。'));
-      const exchange=addStep(3,'我的回应与知点的帮助',round.responseAt||round.helpSeenAt);
+      const exchange=addStep(3,'③ 我的回应与关键提示',round.responseAt||round.helpSeenAt);
       exchange.append(configurationTags(['D3','D6']));
-      const messages=[];
-      if(round.initiator!=='learner'&&round.initiator!=='agent_cue'){
-        const response={accepted:'我选择接受这次帮助',declined:'我选择先自己做',postponed:'我选择稍后再看',paused:'我关闭了本知识点的主动提醒',disabled:'我关闭了主动提醒',pending:'我还没有选择',no_response:'我没有回应'}[round.response];
-        if(response)messages.push({role:'user',action:true,at:round.responseAt||round.offerSeenAt||round.at,text:response});
-      }else if(round.initiator==='agent_cue'&&['declined','postponed','paused','disabled'].includes(round.response)){
-        messages.push({role:'user',action:true,at:round.responseAt,text:{declined:'我收起了提示',postponed:'我选择稍后再看',paused:'我关闭了本知识点的主动提醒',disabled:'我关闭了主动提醒'}[round.response]});
-      }
-      for(const c of round.helpContents||[])if(c.text)messages.push({role:'assistant',at:c.at,text:c.text,kind:c.qualification});
-      if(!round.helpContents?.length&&round.helpSeenAt&&round.helpExcerpt)messages.push({role:'assistant',at:round.helpSeenAt,text:round.helpExcerpt});
-      messages.push(...(round.dialogue||[]));
-      for(const a of round.actions||[])messages.push({role:'user',action:true,at:a.at,text:a.label});
-      if(messages.length)exchange.append(reviewDialogue(messages.sort((a,b)=>(Date.parse(a.at)||0)-(Date.parse(b.at)||0))));
-      else exchange.append(el('p','这一轮没有留下进一步的对话。'));
-      if(!round.helpSeenAt&&!round.helpContents?.length&&['declined','postponed','paused','disabled','no_response','pending'].includes(round.response)&&round.initiator!=='learner')exchange.append(el('p','这次没有进入讲解。'));
-      const result=addStep(4,'后来我自己做得怎么样',round.checkAt);
+      const response={accepted:'我接受了帮助',acknowledged:'我收起了提示',declined:'我选择先自己试',postponed:'我选择稍后再看',pending:'我还没有选择',paused:'我暂停了这个知识点的提醒',disabled:'我关闭了主动提醒'}[round.response];
+      if(response)exchange.append(el('p',response+'。'));
+      if(round.helpSeenAt)exchange.append(el('p','我看过这一轮的讲解。'));
+      if(round.supportFollowups===0 && round.errorFocus==='slip' && config?.answers?.D6?.value==='adaptive')exchange.append(el('p','这次是细节核对。知点讲到这里，我可以回到课件试一试。'));
+      else if(round.supportFollowups===1)exchange.append(el('p','看完提示后，我可以再拆一步或看个例子。'));
+      for(const action of round.actions||[])if(action.label)exchange.append(el('p',action.label));
+      if(round.followups)exchange.append(el('p',`我又追问了 ${round.followups} 次。`));
+      const result=addStep(4,'④ 后来我自己做得怎么样',round.checkAt);
       const verdict=el('div');verdict.className='help-journey-verdict';verdict.dataset.result=round.check||'none';
       const labels={correct:'独立检查答对了',incorrect:'独立检查还没有答对',skipped:'这次选择暂不检查',none:'这次没有独立检查记录'};
       verdict.append(reviewVerdict(round.check==='correct',labels[round.check]||labels.none,'strong'));
-      if(round.checkDetails?.prompt)verdict.append(el('p',round.checkDetails.prompt));
-      if(round.checkDetails?.response)verdict.append(el('p','我的回答：'+round.checkDetails.response));
       result.append(verdict);
       const later=global.ReviewEvidence.nextFormative(round,data,point?.first||[]);
-      if(later){
-        const laterIndex=point.slots.indexOf(later),details=attemptDetails(round.scope,later,Math.max(0,laterIndex));
-        const follow=el('details');follow.className='help-later-result';
-        const heading=el('summary','随后提交的知识点检测 · ');
-        heading.append(reviewVerdict(later.correct===true,later.correct===false?'答错':'待评分'));
-        follow.append(heading,...details.map(s=>el('p',s)));
-        result.append(follow);
-      }
-      pane.append(journey);
+      if(later)result.append(el('p','随后提交的知识点检测 · '+(later.correct===true?'答对':later.correct===false?'答错':'待评分')));
+      const takeaway=el('p','💡 给下一阶段的参考：'+(round.check==='correct'?'这次提示后，你独立完成了检查，可以继续用这个节奏试一试。':round.check==='incorrect'||later?.correct===false?'下次可以请知点多拆一步，再用一道小题确认。':'需要帮助时，继续按自己的节奏提问。'));takeaway.className='study-episode-takeaway';pane.append(journey,takeaway);
       if(config){
-        const saved=el('details');saved.className='help-saved-config';saved.append(el('summary','查看当时完整的六项设置 · '+reviewTime(config.at)),configurationList(config));pane.append(saved);
+        const saved=el('details');saved.className='help-saved-config';saved.append(el('summary',(calibrationLabels[config.windowKind]||'当时的设置')+' · 查看六项设置 · '+reviewTime(config.at)),configurationList(config));pane.append(saved);
       }else pane.append(el('p','这轮帮助未找到对应的设置记录。'));
       reviewMonitor?.watch(exchange.querySelector('.review-chat-body')||exchange.querySelector('p')||exchange,{
         key:round.id,valid:()=>dialog.open&&section.isConnected,
@@ -659,7 +696,7 @@
       const card=el('button');card.type='button';card.dataset.round=round.id;
       const status=round.initiator==='learner'?'主动提问':{declined:'拒绝帮助',postponed:'稍后再看',accepted:'接受帮助',paused:'关闭本知识点提醒',disabled:'关闭主动提醒'}[round.response]||(round.initiator==='agent_cue'?'直接提示':round.response==='pending'?'等待回应':'没有回应');
       const hint=round.check==='correct'?'独立检查答对':round.check==='incorrect'?'独立检查答错':round.check==='skipped'?'暂不检查':'';
-      card.append(el('span',(i+1)+' · '+reviewTime(round.at)),el('strong',pointName(round)),el('small',[(round.initiator==='learner'?'主动提问':reviewPurpose[round.purpose]),status,hint].filter(Boolean).join(' · ')));
+      card.append(el('span',(i+1)+' · '+reviewTime(round.at)),el('strong',pointName(round)),el('small',[(round.initiator==='learner'?'主动提问':reviewPurpose[round.purpose]),focusLabels[round.errorFocus],status,hint].filter(Boolean).join(' · ')));
       card.onclick=()=>select(round,i,true);nav.append(card);
     }
     sidebar.append(nav);layout.append(sidebar,pane);section.append(layout);
@@ -667,12 +704,20 @@
     const index=first===-1?0:first;select(rounds[index],index);
     return section;
   }
+  function unlinkedBasicReview(data,pointRows){
+    const wrap=el('section');wrap.className='study-unlinked-grid';
+    const quiz=el('article');quiz.append(el('h3','一、本阶段各课小测记录'),el('p',`答对 ${data.ordinary?.correct||0} / ${data.ordinary?.scored||0} 题`));
+    for(const row of pointRows)quiz.append(resultRow((typeof getUnit==='function'&&getUnit(row.id)?.label)||row.id,row.first||row.slots||[]));
+    const counts=el('article');counts.append(el('h3','二、本阶段帮助使用次数统计'));for(const [k,label] of [['proactiveShown','知点主动提醒次数'],['helpViewed','实际查看帮助次数'],['learnerAsked','主动提问次数'],['checksCompleted','完成巩固检查次数']])counts.append(el('p',`${label}：${data.basicHelpCounts?.[k]||0}`));
+    if(data.finalReview)for(const phase of data.basicPhases||[])counts.append(el('small',`${phase.id==='S1'?'前':'后'}三课共看到 ${phase.proactiveShown} 次主动提醒。 `));
+    const settings=el('article');settings.append(el('h3','三、当前使用的六项设置'));const list=el('div');list.className='study-setting-pills';for(const item of data.basicSettings||[])list.append(el('span',`${item.short}：${item.valueLabel}`));settings.append(list);wrap.append(quiz,counts,settings);return wrap;
+  }
   function studyTimeline(data,pointRows){
     const section=el('section');section.dataset.linkedFeedback='timeline';
     section.append(el('h3','我的学习时间轴'),el('p','从上往下读。指向时间可看操作详情，同一轮帮助会一起亮起。手机点按，键盘用 Tab 查看。'));
     const events=[],history=data.configurationHistory||[];
     const add=(at,actor,title,detail,extra,details=[],roundId='')=>{if(Number.isFinite(Date.parse(at)))events.push({at,actor,title,detail,extra,details,roundId});};
-    history.forEach(c=>add(c.at,c.windowKind==='common_baseline'?'系统':'我',c.windowKind==='common_baseline'?'启用共同默认设置':'保存六项帮助设置','',()=>configurationList(c)));
+    history.forEach(c=>add(c.at,c.windowKind==='common_baseline'?'系统':'我',calibrationLabels[c.windowKind]||'保存六项帮助设置','',()=>configurationList(c)));
     const rounds=global.ReviewEvidence.rounds(data).filter(global.ReviewEvidence.isReviewable);
     rounds.forEach((r,i)=>{
       const point=(typeof getUnit==='function'&&getUnit(r.scope)?.label)||'当前知识点';
@@ -783,13 +828,13 @@
     if(data.run)setRun(data.run);
     if(stage==='baseline'&&run&&!run.consentReceiptHash&&!global.LOCAL_REVIEW){await openEnrollment();return;}
     if(data.saved&&!global.LOCAL_REVIEW){if(stage==='baseline')await global.LearnerSetup.resumePreparation();else await openTasks();return;}
-    if(stage==='final'&&run.pendingConfiguration?.stage==='final'&&!global.LOCAL_REVIEW){dialog?.close();await global.LearnerSetup.open();return;}
+    if(stage==='final'&&run.pendingConfiguration?.stage==='final'){dialog?.close();await global.LearnerSetup.open();return;}
     if(stage==='final'&&!run.finalReviewAt&&!global.LOCAL_REVIEW){await openReview();return;}
     const answers=formDraft('survey:'+stage,data.saved?.answers||{});
     const consent=stage==='baseline'?await request('consent'):null;
     const d=modal(stage==='baseline'?'学习前问卷':stage==='followup'?'三天后 · 简短随访':'当天结束 · 学习体验');
     d.classList.add('study-survey-dialog');
-    if(consent?.receipt){const signed=el('details');signed.append(el('summary','知情同意（已签署，可查看或保存副本）'));renderConsent(signed,consent.receipt.document,consent.receipt);d.append(signed);}
+    if(consent?.receipt){const signed=el('details');signed.append(el('summary',consent.receipt.signatureMethod==='synthetic_team_receipt'?'查看参与确认':'知情同意（已签署，可查看或保存副本）'));renderConsent(signed,consent.receipt.document,consent.receipt);d.append(signed);}
     if(stage==='baseline'&&run?.previousRunId)d.append(el('p','这是新开始的一轮学习。此前的答题、笔记与设置仍保留在上一轮记录中。'));
     const baselineIntro=data.items.some(q=>q.code==='B07')
       ?'请按现在的经验和想法填写。先回想过去 30 天使用 AI 的情况，再回答独立做题、借助 AI 学习时的把握，以及你对主动帮助的预期。'
@@ -802,6 +847,7 @@
       if(q.type==='text'){textQuestion(d,q,answers);continue;}
       if(q.type==='multi_choice'){multiChoice(d,q,answers);continue;}
       const choices=q.type==='choice'?q.options:q.responseLabels||null;
+      if(q.allowNotApplicable!==true&&answers[q.id]==='unknown')delete answers[q.id];
       const field=rating(d,q.id,q.text+(choices?'':'（'+q.scale+'）'),answers,choices,q.allowNotApplicable?q.notApplicableLabel:null,q.notApplicableValue);
       if(q.type!=='choice'&&(choices?.length??5)===5)field.classList.add('study-five-point');
     }
@@ -917,7 +963,7 @@
   }
   function renderConsent(parent,doc,receipt){
     if(receipt?.signatureMethod==='verified_wjx'){parent.append(el('p','已在问卷星完成签署。主试核验时间：'+new Date(receipt.verifiedAt).toLocaleString('zh-CN')+'。'),el('p','同意书版本：'+doc.version));return;}
-    if(receipt?.signatureMethod==='synthetic_team_receipt'){parent.append(el('p','这是团队内部学习测试记录。'));return;}
+    if(receipt?.signatureMethod==='synthetic_team_receipt'){parent.append(el('p','已确认进入本次学习。'));return;}
     if(receipt?.signatureMethod==='rehearsal_only'){parent.append(el('p','当前为审核体验。'));return;}
     for(const [heading,text] of doc.sections){const section=el('section');section.append(el('h3',heading),el('p',text));parent.append(section);}
     parent.append(el('small','同意书版本：'+doc.version));
@@ -934,7 +980,7 @@
     d.querySelector('h2').textContent=window.CQ_TEAM_CHANNEL==='sequence'?'学习前问卷':preview?'体验学习前问卷':linkedRegistration?'参与确认与学习前问卷':'凭 CQ 编号进入实验';
     d.append(el('p',window.CQ_TEAM_CHANNEL==='sequence'?'请按平时的方式学习。遇到困难时，可以问知点，也可以先自己试。':preview?'使用体验账号熟悉这段流程。':linkedRegistration?'报名编号已在注册时核验。请完成参与确认和学习前问卷。':'已在问卷星签署并收到编号的同学，请输入主试发给你的编号。'));
     if(linkedRegistration && window.CQ_TEAM_CHANNEL==='sequence' && state.participant?.nickname){
-      d.append(el('p','你的测试登录编号是 '+state.participant.nickname+'。保存这个编号，下次可以用它和刚设置的密码继续。'));
+      d.append(el('p','你的登录编号是 '+state.participant.nickname+'。保存这个编号，下次可以用它和刚设置的密码继续。'));
     }
     if(!preview&&!linkedRegistration){code.name='cqCode';code.autocomplete='off';code.maxLength=32;code.required=true;label.append(code);form.append(label);}
     const enter=button(preview?'进入体验':linkedRegistration?'确认并继续':'核对编号并继续',async()=>{
@@ -1060,9 +1106,9 @@
       if(crossing&&!gateEffort(crossing.id,unit.id))return false;
     }
     const pending=stages.reviews.find(s=>s.id===run.pendingConfiguration?.stage);if(pending&&stages.crosses(pending,unit.id)){pendingUnit=unit.id;global.LearnerSetup.open();return false;}const required=stages.reviews.find(s=>s.points.every(id=>state.submittedQuizzes?.includes(id+'-formative'))&&!(run.reviewedStages||[]).includes(s.id)&&stages.crosses(s,unit.id));if(!required)return true;pendingUnit=unit.id;if(!dialog?.open)openReview().catch(()=>{});return false;}
-  function resumeAfterConfiguration(stage){
+  async function resumeAfterConfiguration(stage){
     if(!run||run.pendingConfiguration)return;
-    if(run.finalReviewAt&&!run.finalSurveyAt){openSurvey('final');return;}
+    if(run.finalReviewAt&&!run.finalSurveyAt){await openSurvey('final');return;}
     const target=pendingUnit||global.StudyStages.reviews.find(r=>r.id===stage)?.next;
     pendingUnit=null;
     if(target)selectUnit(target);

@@ -485,7 +485,8 @@ function analyticsTrack(eventType, payload = {}) {
       pathIndex: state.analytics?.path?.length || 0,
       ...(payload.context || {})
     },
-    data: payload.data || {}
+    data: ['unit_enter','repeat_unit_enter'].includes(eventType) && unit?.type==='knowledge'
+      ? {...payload.data,sceneType:document.querySelector('.core-learning-workspace')?.dataset.classroomSurface==='interactive'?meta.sceneType:'slide'} : payload.data || {}
   };
   event.eventId = payload.eventId || `${event.sessionId}:${sequenceIndex}`;
   if (eventType === "switch_view" && event.data?.to) {

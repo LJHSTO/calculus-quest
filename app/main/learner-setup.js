@@ -1,7 +1,7 @@
 (function(global){
   'use strict';
   const C=global.LearnerPreferences;
-  let dialog=null,pilot=null,record=null,answers=C.defaults(),step=0,busy=false,started=0,owner='',message='',mode='preferences',enabled=false,lastFocus=null;
+  let dialog=null,pilot=null,record=null,answers=C.defaults(),step=0,busy=false,started=0,owner='',message='',mode='preferences',enabled=false,lastFocus=null,initialAnswersJson='';
   const drafts={};
   let configurationWindow=null,selectionSource='reviewed_choices',lastStep='';
   let preparation=null,refreshing=null,routing=false,currentGeneration=null,posttestComplete=false;
@@ -67,7 +67,15 @@
     renderGuide();
     // Preparing is resumed by explicit journey buttons; result pages never auto-close.
   }
-  async function show(){if(!dialog){dialog=el('dialog');dialog.id='learner-setup';dialog.setAttribute('aria-labelledby','learner-setup-title');dialog.addEventListener('cancel',e=>{e.preventDefault();leave();});dialog.addEventListener('close',()=>{if(!dialog.open&&configurationClock?.shown)stopConfigurationTiming();});}
+  const hasUnsavedPreferenceEdits=()=>mode==='preferences'&&initialAnswersJson!==JSON.stringify(answers);
+  function handleCancel(event){
+    event.preventDefault();
+    const required=study&&!preparation?.rehearsal&&(!study.configuredAt||study.pendingConfiguration);
+    if(required&&['fixed','preferences'].includes(mode))return;
+    if(hasUnsavedPreferenceEdits()&&!window.confirm('当前有未保存的设置修改，确定要先关闭设置窗口吗？'))return;
+    leave();
+  }
+  async function show(){if(!dialog){dialog=el('dialog');dialog.id='learner-setup';dialog.setAttribute('aria-labelledby','learner-setup-title');dialog.addEventListener('cancel',handleCancel);dialog.addEventListener('close',()=>{if(!dialog.open&&configurationClock?.shown)stopConfigurationTiming();});}
     const host=document.fullscreenElement||document.body;if(dialog.parentElement!==host)host.append(dialog);
     lastFocus=document.activeElement;draw();if(!dialog.open)dialog.showModal();if(configurationClock&&['fixed','preferences'].includes(mode))configurationClock.shown=true;dialog.querySelector('h2')?.focus();}
   function leave(){savePreferenceDraft();dialog.close();if((preparation?.required&&preparation.stage!=='ready'||pilot?.enrollment?.status==='active'&&pilot.enrollment.stage!=='ready')&&typeof switchView==='function')switchView('home');lastFocus?.focus?.();}
@@ -92,7 +100,7 @@
     }
     if(preparation?.required&&preparation.stage==='pretest'){mode='pretest';show();return;}
     if(pilot?.enrollment?.studyDesign==='learner-configurable-20-v1'&&pilot.enrollment.status==='active'&&pilot.enrollment.stage==='baseline'){openPilot(pilot);return;}
-    mode='preferences';answers=hasSavedPreferences()?structuredClone(record.answers):C.defaults();if(experimental()&&answers.D5.value==='request'){answers.D5={value:'ask',reason:'',note:''};}step=0;selectionSource='reviewed_choices';lastStep='';started=Date.now();restorePreferenceDraft();if(!isCurrent())return;show();if(enabled)await startConfigurationTiming(isCurrent);}
+    mode='preferences';answers=hasSavedPreferences()?structuredClone(record.answers):C.defaults();if(experimental()&&answers.D5.value==='request'){answers.D5={value:'ask',reason:'',note:''};}step=0;selectionSource='reviewed_choices';lastStep='';started=Date.now();restorePreferenceDraft();initialAnswersJson=JSON.stringify(answers);if(!isCurrent())return;show();if(enabled)await startConfigurationTiming(isCurrent);}
   async function openPilot(p,isCurrent=()=>true){if(!isCurrent())return;pilot=p;message='';const e=p.enrollment;
     if(e.stage==='baseline'){mode='baseline';show();return;}
     if(e.stage==='configuration'){await open(isCurrent);return;}
@@ -144,9 +152,8 @@
     const pre=unit?.assessmentPhase==='pre',joined=Boolean(pilot?.enrollment||study||global.StudyEntry);
     for(const selector of ['#pilot-entry-button','#home-pilot-entry']){const node=document.querySelector(selector);if(node)node.hidden=selector==='#home-pilot-entry'&&global.StudyEntry?false:joined||(pre&&selector==='#pilot-entry-button');}
     for(const selector of ['#learner-preferences-button','.proactive-hud-toggle-btn']){const node=document.querySelector(selector);if(node)node.hidden=Boolean(study||global.StudyEntry)||pre;}
-    let accountPrefs=document.getElementById('account-learning-preferences');
-    if(!accountPrefs){accountPrefs=el('button','知点的帮助设置');accountPrefs.id='account-learning-preferences';accountPrefs.type='button';accountPrefs.className='user-menu-item';accountPrefs.onclick=()=>{if(typeof setUserMenuOpen==='function')setUserMenuOpen(false);open();};document.getElementById('account-pilot-status')?.before(accountPrefs);}
-    accountPrefs.hidden=!state.authToken;accountPrefs.textContent=enabled?'学习偏好 · 可调整':'学习偏好 · 查看';
+    const accountPrefs=document.getElementById('account-learning-preferences');
+    accountPrefs.hidden=!state.authToken;
     const prefs=document.getElementById('learner-preferences-button');if(prefs){prefs.textContent=hasSavedPreferences()?'学习偏好 · 已设置':'学习偏好';prefs.dataset.configured=String(hasSavedPreferences());}
     const status=document.getElementById('account-pilot-status');if(status){status.hidden=!joined;status.textContent=study?'问卷与后续任务':pilot?.version?.useMode==='internal_rehearsal'?'本次演练与问卷':'本次预试与问卷';if(study)status.onclick=()=>{if(typeof setUserMenuOpen==='function')setUserMenuOpen(false);global.ThreeArmStudyUI.openTasks();};}
   }
@@ -169,7 +176,7 @@
     const current=e.status!=='active'?5:e.stage==='baseline'?0:e.stage==='pretest'?1:e.stage==='configuration'||preResult?2:post?4:3;
     const labels=['学习前问卷','知识前测','学习方式准备','六个知识点与后测','学习体验问卷','本轮完成'];
     const steps=el('ol');steps.className='pilot-progress-steps';labels.forEach((name,i)=>{const item=el('li',name);item.dataset.state=i<current?'done':i===current?'current':'pending';if(i===current)item.setAttribute('aria-current','step');steps.append(item);});guide.append(steps);
-    const row=el('div');row.className='pilot-guide-next';row.append(el('span',current===1?'先独立完成前测；不会因答错失去参与资格。':current===3?'先看讲解，再选一种互动探索；完成当前知识点检测后继续下一节。':current===4?'后测已完成，接下来填写本次学习体验。':current===5?'本轮记录已保存。延迟任务请按研究人员安排返回。':'按顺序准备，每一步都会保存。'));
+    const row=el('div');row.className='pilot-guide-next';row.append(el('span',current===1?'先独立完成前测。遇到还没学过的内容，可以选择“我不会”。':current===3?'先看讲解，再选一种互动探索；完成当前知识点检测后继续下一节。':current===4?'后测已完成，接下来填写本次学习体验。':current===5?'本轮记录已保存。延迟任务请按研究人员安排返回。':'按顺序准备，每一步都会保存。'));
     if(current!==3&&current!==5)row.append(button(current===1?'进入知识前测':'继续当前步骤',()=>current===1?goPretest():openPilot(pilot),true));
     if(current===3&&e.arm==='configurable'&&typeof currentUnitId==='string'&&currentUnitId.endsWith('-formative')&&(state.submittedQuizzes||[]).includes(currentUnitId))row.append(button('调整下一节的帮助方式',async()=>{await syncLearningSnapshot('configuration_boundary');await open();}));
     guide.append(row);
@@ -178,7 +185,7 @@
   function survey(parent,kind){const data=drafts[kind]||{};drafts[kind]=data;const p=el('p',kind==='final'&&surveyContract().instrument?surveyContract().instrument.instructions:'1＝完全不同意，5＝完全同意；也可以选择不愿回答。');parent.append(p);
     for(const [key,title] of surveyContract().surveys[kind]){const f=el('fieldset');f.className='learner-survey-row';f.append(el('legend',title));radioGroup(f,kind+'-'+key,[...Array.from({length:5},(_,n)=>[String(n+1),String(n+1)]),['skip','不愿回答']],data[key]===null?'skip':String(data[key]||''),v=>data[key]=v==='skip'?null:Number(v));parent.append(f);}return data;}
   function validSurvey(kind){return surveyContract().surveys[kind].every(([k])=>Object.hasOwn(drafts[kind]||{},k));}
-  function header(title,kicker){const h=el('header');h.className='learner-setup-header';const t=el('div');t.append(el('span',kicker));const titleNode=el('h2',title);titleNode.id='learner-setup-title';titleNode.tabIndex=-1;t.append(titleNode);h.append(t,button('稍后继续',leave));dialog.append(h);}
+  function header(title,kicker,closeLabel='稍后继续'){const h=el('header');h.className='learner-setup-header';const t=el('div');if(kicker)t.append(el('span',kicker));const titleNode=el('h2',title);titleNode.id='learner-setup-title';titleNode.tabIndex=-1;t.append(titleNode);h.append(t,button(closeLabel,mode==='saved-settings'?()=>dialog.close():leave));dialog.append(h);}
   function pulseConfiguration(action,clock=configurationClock){
     if(!clock||clock.token!==state.authToken||action==='open'&&clock.saving)return Promise.resolve();
     clock.pending=true;
@@ -215,12 +222,12 @@
     fetch('api/study/configuration-time',{method:'POST',headers:{Authorization:`Bearer ${clock.token}`,'Content-Type':'application/json'},body:JSON.stringify({action:'pause',sessionId:clock.sessionId}),keepalive:true}).catch(()=>{});
   });
   const functionGuide=[
-    ['D1','判断依据','什么线索让知点考虑提供帮助','例如：根据明确的困难线索，或等待不同方面的线索相互印证。普通停留或拖动本身不表示你需要帮助。'],
-    ['D2','介入时机','何时可以出现，以及两次提醒之间等多久','例如：等你完成一个小步骤再出现。输入、拖动和独立测验期间保持安静；等待时间到了也不一定提醒。'],
+    ['D1','提醒灵敏度','做题卡住或出错时，知点多快出现？','提交出错或停顿较久时，知点会温和提醒你。'],
+    ['D2','出现时机','知点在什么时候出现最不打断你？','完成当前小步后，知点会在空档处提醒你。'],
     ['D3','讲解方式','先用怎样的内容帮助你','例如：给一个线索、拆成几个小步骤，或展示一个局部示例。当前任务仍由你自己完成。'],
     ['D4','显示位置','在哪里看帮助正文','例如：放在当前任务旁，或放在对话侧栏。它改变阅读位置，不改变题目与评分。'],
-    ['D5','出现方式','先询问你，还是直接显示知识提示','例如：先问你需不需要，得到同意后再讲；或直接显示知识提示。没有回应不会被当作同意。'],
-    ['D6','继续帮助','这轮帮助之后怎样继续','例如：先停下让你自己试；或由你请求再讲一步。你可以选择结束，不会因为结束就被记为已经掌握。']
+    ['D5','帮助授权','知点先问我，还是直接给提示？','知点可以先问你要不要帮忙，也可以直接显示一条简短提示。'],
+    ['D6','后续方式','看完一次帮助后，怎样继续？','你可以看完提示后自己试，也可以请知点再讲一步。']
   ];
   function orientationDraftKey(){return `study-orientation-draft:${study?.id||''}:${currentGeneration}:${orientation?.version||''}`;}
   function settingsOverview(parent,values){
@@ -236,7 +243,7 @@
     const introduction=orientation.introduction?.length?orientation.introduction.map(item=>[item.id,item.label,item.meaning,item.example]):functionGuide;
     for(const [id,title,meaning,example]of introduction){const card=el('section');card.dataset.functionDimension=id;card.append(el('h3',title),el('strong',meaning),el('p',example));cards.append(card);}body.append(cards);
     const actions=el('aside');actions.className='learner-orientation-actions';actions.append(el('strong','你始终可以主动决定'),el('p','需要帮助时，点击“知点”提出问题。想先自己试时，点击“结束这轮帮助”，再回到课件。帮助不会替你提交答案，也不会改变测验评分。'));body.append(actions);
-    body.append(el('h3','确认一下操作方法'),el('p','这两题只确认你知道怎样使用，不计入学习成绩。答错可以看说明再试，不会因此失去参与资格。'));
+    body.append(el('h3','确认一下操作方法'),el('p','这两题用来熟悉操作。答错可以看说明再试。'));
     for(const q of orientation.items){const field=el('fieldset');field.className='learner-orientation-check';field.dataset.orientationItem=q.id;field.append(el('legend',q.prompt||q.text));
       radioGroup(field,'orientation-'+q.id,q.options.map(o=>[o.value,o.label]),orientationAnswers[q.id],value=>{orientationAnswers[q.id]=value;try{localStorage.setItem(orientationDraftKey(),JSON.stringify(orientationAnswers));}catch{}});
       const feedback=orientationFeedback.find(row=>row.id===q.id);if(feedback?.explanation){const note=el('p',feedback.explanation);note.className='learner-orientation-feedback';note.setAttribute('role','status');field.append(note);}body.append(field);
@@ -250,6 +257,14 @@
   }
   function draw(){if(!dialog)return;dialog.dataset.mode=mode;dialog.replaceChildren();
     if(mode==='orientation'){drawOrientation();
+    }else if(mode==='saved-settings'){
+      header('知点的帮助设置','','返回学习');
+      const body=el('div');body.className='learner-setup-body';
+      if(message)body.append(el('p',message));
+      else if(record||study?.arm==='A')settingsOverview(body,record?.answers||C.defaults());
+      else body.append(el('p','完成前测和学习准备后，可以在这里查看本次设置。'));
+      dialog.append(body);
+      if(enabled&&hasSavedPreferences())dialog.append(button('调整设置',()=>open()));
     }else if(mode==='fixed'){
       header('了解本次的统一帮助设置','只读说明');const body=el('div');body.className='learner-setup-body';
       body.append(el('p','本次学习使用下面这套统一设置。了解后即可开始学习；每次帮助仍可以接受、拒绝或结束。'));
@@ -260,7 +275,7 @@
       header('学习前，先了解一下你','学习预试 · 开始前');const body=el('div');body.className='learner-setup-body';body.append(el('p','没有正确或错误的答案。接下来先完成知识前测，再准备本次学习方式。'));survey(body,'baseline');dialog.append(body);
       dialog.append(button('保存并继续',async()=>{if(!validSurvey('baseline'))throw new Error('请逐项作答或选择不愿回答');const p=await KnowledgeAssistant.pilotRequest('/action',{action:'baseline',survey:drafts.baseline});pilot=p;await global.PilotStudyUI?.reload?.();await KnowledgeAssistant.reloadLearnerPolicy();if(p.enrollment.stage==='pretest')await goPretest();else await openPilot(p);},true));
     }else if(mode==='pretest'){
-      header('先完成知识前测',preparation?.required?'学习准备 · 第1步':'学习预试 · 第2步');dialog.append(el('p',preparation?.required?'请独立作答，不会的题可以选择“我不会”。提交后先查看结果，再点击“开始学习”。无需预试码也可以设置六项帮助偏好。':pilot?.version?.useMode==='internal_rehearsal'?'请独立作答，不会的题可以选择“我不会”。提交后查看结果，再点击下一步，设置六项帮助偏好。':'请独立作答，不会的题可以选择“我不会”。提交后查看结果，再点击下一步：实验组设置六项帮助偏好，对照组确认学习说明。'),button('进入知识前测',goPretest,true));
+      header('先完成知识前测','学习准备');dialog.append(el('p','请独立作答，不会的题可以选择“我不会”。提交后查看结果，再按页面提示准备本次学习。'),button('进入知识前测',goPretest,true));
     }else if(mode==='study'){
       const e=pilot.enrollment;header(e.status==='active'?(posttestComplete?'最后一步：填写学习体验':'本次学习已准备好'):'本次预试记录','学习预试');const body=el('div');body.className='learner-setup-body';
       body.append(el('p',`参与编号 ${e.participantCode}`),el('p',e.arm==='control'?'本次学习中，知点不会主动出现。课件、练习和知点提问入口照常使用。':'你的六项学习偏好已保存。知点会按设置判断是否提供帮助，你可以拒绝或暂停。'));
@@ -272,8 +287,8 @@
         const note=el('textarea');note.rows=3;note.maxLength=1200;note.setAttribute('aria-label','本次学习建议');note.placeholder='哪次帮助或设置最让你意外？还有什么需要改进？（选填）';details.append(note);
         details.append(button('保存问卷并结束本轮预试',async()=>{if(!validSurvey('final')||(e.arm==='configurable'&&!validSurvey('configuration')))throw new Error('请逐项作答或选择不愿回答');pilot=await KnowledgeAssistant.pilotRequest('/action',{action:'finish',survey:drafts.final,configuration:drafts.configuration,note:note.value});await global.PilotStudyUI?.reload?.();await KnowledgeAssistant.reloadLearnerPolicy();draw();},true));body.append(details);
         }else body.append(el('p','完成本章后测后，这里会开放学习体验问卷。现在可以继续学习。'));
-        body.append(el('p','可以关闭页面，之后从保存的位置继续。暂时离开不会删除作答，也不会排除研究回放。'));
-      }else {body.append(el('p',e.status==='withdrawn'?'你已退出；研究回放默认不再导出你的记录。数据处理请求由研究负责人按同意书处理。':'问卷已经保存，谢谢参与。'));if(e.status==='finished'&&e.followupEndsAt)body.append(el('p','若研究人员安排了延迟测量，请在后测至少72小时后返回“学习 → 本章路径 → 研究测量”。'+global.FollowupWindow.describe({researchEndsAt:e.followupEndsAt})));body.append(button('返回平台',leave));}dialog.append(body);
+        body.append(el('p','可以关闭页面，之后从保存的位置继续。'));
+      }else {body.append(el('p',e.status==='withdrawn'?'你已退出；研究回放默认不再导出你的记录。数据处理请求由研究负责人按同意书处理。':'问卷已经保存，谢谢参与。'));if(e.status==='finished'&&e.followupEndsAt)body.append(el('p','如果已安排后续任务，请在后测满 72 小时后打开“学习 → 本章路径 → 后续学习任务”。'+global.FollowupWindow.describe({researchEndsAt:e.followupEndsAt})));body.append(button('返回平台',leave));}dialog.append(body);
     }else{
       header(enabled?'让帮助适合你的学习方式':'知点的帮助设置',study?.arm==='A'?'本次学习的统一帮助设置':study?'开始学习前选择，第一阶段回顾后可调整一次':hasSavedPreferences()?'学习偏好 · 已设置':experimental()?'学习偏好 · 检测后可调整':'学习偏好');
       if(!enabled){const body=el('div');body.className='learner-setup-body';body.append(el('p',study?.arm==='A'?'本次使用统一设置，只供查看，不需要你做配置决定。每次帮助仍可拒绝或结束。':pilot?.enrollment?.arm==='control'?'本次学习由你主动提问，知点不会主动出现。':configurationWindow?.message||'这里可以查看已保存的帮助设置。'));if(record)settingsOverview(body,record.answers);dialog.append(body);
@@ -289,16 +304,18 @@
         const label=el('label','这次选择主要考虑了什么？'),select=el('select');select.name='preference-reason';select.setAttribute('aria-label','选择时主要考虑什么');const blank=el('option','选择最接近你想法的一项');blank.value='';select.append(blank);for(const [v,t]of C.reasonsFor(d.id,a.reason)){const o=el('option',t);o.value=v;select.append(o);}select.value=a.reason;label.append(select);body.append(label);
         const note=el('textarea');note.rows=2;note.maxLength=500;note.value=a.note;note.setAttribute('aria-label','补充说明');const noteMode=()=>{const required=a.reason==='other';note.required=required;note.placeholder=required?'请写明你的理由（必填）':'补充说明（选填）';};noteMode();note.oninput=()=>{a.note=note.value;savePreferenceDraft();};body.append(note);
         select.onchange=()=>{a.reason=select.value;noteMode();if(a.reason==='other')note.focus({preventScroll:true});savePreferenceDraft();logJourney('configuration_reason_selected',{dimension:d.id,reason:a.reason});};
-      }else{body.append(el('h3',hasSavedPreferences()?'已保存的学习偏好':'核对你的选择'),el('p',hasSavedPreferences()?'点击下方“修改”调整任意一项，保存后用于之后的帮助。已有作答和历史设置会保留。':'这些设置只影响之后的帮助，不替你作答，也不改变测验评分。'));for(const d of C.dimensions){const row=el('div');row.className='learner-review-row';const a=answers[d.id];row.dataset.dimension=d.id;row.append(el('strong',d.short),el('span',d.options.find(o=>o[0]===a.value)?.[1]),el('small',C.reasonLabel(d.id,a.reason)||'尚未选择理由'),button('修改'+d.short,()=>{step=C.dimensions.indexOf(d);draw();}));const effect=el('p',C.behaviorSummary(answers).find(([id])=>id===d.id)[1]);effect.className='learner-review-effect';row.append(effect);body.append(row);}}
+      }else{body.append(el('h3',hasSavedPreferences()?'已保存的学习偏好':'核对你的选择'),el('p',hasSavedPreferences()?'点“修改”可以调整任意一项。':'看一遍下面的六项选择，再保存设置。'));for(const d of C.dimensions){const row=el('div');row.className='learner-review-row';const a=answers[d.id];row.dataset.dimension=d.id;row.append(el('strong',d.short),el('span',d.options.find(o=>o[0]===a.value)?.[1]),el('small',C.reasonLabel(d.id,a.reason)||'尚未选择理由'),button('修改'+d.short,()=>{step=C.dimensions.indexOf(d);draw();}));const effect=el('p',C.behaviorSummary(answers).find(([id])=>id===d.id)[1]);effect.className='learner-review-effect';row.append(effect);body.append(row);}}
       dialog.append(body);const footer=el('footer');footer.className='learner-setup-footer';
-      if(step===6){const limits=el('p','输入、拖动和独立测验时保持安静。设置只影响之后的帮助；间隔到期不会自动触发，未回应不算同意。');limits.className='learner-review-limits';body.append(limits);}
+      if(step===6){const limits=el('p','输入、拖动和独立测验时，知点会保持安静。');limits.className='learner-review-limits';body.append(limits);}
       footer.append(button('先使用全部默认设置',()=>{logJourney('configuration_defaults_chosen');answers=C.defaults();for(const a of Object.values(answers))a.reason='default';selectionSource='defaults_button';step=6;draw();}));
       if(step>0)footer.append(button('上一步',()=>{step--;draw();}));
-      footer.append(button(step<5?'下一项':step===5?'核对选择':hasSavedPreferences()?'保存修改并返回学习':'保存并开始学习',async()=>{if(step<6){const d=C.dimensions[step],a=answers[d.id];if(!a.reason||(a.reason==='other'&&!a.note.trim()))throw new Error('请选择理由；其他原因需要补充说明');step++;draw();return;}
-        C.validate(answers,{experimental:experimental()});busy=true;try{const reviewStage=study?.pendingConfiguration?.stage;const savedKey=preferenceDraftKey;const result=await saveConfiguration(()=>request({answers,expectedRevision:record?.revision||0,elapsedMs:Date.now()-started,selectionSource}));try{localStorage.removeItem(savedKey);}catch{}preferenceDraftKey='';applyData(result);dialog.close();await global.PilotStudyUI?.reload?.();await KnowledgeAssistant.reloadLearnerPolicy();KnowledgeAssistant.refreshSupportSurface();await beginLearning();global.ThreeArmStudyUI?.resumeAfterConfiguration(reviewStage);}finally{busy=false;}},true));dialog.append(footer);
+      footer.append(button(step<5?'下一项':step===5?'核对选择':study?.pendingConfiguration?.stage==='final'?'保存并进入问卷':hasSavedPreferences()?'保存修改并返回学习':'保存并开始学习',async()=>{if(step<6){const d=C.dimensions[step],a=answers[d.id];if(!a.reason||(a.reason==='other'&&!a.note.trim()))throw new Error('请选择理由；其他原因需要补充说明');step++;draw();return;}
+        C.validate(answers,{experimental:experimental()});busy=true;try{const reviewStage=study?.pendingConfiguration?.stage,calibrating=configurationWindow?.kind==='first_lesson_calibration';const savedKey=preferenceDraftKey;const result=await saveConfiguration(()=>request({answers,expectedRevision:record?.revision||0,elapsedMs:Date.now()-started,selectionSource}));try{localStorage.removeItem(savedKey);}catch{}preferenceDraftKey='';applyData(result);dialog.close();await global.PilotStudyUI?.reload?.();await KnowledgeAssistant.reloadLearnerPolicy();KnowledgeAssistant.refreshSupportSurface();if(calibrating && currentUnitId==='GH-01-K01-formative')selectUnit('GH-01-K02');
+        else if(!reviewStage)await beginLearning();
+        await global.ThreeArmStudyUI?.resumeAfterConfiguration(reviewStage);}finally{busy=false;}},true));dialog.append(footer);
     }
     if(mode==='study'&&['active','finished'].includes(pilot?.enrollment?.status)){
-      const handling=el('details');handling.append(el('summary','联系研究人员处理参与或数据问题'),el('p','如需正式退出研究或处理已提交数据，请说明请求。普通暂停和暂时离开不会排除回放；研究人员按参与说明处理正式请求。'));
+      const handling=el('details');handling.append(el('summary','联系研究人员处理参与或数据问题'),el('p','如需正式退出研究或处理已提交数据，请说明请求。'));
       const text=el('textarea');text.rows=2;text.maxLength=500;text.setAttribute('aria-label','数据处理请求');handling.append(text,button('提交处理请求',async()=>{await KnowledgeAssistant.pilotRequest('/action',{action:'data_request',dataRequest:text.value});message='请求已记录，等待研究人员处理。已有学习记录未被自动排除。';draw();}));dialog.append(handling);
     }
     const status=el('p',message);status.className='learner-error';status.setAttribute('role','alert');dialog.append(status);
@@ -307,6 +324,14 @@
   global.LearnerSetup={refreshPreparation,open,openPilot,setPilot,renderGuide,continueAfterPretest,continueAfterPosttest,allowsUnit,afterPretest,afterPosttest,pretestActionLabel,posttestActionLabel,pretestStatusLabel,resumePreparation,get preparation(){return preparation;},get enrollment(){return pilot?.enrollment;}};
   global.addEventListener('pagehide',savePreferenceDraft);
   global.addEventListener('cq:lesson-rendered',()=>{syncEntrances();renderGuide();if(typeof currentView==='string'&&currentView==='learn'&&typeof getUnit==='function'&&!routing&&!dialog?.open)allowsUnit(getUnit()||{});});
+  document.getElementById('account-learning-preferences').addEventListener('click',async()=>{
+    if(typeof setUserMenuOpen==='function')setUserMenuOpen(false);
+    const token=state.authToken;
+    message='';
+    try{const data=await request();if(token!==state.authToken)return;applyData(data);}
+    catch(error){if(token!==state.authToken)return;message=error.message;}
+    mode='saved-settings';show();
+  });
   document.getElementById('learner-preferences-button')?.addEventListener('click',()=>open().catch(e=>{message=e.message;enabled=false;mode='preferences';show();}));
   global.addEventListener('cq:proactive-state',event=>{const s=event.detail;const key=s.signedIn?s.ownerKey+':'+s.generation:'';if(key!==owner){owner=key;record=null;pilot=null;preparation=null;dialog?.close();for(const k of Object.keys(drafts))delete drafts[k];if(key)refreshPreparation().then(()=>{if(typeof currentView==='string'&&currentView==='learn')allowsUnit(getUnit()||{});}).catch(()=>{});}
     renderGuide();

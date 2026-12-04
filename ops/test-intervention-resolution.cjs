@@ -5,15 +5,14 @@ const lifecycle=require('../lib/proactive-policy/lifecycle');
 
 async function main(){
   const at=Date.parse('2026-11-25T12:00:00Z'),iso=t=>new Date(t).toISOString();
-  // Declining is per point: neither repeated choices nor a cue being closed
-  // can extend the configured minimum as a multiplicative punishment.
-  assert.deepEqual(responseTiming('dismissed',0,60),{streak:1,cooldownMs:120000});
-  assert.deepEqual(responseTiming('dismissed',1,60),{streak:2,cooldownMs:120000});
-  assert.deepEqual(responseTiming('dismissed',2,180),{streak:3,cooldownMs:180000});
-  assert.deepEqual(responseTiming('cue_closed',2,60),{streak:2,cooldownMs:60000});
+  // Each explicit response determines its own same-stage interval.
+  assert.deepEqual(responseTiming('dismissed',0,60),{streak:1,cooldownMs:90000});
+  assert.deepEqual(responseTiming('dismissed',1,60),{streak:2,cooldownMs:180000});
+  assert.deepEqual(responseTiming('dismissed',2,180),{streak:3,cooldownMs:300000});
+  assert.deepEqual(responseTiming('cue_closed',2,60),{streak:0,cooldownMs:30000});
   assert.deepEqual(responseTiming('ignored',2,60),{streak:2,cooldownMs:0});
   assert.deepEqual(responseTiming('snoozed',2,60),{streak:2,cooldownMs:SNOOZE_MS});
-  assert.deepEqual(responseTiming('accepted',2,60),{streak:0,cooldownMs:60000});
+  assert.deepEqual(responseTiming('accepted',2,60),{streak:0,cooldownMs:30000});
   assert.ok(isDirectCue({authority:{level:'A2'},action:'concept_hint'}));
   for(const p of [{authority:{level:'A1'}},{authority:{level:'A2'},action:'switch_representation'},
     {authority:{level:'A2'},followupConfirmationRequired:true},{}])assert.equal(isDirectCue(p),false);
@@ -45,7 +44,7 @@ async function main(){
   assert.equal(rows.length,1);
   assert.equal(directOpportunityBlock(rows,opp,{},at,60),'','new evidence after old support is eligible');
   assert.equal(directOpportunityBlock(rows,{...opp,stageId:'first',attemptId:'a'}, {},at,60),'classroom_opportunity_attempt_already_offered');
-  assert.equal(directOpportunityBlock(rows,opp,{},at-150000,60),'point_help_cooling_down');
+  assert.equal(directOpportunityBlock(rows,opp,{},at-150001,60),'point_help_cooling_down');
   assert.equal(directOpportunityBlock(rows,opp,{phase:'awaiting_independent_attempt'},at,60),'point_help_active');
   // Direct opportunity dispatched but never qualified-visible: it still counts
   // against the one-off budget; no exposure or accepted row is fabricated.
@@ -54,6 +53,6 @@ async function main(){
   assert.equal(directOpportunityBlock(rows,opp,{},at,60),'point_help_active');
   assert.equal(directOpportunityBlock(rows,{...opp,latestAt:at+180000},{},at+180001,60),'point_optional_opportunity_already_offered');
   db.close();
-  console.log('PASS: distinct refusal / direct cue close / navigation / explicit snooze, fixed per-point cooldown, generation-scoped issued ledger and one optional opportunity even before qualified exposure');
+  console.log('PASS: distinct refusal / direct cue close / navigation / explicit snooze, response-aware cooldown, generation-scoped issued ledger and one optional opportunity even before qualified exposure');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

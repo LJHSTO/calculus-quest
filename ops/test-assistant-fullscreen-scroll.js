@@ -32,8 +32,8 @@ async function main() {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.ok(ready, logs);
-    const executablePath = ["C:/Program Files/Google/Chrome/Application/chrome.exe",
-      "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(fs.existsSync);
+    const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,"C:/Program Files/Google/Chrome/Application/chrome.exe",
+      "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].filter(Boolean).find(fs.existsSync);
     browser = await chromium.launch({ executablePath, headless: true, args: ["--no-proxy-server"] });
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
     page.setDefaultTimeout(remote ? 90000 : 30000);
@@ -54,27 +54,29 @@ async function main() {
       switchView("learn"); renderAll(); KnowledgeAssistant.sync();
     });
     await page.locator('[data-openmaic-state="ready"]').waitFor({ timeout: 30000 });
-    await page.locator(".knowledge-assistant-launcher").click();
+    await page.locator("#zhidi-floating-companion:visible,.knowledge-assistant-launcher:visible").first().click();
     await page.waitForTimeout(400);
     const opening = page.locator("[data-knowledge-quick] button").first();
     const openingText = await opening.textContent();
     await opening.click({ delay: 180 });
-    assert.equal(await page.locator("[data-knowledge-input]").inputValue(), openingText,
-      "示例问题点击必须填入输入框");
-    await page.locator("[data-knowledge-input]").fill("");
+    const answered=async question=>{
+      await page.waitForFunction(q=>{const s=KnowledgeAssistant.designSpaceSnapshot();return !s.busy&&s.taskMessages.at(-2)?.content===q&&s.taskMessages.at(-1)?.role==='assistant'&&s.taskMessages.at(-1)?.content;},question);
+    };
+    await answered(openingText);
+    await page.locator('[data-knowledge-new-conversation]').click();
     // Exercise the real fullscreen move and its inline floating-position styles.
     await page.locator('[data-classroom-action="fullscreen"]').click();
     await page.waitForFunction(() => !!document.fullscreenElement);
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
     await page.waitForTimeout(300);
-    const positionInFullscreen = await page.locator(".knowledge-assistant-panel").evaluate(el => el.style.left);
-    assert.ok(positionInFullscreen, "全屏浮窗必须有实际定位，才能覆盖退出时的回归路径");
+    const fullscreenPanel=page.locator(".knowledge-assistant-panel");
+    assert.ok(await fullscreenPanel.evaluate(el=>{
+      const r=el.getBoundingClientRect();return document.fullscreenElement.contains(el)&&r.width>100&&r.left>=-1&&r.right<=innerWidth+1;
+    }), "全屏知点应位于全屏宿主内，完整显示在视口中");
     const fullscreenQuestion = page.locator("[data-knowledge-quick] button").last();
     const fullscreenQuestionText = await fullscreenQuestion.textContent();
     await fullscreenQuestion.click({ delay: 180 });
-    assert.equal(await page.locator("[data-knowledge-input]").inputValue(), fullscreenQuestionText,
-      "全屏示例问题必须响应");
-    await page.locator("[data-knowledge-input]").fill("");
+    await answered(fullscreenQuestionText);
     await page.evaluate(() => document.exitFullscreen());
     await page.waitForFunction(() => !document.fullscreenElement);
     await page.waitForTimeout(300);
@@ -112,40 +114,53 @@ async function main() {
     });
     releaseReply();
     assert.ok(positions.every(value => value < 5), `模型回答期间阅读顶部不得被自动拉回底部: ${positions}`);
-    await page.waitForFunction(() => !document.querySelector("[data-knowledge-send]").disabled);
+    await answered("请解释函数的输入与输出。");
     for (const [intent, expected] of [
       ["self_check", "我理解为："],
       ["rephrase", "请换一种方式解释刚才这部分，尽量更直观一些。"],
       ["practice", "请围绕刚才的内容出一道小题，先不要给答案。"]
     ]) {
       const button = page.locator(`[data-assistant-intent="${intent}"]`).last();
-      await button.scrollIntoViewIfNeeded();
-      const box = await button.boundingBox();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.evaluate(() => KnowledgeAssistant.sync());
-      await page.mouse.up();
-      assert.equal(await page.locator("[data-knowledge-input]").inputValue(), expected,
-        `巩固按钮 ${intent} 在刷新期间仍须响应点击`);
+      await page.evaluate(expectedIntent=>{
+        window.pressedAssistantAction={refreshed:false,clicked:false};
+        function refreshDuringPress(event){
+          const pressed=event.target.closest('[data-assistant-intent]');
+          if(pressed?.dataset.assistantIntent!==expectedIntent)return;
+          document.removeEventListener('pointerdown',refreshDuringPress,true);
+          pressed.addEventListener('click',()=>{window.pressedAssistantAction.clicked=true;},{once:true});
+          queueMicrotask(()=>{
+            KnowledgeAssistant.sync();
+            window.pressedAssistantAction.refreshed=pressed.isConnected;
+          });
+        }
+        document.addEventListener('pointerdown',refreshDuringPress,true);
+      },intent);
+      await button.click({delay:180});
+      assert.deepEqual(await page.evaluate(()=>window.pressedAssistantAction),{refreshed:true,clicked:true},
+        `按住 ${intent} 时同步课程，原按钮应继续接到这次点击`);
+      if(intent==='self_check')assert.equal(await page.locator("[data-knowledge-input]").inputValue(),expected);
+      else await answered(expected);
+      if(intent==='self_check'){
+        await page.locator("[data-knowledge-input]").fill("");
+        await button.focus();await page.evaluate(()=>KnowledgeAssistant.sync());await page.keyboard.press("Enter");
+        assert.equal(await page.locator("[data-knowledge-input]").inputValue(),"我理解为：","键盘焦点必须在刷新后保留");
+      }
     }
-    await page.locator('[data-assistant-intent="self_check"]').last().focus();
-    await page.evaluate(() => KnowledgeAssistant.sync());
-    await page.keyboard.press("Enter");
-    assert.equal(await page.locator("[data-knowledge-input]").inputValue(), "我理解为：",
-      "键盘焦点必须在刷新后保留");
     await page.locator("[data-knowledge-input]").fill("");
     if (remote) {
       await page.locator('[data-knowledge-provider][data-verification="verified"]').waitFor();
       console.log("公网真实模型回答验证通过。");
     }
-    fs.mkdirSync(path.join(root, "output/playwright/知点回归"), { recursive: true });
-    await page.screenshot({ path: path.join(root, "output/playwright/知点回归/退出全屏恢复.png") });
+    const screenshotDir=process.env.ZHIDI_QA_OUTPUT||path.join(root,"output/playwright/知点回归");
+    fs.mkdirSync(screenshotDir,{recursive:true});
+    await page.screenshot({path:path.join(screenshotDir,"退出全屏恢复.png")});
     assert.deepEqual(errors, []);
     console.log("示例问题、三种巩固操作、键盘焦点、全屏点击与退出恢复、顶部滚动稳定回归通过。");
   } finally {
     await browser?.close();
     server?.kill();
     if (server && server.exitCode === null) await new Promise(resolve => server.once("exit", resolve));
+    fs.rmSync(dir,{recursive:true,force:true});
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

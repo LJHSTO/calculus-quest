@@ -195,6 +195,7 @@
                 <span id="auth-menu-identity">补充昵称或邮箱，让账号更好识别。</span>
               </div>
             </div>
+            <button class="user-menu-item" id="account-learning-preferences" type="button" hidden>查看知点设置</button>
             <form class="profile-form" id="profile-form">
               <label>
                 <span>昵称</span>
@@ -383,7 +384,7 @@
             <div id="lesson-list" class="lesson-list"></div>
             <details id="chapter-outcome-panel" class="chapter-outcome-panel lesson-module-group" open hidden aria-live="polite">
               <summary class="lesson-module-summary">
-                <span class="lesson-module-summary-copy"><strong>研究测量</strong></span>
+                <span class="lesson-module-summary-copy"><strong>后续学习任务</strong></span>
               </summary>
               <div class="chapter-outcome-heading" hidden>
                 <small data-proactive-outcomes-summary>完成章后测后开放；作答期间学习助手暂时关闭。</small>
@@ -460,7 +461,7 @@
             </section>
             <section id="workspace-pane-map" class="workspace-tool-pane" role="tabpanel" aria-labelledby="workspace-tab-map" hidden>
               <h2>本章知识路径</h2>
-              <p class="workspace-caption">课程顺序，不代表掌握程度</p>
+              <p class="workspace-caption">课程目录</p>
               <ol id="workspace-map" class="workspace-concept-map"></ol>
             </section>
           </aside>
@@ -635,7 +636,8 @@
     <script src="app/main/system-announcements.js?v=20260726-announcements-v7"></script>
     <script src="app/main/knowledge-point-labels.js?v=20260724-knowledge-labels-v1"></script>
     <script src="app/main/return-context.js?v=20260722-multi-scene-v1"></script>
-    <script src="app/main/proactive-learning.js?v=20260922-representation-switch-v1"></script>
+    <script src="app/shared/proactive-timing.js?v=20261203"></script>
+    <script src="app/main/proactive-learning.js?v=20261203"></script>
     <script src="lib/active-time-policy.js?v=20260818-active-time-v1"></script>
     <script src="app/main/analytics.js?v=20260818-active-time-v1"></script>
     <script src="app/main/courseware-event-contract.js?v=20260908-contract-v1"></script>

@@ -1,4 +1,205 @@
 'use strict';
-// The three-arm acceptance now follows every student navigation step and checks
-// the scheduled configuration windows, instead of injecting unlocked units.
-require('./test-student-ux-browser');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net'),crypto=require('node:crypto');
+const {spawn}=require('node:child_process'),{chromium}=require('playwright-core');
+const root=path.resolve(__dirname,'..');
+const measures=require('../lib/assessments/three-arm-measures-registry').current();
+const points=Object.keys(require('../app/shared/core-learning-task').originalScenes);
+const bank=require('../lib/assessments/functions-limits-registry').forVersion();
+const primary=page=>page.locator('#learning-action-dock .primary:visible').last();
+const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
+const studentTerms=/[δε]|\\(?:delta|epsilon)\b|\blim\b|误差倍率|六维(?:观察台|控制台)|测试登录编号|团队内部学习测试记录|当前为课程备用内容|尚未逐步评判|不作为掌握证明|研究测验暂不提供|仅供(?:研究|测试|参考)|免责声明/u;
+async function checkCopy(scope){const text=await scope.locator('body').innerText(),hit=text.match(studentTerms);assert.ok(!hit,'学生可见文案：'+(hit?text.slice(Math.max(0,hit.index-18),hit.index+36):''));}
+
+async function survey(page,count){
+  const dialog=page.locator('.study-survey-dialog[open]'),fields=dialog.locator('[data-study-question]');await fields.first().waitFor();assert.equal(await fields.count(),count);
+  await checkCopy(page);
+  for(const field of await fields.all()){
+    if(!await field.isVisible())continue;
+    if(await field.locator('textarea').count())await field.locator('textarea').fill('希望先对照图上的读数。');
+    else {const options=field.locator('input');await options.nth(Math.min(1,await options.count()-1)).check();}
+  }
+  const receipt=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/survey'));
+  await button(dialog,'保存并继续').click();assert.equal((await receipt).status(),200);await dialog.waitFor({state:'hidden'});
+}
+async function quiz(page,id,questions){
+  await page.waitForFunction(id=>getUnit()?.id===id,id);
+  const cards=page.locator('.question-card[data-question]');await cards.first().waitFor();assert.equal(await cards.count(),questions.length);
+  for(const q of questions){
+    const card=page.locator(`.question-card[data-question="${q.id}"]`);
+    if(q.type==='short_answer')await card.locator('[data-short-unknown]').check();
+    else for(const value of [].concat(q.answer))await card.locator(`input[value="${value}"]`).check();
+  }
+  await checkCopy(page);
+  const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/learning/quiz/submit'));
+  await page.locator('[data-submit-quiz]:visible').click();assert.equal((await saved).status(),200);
+  await page.waitForFunction(id=>state.submittedQuizzes.includes(id),id);await checkCopy(page);
+}
+async function guidance(page,arm){
+  const tour=page.locator('#workspace-operation-tour'),setup=page.locator('#learner-setup[open]');
+  const orientation=page.locator('#learner-setup[open][data-mode=orientation]');await orientation.or(tour).first().waitFor();
+  if(await orientation.isVisible()){
+    for(const q of measures.onboardingChecks)await orientation.locator(`input[name="orientation-${q.id}"][value="${q.correctValue}"]`).check();
+    await button(orientation,'确认操作方法，继续').click();
+  }
+  await tour.waitFor();for(const step of ['learn','help','confirm']){
+    assert.equal(await tour.getAttribute('data-step'),step);const next=tour.locator('[data-guide-next]');
+    if(step==='confirm'){assert.equal(await next.isEnabled(),false);for(const q of measures.onboardingChecks)await tour.locator(`input[name="guide-${q.id}"][value="${q.correctValue}"]`).check();}
+    await next.click();
+  }
+  await setup.waitFor();await checkCopy(page);await page.keyboard.press('Escape');assert.ok(await setup.isVisible());
+  if(arm==='A'){assert.equal(await setup.locator('input,select').count(),0);await button(setup,'我已了解，开始学习').click();}
+  else {await button(setup,'先使用全部默认设置').click();assert.equal(await setup.locator('[data-dimension]').count(),6);await button(setup,'保存并开始学习').click();}
+  await setup.waitFor({state:'hidden'});
+}
+async function nativeLesson(page,id,arm,{openQuiz=true}={}){
+  await page.waitForFunction(id=>getUnit()?.id===id,id);
+  const next=primary(page);const host=page.locator('[data-original-core-task]:visible');
+  for(let i=0;i<8&&!await host.isVisible();i++){
+    await page.waitForFunction(()=>['lecture_next','enter_interaction','attempt_interaction'].includes(LearningWorkspace.knowledgePrimaryAction()?.kind));
+    await next.click();
+  }
+  const iframe=host.locator('iframe[data-core-scene=true]');await iframe.waitFor();const frame=await (await iframe.elementHandle()).contentFrame();
+  await frame.waitForFunction(()=>window.OpenMaicLearningEvidence&&window.__calculusQuestContextBridge);await checkCopy(frame);
+  assert.equal(await next.isDisabled(),true);assert.equal(await button(page,'向知点求助').isVisible(),false);
+  const fill=(selector,value)=>frame.locator(selector).fill(String(value));
+  const click=async target=>{const control=typeof target==='string'?frame.locator(target):target;await control.scrollIntoViewIfNeeded();await control.click();};
+  if(id===points[0]){
+    await click(frame.locator('#input-grid button').filter({hasText:/^2$/}));await fill('#out-a',5);
+    if(arm==='B'){
+      for(const wrong of [4,6]){await fill('#out-b',wrong);await click('button[onclick="submitComparison()"]');}
+      const invite=page.locator('.support-inquiry:visible');await invite.waitFor({timeout:35000});await button(invite,'请知点点拨一下').click();
+      const help=page.locator('.support-goal-message:not(.support-inquiry):visible');await help.locator('[data-support-body]').waitFor();
+      await button(help,'结束本次讨论').click();await help.waitFor({state:'hidden'});
+    }
+    await fill('#out-b',7);await click('button[onclick="submitComparison()"]');await click(frame.locator('#options-container button').first());await click('.r7-continue:visible');
+    await click(frame.locator('#input-grid button').filter({hasText:/^0$/}));await fill('#out-a',-1);await fill('#out-b',1);await click('button[onclick="submitComparison()"]');await click(frame.locator('#options-container button').first());
+  }else if(id===points[1]){
+    for(const [i,value]of [5,4,1].entries()){if(i)await click('#height-next-case');await fill('#height-answer',value);await click('#height-task button[type=submit]');}
+  }else if(id===points[2]){
+    for(const values of [[-5,-2,-3],[4,1,3]]){for(const [i,n]of values.entries())await frame.locator('#input-controls input').nth(i).fill(String(n));await click('button[onclick="checkConstruction()"]');await click('.r7-continue:visible');}
+    await click('button[onclick*="checkExplanation(\'B\')"]');
+  }else if(id===points[3]){
+    await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button');for(const x of [1.2,2.8,2.1])await fill('#x-position-slider',x);
+    await frame.locator('#core-point-change').selectOption('unchanged');await click('#prediction-panel button');
+  }else if(id===points[4]){
+    await click('#core-side-options summary');await fill('#approach_speed-slider',3);await click('#core-side-options summary');
+    for(const [i,value]of ['same','different','unbounded'].entries()){if(i)await click(frame.locator('.preset-btn').nth(i));await click('#mainBtn');await frame.waitForFunction(()=>document.getElementById('statusBadge').textContent==='观察完成');await frame.locator('#core-side-judgment').selectOption(value);await click('#core-side-classification button');}
+  }else{
+    await fill('#jump-left',-1);await fill('#jump-right',4);await frame.locator('#jump-choice').selectOption('cannot');await click(button(frame,'提交判断'));await click('#jump-next-case');
+    for(const selector of ['#hole-left','#hole-right','#hole-fix'])await fill(selector,5);await click(button(frame,'提交修复方案'));
+  }
+  await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.correct===true);await checkCopy(frame);
+  await page.waitForFunction(()=>LearningWorkspace.knowledgePrimaryAction()?.kind==='complete');
+  if(!openQuiz)return;
+  const decline=button(page,'我先自己试');
+  const formative=page.locator(`[data-submit-quiz="${id}-formative"]`);
+  for(let attempt=0;attempt<3;attempt++){
+    if(await decline.isVisible()){await decline.click();await decline.waitFor({state:'hidden'});}
+    await next.click();
+    await formative.or(decline).first().waitFor({timeout:12000});if(await formative.isVisible())break;
+  }
+  await formative.waitFor();
+}
+async function effort(page){const d=page.locator('#three-arm-dialog[open]');await d.getByText('这一阶段的学习感受',{exact:true}).waitFor();await d.locator('input[value="3"]').check();await button(d,'保存并继续').click();}
+async function review(page,arm,final){
+  const d=page.locator('.study-review-dialog[open]');await d.locator('.study-card-review').waitFor();
+  await checkCopy(page);assert.equal(await button(d,'查看示例回顾').count(),0);
+  if(arm==='B'){assert.ok(await d.locator('.study-review-hero').count());assert.ok(await d.locator('.study-review-insight').count());if(!final)assert.equal(await d.locator('.study-episode-step:visible').count(),4);}
+  else{assert.equal(await d.locator('.study-unlinked-grid > article').count(),3);assert.equal(await d.locator('.study-episode-step,.study-review-hero').count(),0);}
+  const options=d.locator('.study-decision-cards [role=radio]');assert.equal(await options.count(),arm!=='A'?2:0);
+  if(final&&arm!=='A')assert.equal(await options.first().getAttribute('aria-checked'),'true');
+  if(await options.count()&&(!final||arm==='C'))await options.nth(arm==='C'?1:0).click();
+  if(final)assert.equal(await d.locator(arm==='B'?'tr[data-knowledge-point]':'.study-unlinked-grid .study-result-row').count(),6);
+  const save=button(d,final?'完成回顾并进入问卷':'确认并继续下一阶段');assert.equal(await save.isEnabled(),false,'reading period is enforced');
+  const receipt=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/review'),{timeout:90000});
+  await save.click({timeout:85000});assert.equal((await receipt).status(),200);
+  if(arm==='C'){const settings=page.locator('#learner-setup[open]');await settings.waitFor();await button(settings,'先使用全部默认设置').click();await button(settings,final?'保存并进入问卷':'保存修改并返回学习').click();await settings.waitFor({state:'hidden'});}
+}
+async function main(){
+  const scratch=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cq-three-arm-sequence-')));
+  const version='r46',dbDir=path.join(scratch,'data/rehearsal/team-test',version);
+  // The sequence service checks the database location against its working directory.
+  // Give it a fresh data directory and the same course assets as the learner site.
+  fs.mkdirSync(dbDir,{mode:0o700,recursive:true});
+  for(const name of ['app','assets','lib','ops','resources','admin'])fs.symlinkSync(path.join(root,name),path.join(scratch,name),'junction');
+  const entryPages=fs.readdirSync(root).filter(name=>name.endsWith('.html'));
+  for(const name of ['server.js','db.js','styles.css','package.json','favicon.ico',...entryPages])fs.copyFileSync(path.join(root,name),path.join(scratch,name));
+  for(const name of ['multi-scene-learning-route.json','knowledge-graph.json','functions-limits-courseware-contracts.json','proactive-courseware-contracts.json'])fs.copyFileSync(path.join(root,'data',name),path.join(scratch,'data',name));
+  const port=await new Promise(resolve=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+  const base=`http://127.0.0.1:${port}/calculus_quest`,admin=crypto.randomUUID();const child=spawn(process.execPath,[path.join(root,'server.js'),String(port)],{cwd:scratch,stdio:'ignore',env:{...process.env,
+    NODE_ENV:'development',HOST:'127.0.0.1',BASE_PATH:'/calculus_quest',TEAM_TEST_CHANNEL:'sequence',TEAM_TEST_PUBLIC_ORIGIN:'',LOCAL_REVIEW_MODE:'false',TEAM_TEST_LOCAL_VERSION:version,DB_PATH:path.join(dbDir,'sequence-'+version+'.db'),
+    ADMIN_TOKEN:admin,LOCAL_ADMIN_AUTH_BYPASS:'false',LLM_PROVIDER:'mock',GRADING_LLM_PROVIDER:'mock',ASSESSMENT_LLM_ENABLED:'false',COACH_NARRATION_LLM_ENABLED:'false',MAIN_LEARNING_PROTOCOL_FILE:'',PROACTIVE_EXPERIMENT_CHAPTER_ID:'V14-C1',PROACTIVE_POLICY_MODE:'active',PROACTIVE_PARTICIPATION_MODE:'implicit-pilot',PROACTIVE_ASSIGNMENT_SALT:'synthetic-sequence',PROACTIVE_EXPERIMENT_ARMS:'treatment_full',PROACTIVE_DISPLAY_ARMS:'treatment_full',PROACTIVE_ADAPTER_VERSION:'functions-limits-adapter-r37',PROACTIVE_OUTCOME_INSTRUMENT_VERSION:'functions-limits-retention-r4',RESEARCH_CONTROLS_ENABLED:'true',RESEARCH_CONTROLS_DEMO:'true',PROACTIVE_EXPERIMENT_ID:path.basename(scratch),APP_VERSION:'isolated-three-arm-'+version,RATE_LIMIT_MAX:'10000',SENTRY_DSN:'',SERVER_SENTRY_DSN:'',BROWSER_SENTRY_DSN:''}});
+  let browser;
+  async function api(route,body,token,expected=200){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Study-Arm':'assigned',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});const json=await r.json();assert.equal(r.status,expected,route+' '+(json.code||''));return json.data||json;}
+  async function armJourney(arm){
+    const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage(),errors=[];let step='入组';
+    page.setDefaultTimeout(18000);page.on('pageerror',e=>errors.push(e.message));
+    const consoleErrors=[],expectedPaths=new Set(),gateReceipts=[];
+    page.on('response',r=>{
+      if(r.status()<400)return;
+      const pathname=new URL(r.url()).pathname;
+      if(step!=='入组'||r.status()!==409){errors.push('HTTP '+r.status()+' '+pathname+' '+step);return;}
+      // A signed-in but unenrolled account cannot load run-scoped resources.
+      // Require the actual server reason, including for autosync POST requests.
+      gateReceipts.push((async()=>{
+        let timer;
+        try{
+          const json=await Promise.race([r.json(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('receipt timeout')),5000);})]);
+          if(json.code==='study_enrollment_required')expectedPaths.add(pathname);
+          else errors.push('HTTP 409 '+pathname+' '+(json.code||'unknown'));
+        }catch{errors.push('无法读取入组回执 '+pathname);}finally{clearTimeout(timer);}
+      })());
+    });
+    page.on('console',m=>{if(m.type()==='error')consoleErrors.push({text:m.text(),url:m.location().url});});
+    try{
+      const invite=await api('/api/admin/three-arm/team-invitation',{arm,sessionId:'Wave4-'+arm},admin),password=crypto.randomUUID();
+      const {token}=await api('/api/auth/register',{password,registrationToken:decodeURIComponent(invite.registrationUrl.split('#registration=')[1])});
+      const gate=await api('/api/study/state',null,token,409);assert.equal(gate.code,'study_enrollment_required');
+      await page.goto(base+'/?study=assigned');await page.locator('#login-identifier').fill(invite.code);await page.locator('#login-password').fill(password);await page.locator('#login-submit').click();await page.locator('#auth-gate').waitFor({state:'hidden'});
+      const enter=button(page,'确认并继续');if(!await enter.isVisible())await page.locator('[data-view=learn]').first().click();await enter.waitFor();await checkCopy(page);await enter.click();
+      assert.equal((await api('/api/learning/learner-preferences',null,token)).preparation.stage,'baseline');
+      step='基线';const baseline=await api('/api/study/survey?stage=baseline',null,token);await survey(page,baseline.items.length);
+      const pre=await api('/api/study/state',null,token);step='前测';await quiz(page,'V14-C1-pre',bank.questions('pre',pre.run.assessmentOrder[0]));
+      await page.locator('[data-quiz-path-action=pilot-next]:visible').last().click();step='操作指引与配置';await guidance(page,arm);
+      const initial=await api('/api/learning/learner-preferences',null,token);assert.equal(initial.study.arm,arm);assert.equal(initial.preparation.stage,'ready');assert.equal(initial.enabled,false);
+      await api('/api/learning/learner-preferences',{answers:initial.record.answers,expectedRevision:initial.record.revision},token,403);
+      const formal=require('../lib/assessments/functions-limits-registry').routeFor(require('../data/multi-scene-learning-route.json')).chapters.find(c=>c.id==='V14-C1');
+      for(const [i,id] of points.entries()){
+        step=id;console.log(arm,id);await nativeLesson(page,id,arm);const point=formal.modules.flatMap(m=>m.knowledgePoints).find(q=>q.id===id);
+        await quiz(page,id+'-formative',point.formativeQuiz.questions);
+        if(i===0 && arm!=='A'){
+          const calibration=page.locator('.first-lesson-calibration:visible').first();await calibration.waitFor();
+          if(arm==='B'){
+            await button(calibration,'微调一下设置').click();const settings=page.locator('#learner-setup[open]');await settings.waitFor();
+            for(const [dim,label,value] of [['D1','提醒灵敏度','selective'],['D6','后续方式','adaptive']]){
+              await settings.getByRole('button',{name:label,exact:true}).click();
+              const choices=settings.locator(`[data-group=${dim}] label`);assert.equal(await choices.count(),3);
+              for(const [width,height] of [[1440,900],[1280,800],[390,844]]){
+                await page.setViewportSize({width,height});
+                for(const choice of await choices.all()){
+                  await choice.scrollIntoViewIfNeeded();assert(await choice.evaluate(n=>n.scrollWidth<=n.clientWidth+1 && [...n.querySelectorAll('small,strong')].every(t=>t.getBoundingClientRect().right<=n.getBoundingClientRect().right+1)));
+                }
+              }
+              await page.setViewportSize({width:1440,height:900});await settings.locator(`input[value="${value}"]`).check();await settings.locator('select[name=preference-reason]').selectOption('try');
+            }
+            await button(settings,'核对选择').click();await button(settings,'保存修改并返回学习').click();await settings.waitFor({state:'hidden'});
+          }else await button(calibration,'挺合适，继续第 2 课').click();
+          await page.waitForFunction(()=>getUnit()?.id==='GH-01-K02');assert.ok((await api('/api/study/state',null,token)).run.firstLessonCalibratedAt);
+        }else {if(i===0)assert.equal(await page.locator('.first-lesson-calibration').count(),0);await primary(page).click();}
+        if(i===2||i===5){step='阶段努力 '+id;await effort(page);if(i===2){step='中段回顾';await review(page,arm,false);}}
+      }
+      step='后测';await quiz(page,'V14-C1-post',bank.questions('post',pre.run.assessmentOrder[1]));await primary(page).click();step='最终回顾';await review(page,arm,true);
+      step='结束问卷';const final=await api('/api/study/survey?stage=final',null,token);await survey(page,final.items.length);const result=await api('/api/study/state',null,token);assert.ok(result.run.finalSurveyAt);assert.ok(result.run.finalReviewAt);
+      await Promise.all(gateReceipts);for(const m of consoleErrors){if(m.text.startsWith('Failed to load resource:')&&m.url&&expectedPaths.has(new URL(m.url).pathname))continue;errors.push(m.text);}
+      assert.deepEqual(errors,[]);console.log('PASS '+arm+' 入组、前测、配置门禁、6课原版互动、6次形成测、S1/S2、两次回顾、后测和 '+final.items.length+' 项结束问卷');
+    }catch(e){throw new Error(arm+' '+step+' '+e.message.split('Call log:')[0]+' 当前界面 '+JSON.stringify(await page.evaluate(()=>({unit:typeof currentUnitId==='string'?currentUnitId:'',controls:[...document.querySelectorAll('dialog[open] button,#learning-action-dock button,.quiz-nav-buttons button')].filter(n=>n.getClientRects().length).map(n=>n.innerText).slice(-16),heading:document.querySelector('dialog[open] h2')?.textContent,help:window.KnowledgeAssistant?.designSpaceSnapshot().supportCycle?.status,warning:document.querySelector('.task-navigation-warning')?.textContent})).catch(()=>null)));}finally{await context.close();}
+  }
+  try{
+    for(let i=0;i<150;i++){try{if((await fetch(base+'/api/health')).ok)break;}catch{}assert.equal(child.exitCode,null);await new Promise(r=>setTimeout(r,100));}
+    browser=await chromium.launch({channel:'chrome'});
+    const runs=await Promise.allSettled(['A','B','C'].map(armJourney));const errors=runs.filter(r=>r.status==='rejected').map(r=>r.reason.message);assert.deepEqual(errors,[]);
+  }finally{await browser?.close();if(child.exitCode===null){const stopped=new Promise(resolve=>child.once('exit',resolve));child.kill();await stopped;}fs.rmSync(dbDir,{recursive:true,force:true});fs.rmSync(scratch,{recursive:true,force:true});}
+}
+if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});
+module.exports={nativeLesson};

@@ -121,6 +121,10 @@ function buildDataset(packageData = {}) {
         ? Number(evidence.knowledgePointIndex)
         : null,
       unitId: String(raw.unit_id || ""),
+      firstLessonCalibratedAt:evidence.firstLessonCalibratedAt||'',followupPolicy:evidence.followupPolicy||'',
+      interventionFocus:evidence.engineeringControl?.profile?.interventionFocus||'',errorFocus:evidence.errorFocus||'',stageId:evidence.stageId||'',supportFollowups:evidence.supportFollowups??null,
+      D1:evidence.engineeringControl?.answers?.D1?.value||'',D6:evidence.engineeringControl?.answers?.D6?.value||'',
+      configurationWindow:evidence.engineeringControl?.configurationWindow?.kind||'',
       candidateKind: String(raw.candidate_kind || ""),
       action: String(raw.action || ""),
       supportLevel: String(raw.support_level || ""),
@@ -321,6 +325,11 @@ function analyze(packageData) {
     protocol: packageData.protocol || {},
     excluded: dataset.excluded,
     yield: summarizeYield(rows),
+    supportOpportunities:packageData.tables.proactive_decisions.reduce((counts,row)=>{
+      const e=parseJson(row.evidence_snapshot_json),focus=e.errorFocus;
+      if(!focus || !(e.needInquiry?.id || row.delivery_decision===DELIVERED))return counts;
+      counts[focus]=(counts[focus]||0)+1;return counts;
+    },{}),
     adherence: summarizeAdherence(rows),
     process: summarizeProcess(rows),
     primary: fitPrimary(rows),
@@ -448,6 +457,7 @@ function renderReport(analysis) {
     push(`可用观测 ${primary.observations} 条、学生 ${primary.students} 名、知识点 ${primary.knowledgePoints} 个。`);
     push(`知识点固定效应以 #${primary.referenceKnowledgePointIndex} 为参照水平。`);
     push();
+    push(`Logit 使用 L2 惩罚 ${primary.robust.ridgePenalty} 稳定分离数据；聚类推断采用学生数减一的 t 自由度。`);
     push("| 系数 | 估计 | 聚类稳健 SE | z | p | OR | OR 95% CI |");
     push("|---|---|---|---|---|---|---|");
     for (const coefficient of primary.robust.coefficients) {
@@ -515,7 +525,7 @@ function main(argv) {
     // 行级分析表一起落盘：报告里每个数字都能对着这张表复算。
     const header = ["studentId", "decisionId", "createdAt", "decisionSequence", "condition",
       "proactivityLevel", "decisionSource", "agentConfidence", "knowledgePointIndex",
-      "unitId", "candidateKind", "action", "supportLevel", "resolution", "accepted",
+      "unitId", "candidateKind", "D1", "D6", "firstLessonCalibratedAt", "configurationWindow", "interventionFocus", "followupPolicy", "stageId", "errorFocus", "supportFollowups", "action", "supportLevel", "resolution", "accepted",
       "justificationRequested", "justificationLength", "checkOutcome", "checkCorrect", "checkId"];
     const csv = [header.join(","), ...analysis.rows.map((row) => header.map((key) => {
       const value = key === "justificationLength" ? row.justification.length : row[key];

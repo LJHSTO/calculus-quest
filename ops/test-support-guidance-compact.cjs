@@ -19,7 +19,7 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
       window.commands=[];
       window.KnowledgeAssistant={refreshSupportSurface(){if(window.fixture)document.querySelector('#support').replaceChildren(SupportCycleUI.render(window.fixture));},supportCycleRequest(command){commands.push(command);return Promise.resolve();}};
       window.drawCycle=next=>{window.fixture=next;KnowledgeAssistant.refreshSupportSurface();};
-      window.drawDirect=(a,state)=>{const node=SupportCycleUI.renderActivity(a,state,command=>commands.push(command));document.querySelector('#support').replaceChildren(...(node?[node]:[]));};
+      window.drawDirect=(a,state)=>{window.fixture=null;const node=SupportCycleUI.renderActivity(a,state,command=>commands.push(command));document.querySelector('#support').replaceChildren(...(node?[node]:[]));};
     });
     const step=descriptor('L3');assert.equal(step.presentation,'read_only');assert.ok(step.items.every(i=>i.label!==i.body));
     const cycle=(activity,message,nextStep,format='plain')=>({ownerKey:'synthetic',generation:1,scopeKey:scope,sceneType,unitType:'knowledge',signedIn:true,active:true,locked:false,taskReady:true,researchControls:{enabled:true},view:{format},supportCycle:{id:'cycle-'+format,scope,sceneType,status:'offered',rounds:1,profile:{supportFollowups:1},plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:activity.level},content:{message,nextStep,activity},assistanceActions:tools.list(scope)}});
@@ -32,8 +32,8 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
     assert.equal(await page.locator('.support-activity button').count(),0);
     assert.equal(await page.locator('details:has(> .support-activity)').count(),0,'read-only steps visible directly in help');
     assert.equal(await page.getByRole('button',{name:'先看文字说明',exact:true}).count(),0);
-    assert.equal(await page.getByRole('button',{name:'还没弄懂，再讲一步',exact:true}).count(),1,'D6 remains available');
-    assert.equal(await page.getByRole('button',{name:'独立检验',exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:'这步还是不太懂，再拆细一点',exact:true}).count(),1,'D6 remains available');
+    assert.equal(await page.getByRole('button',{name:'用一道题独立检验',exact:true}).count(),1);
     assert.equal(await page.evaluate(()=>commands.length),0,'rendering/reading instructions does not synthesize activity events');
 
     await page.evaluate(next=>drawCycle(next),cycle(step,'先看甲。再看乙。','比较输出。','steps'));
@@ -59,7 +59,7 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
 
     const range=activities.create({scope:'GH-02-K01',plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:'L5'}});
     await page.evaluate(a=>drawDirect(a,{activityId:a.id,delta:.2,viewed:[],checked:[],skipped:true}),range);
-    const slider=page.getByRole('slider',{name:'帮助例子的输入范围半径'});
+    const slider=page.getByRole('slider',{name:'取样距离'});
     assert.equal(await slider.inputValue(),'0.2');
     await slider.press('Home');
     const rangeCommand=await page.evaluate(()=>commands.at(-1));
@@ -71,6 +71,21 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
     const checklist=activities.create({scope:'GH-02-K03',plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:'L5'}});
     await page.evaluate(a=>drawDirect(a,null),checklist);await page.locator('.support-activity-options button').first().click();
     assert.equal((await page.evaluate(()=>commands.at(-1))).operation,'toggle');
+    for(const scope of ['GH-01-K01','GH-01-K02','GH-02-K02','GH-02-K03']){
+      const a=activities.create({scope,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:'L5'}});
+      let saved=null;
+      for(const item of a.kind==='checklist'?[...a.items,a.items.at(-1)]:a.items){
+        await page.evaluate(({a,saved})=>drawDirect(a,saved),{a,saved});
+        await page.locator(`[data-support-choice="${item.id}"]`).click();
+        assert.ok((await page.locator('.support-activity-detail:visible').innerText()).includes(item.body));
+        saved=activities.apply(a,saved,await page.evaluate(()=>commands.at(-1))).state;
+        await page.evaluate(({a,saved})=>drawDirect(a,saved),{a,saved});
+        const selected=page.locator('.support-activity-options .is-current');
+        assert.equal(await selected.innerText(),item.label);
+        assert.equal(await selected.getAttribute('aria-pressed'),String(a.kind!=='checklist'||saved.checked.includes(item.id)));
+        assert.ok((await page.locator('.support-activity-detail:visible').innerText()).includes(item.body));
+      }
+    }
     await page.evaluate(next=>drawCycle(next),cycle(step,'先读题目。','比较输出。'));
     if(await page.locator('.support-optional-tools').count()){
       await page.getByText('更多学习辅助',{exact:true}).click();

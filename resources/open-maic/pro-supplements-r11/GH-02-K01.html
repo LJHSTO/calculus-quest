@@ -47,43 +47,31 @@ html,body{height:100%;background:#fff;overflow:hidden;font-family:'Microsoft YaH
 <tr><th>输入 x</th><td>0.9</td><td>0.99</td><td>0.999</td><td class='nd'>取不到</td><td>1.001</td><td>1.01</td><td>1.1</td></tr>
 <tr><th>输出 f(x)</th><td>1.9</td><td>1.99</td><td>1.999</td><td class='nd'>无定义</td><td>2.001</td><td>2.01</td><td>2.1</td></tr>
 </table>
-<div class='note'>两侧的输出都越来越靠近 2；x = 1 本身不在定义域内，只考察 0 &lt; |x − 1| 的输入。</div>
+<div class='note'>两侧的输出都越来越靠近 2；x = 1 本身没有定义。</div>
 <div class='deriv' id='dv'>
-<p><b>x ≠ 1 时</b> <span class='frac'><i>x²−1</i><i>x−1</i></span> = x + 1，所以 <b>|f(x) − 2| = |(x + 1) − 2| = |x − 1|</b></p>
-<p>要输出误差 |f(x) − 2| &lt; 0.01，只需输入满足 <b>0 &lt; |x − 1| &lt; 0.01</b></p>
-<p class='cmp' id='cmpx'>对照 g(x) = 2 + 3(x − 1)：|g(x) − 2| = 3|x − 1|，同样的误差要求就要 <b>0 &lt; |x − 1| &lt; 0.01/3</b>（这个界约等于 0.0033；取更小的窗口，例如 0.003，也同样足够）</p>
+<p><b>x ≠ 1 时</b> <span class='frac'><i>x²−1</i><i>x−1</i></span> = x + 1。表中的左右两侧读数都在靠近 2。</p>
+<p>在 x = 1 处原式没有定义，所以这里只记录附近的输出趋势。</p>
+<p class='cmp' id='cmpx'>对照 g(x)：附近同样按 x + 1 变化，但另设 g(1) = 5。改变的是点值，左右靠近 1 时的输出仍然指向 2。</p>
 </div>
-<svg id='nl' viewBox='0 0 534 92' width='534' height='92' role='img' aria-label='按比例对比两个输入窗口的宽度'>
-<line x1='26' y1='58' x2='508' y2='58' stroke='#94a3b8' stroke-width='1.3'/>
-<polygon points='508,58 498,54 498,62' fill='#94a3b8'/>
-<text x='516' y='62' font-size='12' fill='#64748b'>x</text>
-<line x1='267' y1='50' x2='267' y2='66' stroke='#64748b' stroke-width='1.2'/>
-<text x='267' y='80' font-size='12' fill='#0f172a' text-anchor='middle' font-weight='700'>1</text>
-<text x='26' y='74' font-size='11.5' fill='#94a3b8'>0.96</text>
-<text x='508' y='74' font-size='11.5' fill='#94a3b8' text-anchor='end'>1.04</text>
-<g id='win'>
-<rect x='208' y='40' width='118' height='8' fill='rgba(2,132,199,.25)' stroke='#0284c7' stroke-width='1'/>
-<rect x='247.33' y='22' width='39.33' height='8' fill='rgba(234,88,12,.3)' stroke='#ea580c' stroke-width='1'/>
-<line x1='208' y1='48' x2='208' y2='58' stroke='#0284c7' stroke-width='1' stroke-dasharray='3 2'/>
-<line x1='326' y1='48' x2='326' y2='58' stroke='#0284c7' stroke-width='1' stroke-dasharray='3 2'/>
-<line x1='247.33' y1='30' x2='247.33' y2='58' stroke='#ea580c' stroke-width='1' stroke-dasharray='3 2'/>
-<line x1='286.67' y1='30' x2='286.67' y2='58' stroke='#ea580c' stroke-width='1' stroke-dasharray='3 2'/>
-<text x='334' y='49' font-size='11.5' fill='#0369a1'>±0.01：f 只需这么宽</text>
-<text x='293' y='27' font-size='11.5' fill='#b45309'>±0.01/3：g 要更窄</text>
+<svg id='nl' viewBox='0 0 534 92' width='534' height='92' role='img' aria-label='左、右两侧的输出靠近同一个数，正中央的点值单独记录'>
+<g id='win' font-size='15' text-anchor='middle'>
+<text x='96' y='30' fill='#0369a1'>左侧输出</text><text x='96' y='58'>1.9 → 1.99</text>
+<text x='267' y='30' fill='#9a3412'>正中央</text><text x='267' y='58'>g(1) = 5</text>
+<text x='436' y='30' fill='#0369a1'>右侧输出</text><text x='436' y='58'>2.1 → 2.01</text>
 </g>
 </svg>
 </div>
 <div class='side'>
-<div class='think'><div class='lab'>先想一想</div><p>数表里两侧都靠近 2，就能说明输出一定靠近 2 吗？要把输出误差压到 0.01 以下，输入要靠近到什么程度？</p></div>
+<div class='think'><div class='lab'>先想一想</div><p>左右两侧的输出都往哪里靠近？x = 1 这一点的取值会不会改变这个趋势？</p></div>
 <button class='btn' id='rv' aria-expanded='false'>查看推理 ▸</button>
 <div class='ph' id='ph'>点“查看推理”，按 1 → 2 → 3 逐步展开；每一步会在左侧数表或推导框上点亮对应部分。</div>
 <div class='steps' id='steps' aria-live='polite'>
-<div class='step' data-lit='#tb0'><span class='n'>1</span>数表只记录有限个点：0.9 得 1.9、0.99 得 1.99，1.1 得 2.1、1.01 得 2.01，两侧都在靠近 2——这是观察到的线索。</div>
-<div class='step' data-lit='#dv'><span class='n'>2</span>线索要靠距离来说明：x≠1 时式子等于 x+1，于是输出与 2 的距离正好等于输入与 1 的距离，误差和输入同尺度。</div>
-<div class='step' data-lit='#cmpx,#win'><span class='n'>3</span>所以取 0&lt;|x−1|&lt;0.01 就能保证误差小于 0.01；换成 2+3(x−1)，距离放大 3 倍，同样要求下输入要被压到 0&lt;|x−1|&lt;0.01/3 以内。</div>
+<div class='step' data-lit='#tb0'><span class='n'>1</span>代入 0.9、0.99、1.01、1.1，输出分别为 1.9、1.99、2.01、2.1，左右两边都在靠近 2。</div>
+<div class='step' data-lit='#dv'><span class='n'>2</span>原式在 x = 1 处没有定义，但附近可以按 x + 1 来看，所以靠近 1 时输出靠近 2。</div>
+<div class='step' data-lit='#cmpx,#win'><span class='n'>3</span>g(x) 附近也是 x + 1，只是另设 g(1)=5；点值变了，左右靠近 1 时的输出趋势仍然指向 2。</div>
 </div>
 </div>
-<div class='concl' id='concl'>数表给观察线索；距离关系才能在邻近范围内作出保证。</div>
+<div class='concl' id='concl'>数表反映的是靠近 a 时输出趋向 L；它和这一点的实际取值 f(a) 是两件分开的事。</div>
 </div><script>
 (function(){
 var steps=[].slice.call(document.querySelectorAll('.step')),btn=document.getElementById('rv'),concl=document.getElementById('concl'),ph=document.getElementById('ph'),i=0;

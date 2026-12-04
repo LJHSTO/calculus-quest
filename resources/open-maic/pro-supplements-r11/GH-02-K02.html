@@ -31,8 +31,8 @@ html,body{height:100%;background:#fff;overflow:hidden;font-family:'Microsoft YaH
 <div class='card'>
 <h2>对照图：x 从两侧靠近 1，而 1 处的取值是 4</h2>
 <div style="font-size:13px;font-weight:700;color:#0f172a;background:#fff;border:1px solid #bae6fd;border-radius:4px;padding:3px 8px;display:inline-block;margin-bottom:3px">规则：x ≠ 1 时 f(x) = x + 1；f(1) = 4</div>
-<svg viewBox='0 0 534 292' width='534' height='292' role='img' aria-label='去心邻域中曲线趋近 2，空心点在 (1,2)，实心点在 (1,4)'>
-<g id='band'><rect x='228' y='34' width='28' height='216' fill='rgba(2,132,199,.14)'/><rect x='264' y='34' width='28' height='216' fill='rgba(2,132,199,.14)'/><text x='228' y='28' font-size='11.5' fill='#0369a1'>去心邻域 0&lt;|x−1|&lt;δ：x=1 本身排除在外</text></g>
+<svg viewBox='0 0 534 292' width='534' height='292' role='img' aria-label='从左右两侧靠近时，曲线的高度趋近 2，空心点在 (1,2)，实心点在 (1,4)'>
+<g id='band'><rect x='228' y='34' width='28' height='216' fill='rgba(2,132,199,.14)'/><rect x='264' y='34' width='28' height='216' fill='rgba(2,132,199,.14)'/><text x='228' y='28' font-size='11.5' fill='#0369a1'>从两侧靠近 1，分别观察附近的高度</text></g>
 <g id='ax'>
 <line x1='56' y1='250' x2='508' y2='250' stroke='#94a3b8' stroke-width='1.4'/><polygon points='508,250 498,246 498,254' fill='#94a3b8'/>
 <line x1='90' y1='264' x2='90' y2='26' stroke='#94a3b8' stroke-width='1.4'/><polygon points='90,26 86,36 94,36' fill='#94a3b8'/>
@@ -56,7 +56,7 @@ html,body{height:100%;background:#fff;overflow:hidden;font-family:'Microsoft YaH
 <div class='steps' id='steps' aria-live='polite'>
 <div class='step' data-lit='#band,#hollow'><span class='n'>1</span>先分开写两侧：左侧 0.9 得 1.9、0.99 得 1.99，靠近 2；右侧 1.1 得 2.1、1.01 得 2.01，也靠近 2。这些输入都不等于 1，只是记录走向的样本。</div>
 <div class='step' data-lit='#solid'><span class='n'>2</span>两侧靠向同一个数，双侧极限就是 2；(1,2) 画空心点。依据是规则本身：x≠1 时 f(x)=x+1。实心点 (1,4) 表示 f(1)=4，是点值，不参与趋近。</div>
-<div class='step' data-lit='#line'><span class='n'>3</span>对照：若左侧趋向 1、右侧趋向 2，两侧不同，双侧极限不存在；这时把 f(1) 改成任何数都补不上。样本不能代替规则，极限与点值是两条独立记录。</div>
+<div class='step' data-lit='#line'><span class='n'>3</span>对照：若左侧趋向 1、右侧趋向 2，两侧不同，双侧极限不存在；这时把 f(1) 改成任何数都补不上。双侧极限只看左右两边是不是共同靠向同一个数，和这一点本身取什么值无关。</div>
 </div>
 </div>
 <div class='concl' id='concl'>双侧极限看两侧走向是否相同；这一点取什么值，单独记录。</div>

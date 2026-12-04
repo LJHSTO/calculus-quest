@@ -3820,6 +3820,7 @@ function proactiveScore(value) {
 
 function proactiveReasonText(reasons) {
   const labels = {
+    ...globalThis.LearnerPreferences?.reasonLabels,
     repeated_parameter_verified: "连续调参已核验",
     natural_parameter_boundary: "处于自然操作边界",
     confirmed_quiz_error: "存在已确认错题",

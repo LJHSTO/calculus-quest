@@ -35,7 +35,7 @@ async function main(){
  c=store.invite('alice',scope,1,fresh);assert.ok(c);c=store.act('alice',c.id,1,{action:'postpone'},{adapter});assert.equal(c.closeReason,'inquiry_postponed');
  time+=301000;assert.equal(store.invite('alice',scope,1,{...fresh,evidence:{...evidence,evidenceRefs:[{...evidence.evidenceRefs[0],id:'answer-3'}]}}),null,'旧时间戳仍不能触发新一轮询问');
  c=store.invite('bob',scope,1,args);store.act('bob',c.id,1,{action:'decline'},{adapter});
- time+=61000;assert.equal(store.invite('bob',scope,1,{...fresh,evidence:{...fresh.evidence,evidenceRefs:[{id:'new-after-decline',sourceType:'quiz_result',capturedAt:new Date(time).toISOString()}]}}),null,'拒绝后同一知识点保留至少两分钟思考时间');
+ time+=61000;assert.equal(store.invite('bob',scope,1,{...fresh,evidence:{...fresh.evidence,evidenceRefs:[{id:'new-after-decline',sourceType:'quiz_result',capturedAt:new Date(time).toISOString()}]}}),null,'拒绝后同一知识点保留90秒思考时间');
  const other=store.invite('bob','GH-02-K01',1,args);assert.ok(other,'上一知识点的拒绝不取消新知识点帮助');store.act('bob',other.id,1,{action:'close'},{adapter});
  c=store.invite('carol',scope,1,args);time+=121000;assert.equal(store.current('carol',scope,1).status,'awaiting_confirmation','等待不会被误记为拒绝或自动撤回');
  const restoredInvitation=createStore({db,clock:()=>time,experimentId:'synthetic-inquiry'});
@@ -69,11 +69,11 @@ async function main(){
  for(const kp of Object.keys(goals.CURRICULUM))assert.ok(store.invite(kp,kp,1,args),'六个知识点都有主动询问入口');
  assert.equal(store.report('manual',scope,1,{need:'frustration',confirmed:true},profile,0).initiation,'student_confirmed_need','保留学生主动求助');
  const quiet={...args,profile:{...profile,cooldownSeconds:180}};
- const firstQuiet=store.invite('quiet',scope,1,quiet);assert.ok(firstQuiet,'3分钟是重复间隔，不阻止首次有依据的帮助');
- store.act('quiet',firstQuiet.id,1,{action:'close'},{adapter});time+=179000;
+ const firstQuiet=store.invite('quiet',scope,1,quiet);assert.ok(firstQuiet,'安静间隔是重复间隔，不阻止首次有依据的帮助');
+ store.act('quiet',firstQuiet.id,1,{action:'close'},{adapter});time+=119000;
  const newQuiet={...quiet,evidence:{...evidence,evidenceRefs:[{id:'quiet-new-answer',sourceType:'quiz_result',capturedAt:new Date(time).toISOString()}]}};
- assert.equal(store.invite('quiet',scope,1,newQuiet),null,'同知识点未满180秒不可再次询问');
- time+=1000;assert.ok(store.invite('quiet',scope,1,newQuiet),'满180秒且有新证据时才可再次询问');
+ assert.equal(store.invite('quiet',scope,1,newQuiet),null,'同知识点未满120秒不可再次询问');
+ time+=1000;assert.ok(store.invite('quiet',scope,1,newQuiet),'满120秒且有新证据时才可再次询问');
  const legacy=store.invite('legacy',scope,1,args);legacy.inquiry.purpose='reflection_opportunity';legacy.inquiry.basis='exploration_comparison';
  database.run('UPDATE learner_support_cycles SET payload_json=? WHERE id=?',[JSON.stringify(legacy),legacy.id]);
  assert.equal(store.current('legacy',scope,1).closeReason,'automatic_reflection_disabled','升级后撤回尚未接受的旧探索邀请，保留历史记录');

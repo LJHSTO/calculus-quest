@@ -2,7 +2,7 @@ document.addEventListener('DOMContentLoaded',function(){
  'use strict';
  const bar=document.createElement('header');bar.id='cq-course-actions';
  const title=document.createElement('strong');title.textContent=document.title;bar.append(title);
- for(const [label,fn]of [['需要提示','showHint'],['重试本页','resetGame']]){
+ for(const [label,fn]of [['重试本页','resetGame']]){
   if(typeof window[fn]!=='function')continue;
   const native=[...document.querySelectorAll('button')].some(n=>(n.getAttribute('onclick')||'').includes(fn)|| (fn==='showHint'?/^(提示|查看提示)$/:/^(重置本页|重新开始|重置|再玩一次)$/).test(n.textContent.trim()));if(native)continue;
   const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=()=>{if(fn==='showHint')window.CQ?.hint();window[fn]();};bar.append(button);

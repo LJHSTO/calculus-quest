@@ -90,14 +90,15 @@ function decide(kind, opp, p = profile(), extra = {}, policyState = {}, scope = 
   const outputError=classroom.collect([...nativeRecords.slice(0,2),game(point,'outputs',1,[3,0,10],-1000)],point,time);
   const reasonError=classroom.collect([...nativeRecords.slice(0,3),game(point,'reason',1,[2],-1000)],point,time);
   assert.equal(outputError.conceptualError,false);
-  assert.equal(decide('task_difficulty',outputError).displayAllowed,false,'一次普通代入错误留给学生自主重试');
-  assert.equal(invite('single-calculation','task_difficulty',outputError),null);
+  assert.equal(decide('task_difficulty',outputError).displayAllowed,true,'standard 设置可在首次核验错误后提供提醒');
+  assert.equal(decide('task_difficulty',outputError,profile({cautious:true})).displayAllowed,false,'cautious 设置等待更多困难线索');
+  assert.ok(invite('single-calculation','task_difficulty',outputError));
   const repeated=classroom.collect([...nativeRecords.slice(0,2),game(point,'outputs',1,[3,0,10],-1500),game(point,'outputs',1,[3,1,10],-1000)],point,time);
   assert.equal(repeated.distinctFailures,2);
   assert.equal(decide('task_difficulty',repeated).displayAllowed,true);
   const identical=classroom.collect([...nativeRecords.slice(0,2),game(point,'outputs',1,[3,0,10],-1500),game(point,'outputs',1,[3,0,10],-1000)],point,time);
   assert.equal(identical.distinctFailures,1);
-  assert.equal(decide('task_difficulty',identical).displayAllowed,false);
+  assert.equal(decide('task_difficulty',identical).displayAllowed,true);
   assert.equal(reasonError.conceptualError,true);
   assert.equal(decide('task_difficulty',reasonError).displayAllowed,true,'有可核对的明确概念误解');
   const supportInput=found=>({scope:point,sceneType:'game',need:{need:'concept',note:''},
@@ -122,7 +123,7 @@ function decide(kind, opp, p = profile(), extra = {}, policyState = {}, scope = 
   assert.equal(reflectionStage.reflectionEligible,true);
   assert.equal(decide('exploration_reflection',reflectionStage,profile({cautious:true}),{}, {},'GH-02-K02').displayAllowed,true);
   const scopes={
-    'GH-01-K02':[coordinate(0,'linear',2,5,-2000),coordinate(1,'quadratic',-2,4,-1000)],
+    'GH-01-K02':[coordinate(0,'linear',2,5,-3000),coordinate(1,'quadratic',-2,4,-2000),coordinate(2,'holeAssigned',2,1,-1000)],
     'GH-01-K03':[game('GH-01-K03','construction',0,[-4,-2,-3,0],-3000),game('GH-01-K03','construction',1,[4,2,3,0],-2000),
       game('GH-01-K03','reason',2,['B'],-1000)],
     'GH-02-K01':[originalRecord('GH-02-K01','courseware_attempt_submitted','table_prediction_practice',{
@@ -138,7 +139,7 @@ function decide(kind, opp, p = profile(), extra = {}, policyState = {}, scope = 
     assert.equal(completed.stageCount,core.requiredOriginalStages[scope].length,scope);
     assert.equal(decide('mastery_enrichment',completed,profile({cautious:true}),{}, {},scope).displayAllowed,true,scope);
   }
-  assert.equal(actual['GH-01-K02'].observed.rule,'y=x²');
+  assert.equal(actual['GH-01-K02'].completed,true);
   assert.match(actual['GH-01-K03'].observed.studentReason,/负输出只说明折线在横轴下方/);
   assert.deepEqual(actual['GH-02-K01'].observed.rightNear,samples[3]);
   assert.equal(actual['GH-02-K01'].observed.studentPointChangeJudgment,'趋近值保持不变');
@@ -203,9 +204,9 @@ function decide(kind, opp, p = profile(), extra = {}, policyState = {}, scope = 
   const quiet = profile({quiet:true});
   const quietFirst = invite('quiet','task_difficulty',opportunity({stageId:'first',correct:false}),quiet);
   store.act('quiet',quietFirst.id,1,{action:'close'},{});
-  time += 120001;
-  assert.equal(invite('quiet','mastery_enrichment',opportunity(),quiet),null,'少打扰选项仍要等待三分钟');
-  time += 60001;
+  time += 119999;
+  assert.equal(invite('quiet','mastery_enrichment',opportunity(),quiet),null,'同阶段结束后，安静设置等待两分钟');
+  time += 2;
   assert.ok(invite('quiet','mastery_enrichment',opportunity(),quiet));
 
   const legacy = {...final, originalVersion: 'openmaic-core-v1'};

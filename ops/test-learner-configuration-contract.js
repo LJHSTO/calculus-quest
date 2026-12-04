@@ -7,7 +7,7 @@ const policy=require('../lib/proactive-policy');
 async function main(){
  const SQL=await require('sql.js')(),database=new SQL.Database();let time=Date.parse('2026-10-30T12:00:00Z');
  const events=[],db={getDbSync:()=>database,saveNow(){},insertEvent:e=>events.push(e)};
- const store=createStore({db,clock:()=>time,experimentId:'synthetic-configuration-96'});
+ const store=createStore({db,clock:()=>time,experimentId:'synthetic-configuration-216'});
  const prefs=require('../lib/learner-preferences').createStore({db});
  const config=policy.configFromEnv({PROACTIVE_POLICY_MODE:'active',PROACTIVE_EXPERIMENT_CHAPTER_ID:'V14-C1',PROACTIVE_ASSIGNMENT_SALT:'synthetic',PROACTIVE_EXPERIMENT_ARMS:'treatment_full',PROACTIVE_DISPLAY_ARMS:'treatment_full'});
  const rows=[];let combinations=[C.defaults()];
@@ -23,19 +23,23 @@ async function main(){
   }
   combinations=combinations.flatMap(a=>C.optionsFor(d.id,true).map(([value])=>({...a,[d.id]:{value,reason:'try',note:''}})));
  }
- assert.equal(combinations.length,96);
+ assert.equal(combinations.length,216);
  for(let i=0;i<combinations.length;i++){
   const a=combinations[i],user='synthetic-config-'+i,scope='GH-01-K01';
   const record=prefs.save(user,{answers:a,experimental:true,expectedRevision:0,elapsedMs:1234});
   const p=controls.validate(record.profile),summary=C.behaviorSummary(a);
   assert.equal(summary.length,6);assert.equal(new Set(summary.map(([id])=>id)).size,6);
   assert.equal(p.minimumEvidenceFamilies,a.D1.value==='cautious'?2:1);
-  assert.equal(p.helpNeed,a.D1.value==='cautious'?.8:.7);
+  assert.equal(p.helpNeed,({standard:.70,selective:.72,cautious:.8})[a.D1.value]);
+  assert.equal(p.interventionFocus,({standard:'balanced',selective:'slip_first',cautious:'cautious_all'})[a.D1.value]);
+  assert.equal(p.followupPolicy,({stop:'none',adaptive:'adaptive',followup:'always'})[a.D6.value]);
+  for(const key of ['interventionFocus','followupPolicy'])assert.equal(controls.effectiveConfig(config,record)[key],p[key]);
+  for(const id of ['D1','D6'])assert.equal(new Set(C.optionsFor(id,true).map(([value])=>C.behaviorSummary({...a,[id]:{value}}).find(([dim])=>dim===id)[1])).size,3);
   assert.equal(p.cooldownSeconds,a.D2.value==='quiet'?180:60);
   assert.equal(p.placement,a.D4.value);assert.equal(p.authorityLevel,a.D5.value==='cue'?'A2':'A1');
   const decisionInput={config:controls.effectiveConfig(config,{profile:p}),assignment:{condition:'treatment_full'},context:{chapterId:'V14-C1',unitId:scope,sceneType:'simulation',isQuiz:false},signal:{kind:'quiet_dwell'},evidence:{families:['result','time'],dwellSeconds:180,confirmedGapCount:1,naturalBoundary:true},budget:{remaining:10},now:time};
   const decision=policy.evaluate(decisionInput);
-  assert.equal(decision.displayAllowed,a.D1.value==='standard','same medium-strength trace is allowed by standard, suppressed by cautious');
+  assert.equal(decision.displayAllowed,a.D1.value!=='cautious','the 0.72 trace reaches standard and selective');
   if(decision.displayAllowed)assert.equal(decision.supportLevel,({hint:'L2',guided:'L3',example:'L5'})[a.D3.value]);
   assert.equal(policy.evaluate({...decisionInput,evidence:{...decisionInput.evidence,naturalBoundary:false}}).displayAllowed,false);
   assert.equal(policy.evaluate({...decisionInput,context:{...decisionInput.context,isQuiz:true,phase:'pre',quizSubmitted:false}}).displayAllowed,false);
@@ -54,7 +58,7 @@ async function main(){
   c=await store.advance(user,scope,1,{guard,generate});assert.equal(c.status,'offered');assert.equal(calls,1);
   assert.equal(c.content.audit.fallback,true);assert.ok(c.content.message);
   c=store.act(user,c.id,1,{action:'feedback',result:'not_helped',requestMore:true},{adapter});
-  if(a.D6.value==='followup'){
+  if(a.D6.value!=='stop'){
    assert.equal(c.status,'queued');assert.equal(Date.parse(c.dueAt)-time,0,'an explicit request for the next step does not wait for the automatic reminder interval');
    await store.advance(user,scope,1,{guard:()=>({...guard(),protected:true}),generate});assert.equal(calls,1,'an explicit request still respects independent-assessment protection');
    c=await store.advance(user,scope,1,{guard,generate});assert.equal(calls,2);
@@ -68,6 +72,6 @@ async function main(){
  const ordinary=structuredClone(legacy);ordinary.D5.value='request';assert.equal(C.profile(ordinary,{}).proactivity,'reactive');assert.throws(()=>C.validate(ordinary,{experimental:true}));
  const out=path.join(__dirname,'../output/learner-configuration-20261030');fs.mkdirSync(out,{recursive:true});
  fs.writeFileSync(path.join(out,'contract-matrix.json'),JSON.stringify({passed:true,synthetic:true,version:C.version,scope:'saved policy, support planning, confirmation gate, protected/busy/boundary silence, fallback and follow-up limits; not a real-model or human test',combinations:rows.length,eventCount:events.length,rows},null,2));
- console.log('PASS: 96 saved configurations; five/six rationale bound; legacy compatibility; support content level, confirmation, silence, fallback and follow-up branches.');
+ console.log('PASS: 216 saved configurations; five/six rationale bound; legacy compatibility; support content level, confirmation, silence, fallback and follow-up branches.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

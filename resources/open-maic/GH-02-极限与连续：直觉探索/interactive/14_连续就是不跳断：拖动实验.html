@@ -1026,7 +1026,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
       <canvas id="simCanvas"></canvas>
       <div class="hud-overlay">
         <div class="hud-panel">
-          <div class="hud-title">极限值 lim f(x) 当 x→a</div>
+          <div class="hud-title">左右两侧靠近的高度</div>
           <div class="hud-value limit-val" id="limit-display">—</div>
         </div>
         <div class="hud-panel" style="text-align:center;">
@@ -1092,7 +1092,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
 {
   "type": "simulation",
   "concept": "continuity_limit",
-  "description": "通过调节孤立点的高度使其与函数极限值重合，直观理解函数连续性的本质：lim f(x) = f(a)。学生拖动紫色点嵌入曲线的空心缺口，当点与空洞完美匹配时触发'连续'视觉反馈。",
+  "description": "通过调节孤立点的高度使其与函数极限值重合，直观理解函数连续性的本质：两侧靠近的高度等于该点的函数值。学生拖动紫色点嵌入曲线的空心缺口，当点与空洞完美匹配时触发'连续'视觉反馈。",
   "variables": [
     {
       "name": "point_y_coordinate",
@@ -1398,8 +1398,8 @@ function drawLimitLabel() {
 
   ctx.fillStyle = state.continuous ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)';
   const label = state.continuous
-    ? '✓ lim f(x) = f(a) = 4.00\n函数在该点连续！'
-    : `✗ lim f(x) = ${(Number.isFinite(Number(holeY)) ? Number(holeY) : 0).toFixed(2)} ≠ f(a) = ${state.point_y_coordinate.toFixed(2)}\n函数在该点不连续`;
+    ? `✓ 两侧靠近的高度和点值都是 ${holeY.toFixed(2)}\n函数在该点连续！`
+    : `紫点目前在 ${state.point_y_coordinate.toFixed(2)}\n沿左右两段曲线看看，断口和紫点是否对齐？`;
 
   ctx.font = 'bold 14px -apple-system, sans-serif';
   ctx.textAlign = 'center';
@@ -1451,8 +1451,8 @@ function updateContinuityFeedback() {
   const statusDot = document.getElementById('status-dot');
   const statusText = document.getElementById('status-text');
   banner.textContent = state.continuous
-    ? `🎉 连续！lim f(x) = f(a) = ${holeY.toFixed(2)}`
-    : `❌ 不连续：lim f(x) = ${holeY.toFixed(2)} ≠ f(a) = ${state.point_y_coordinate.toFixed(2)}`;
+    ? `接上了！两侧靠近的高度和点值都是 ${holeY.toFixed(2)}。`
+    : `紫点目前在 ${state.point_y_coordinate.toFixed(2)}，还没有和断口对齐。`;
   banner.className = `feedback-banner show${state.continuous ? '' : ' fail'}`;
   statusDot.className = state.continuous ? 'status-dot continuous' : 'status-dot';
   statusText.textContent = state.continuous ? '连续！' : '不连续';
@@ -2768,24 +2768,5 @@ CQSimulationState.install('GH-02-K03',{
  return {version,lessons,byId:Object.fromEntries(lessons.map(x=>[x.id,x])),learningMinutes:60,openingMinutes:3,closingMinutes:3};
 });
 
-(function(){
- 'use strict';
- function init(){
-  const id=window.R10_LESSON_ID||String(window.R7_TASK_ID||'').slice(0,9),lesson=window.R10Lessons?.byId[id];
-  if(!lesson)return;
-  const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
-  const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
-  const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
-  const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
-  const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
-  section.append(heading,setup,list,conclusion,transfer);
-  // It stays in the existing scroll region; native controls remain in their footer.
-  if(old)old.after(section);else host.prepend(section);
-  window.dispatchEvent(new Event('resize'));
- }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-})();
 </script></body>
 </html>

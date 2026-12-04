@@ -41,12 +41,14 @@ async function main(){
     assert.equal(decide(point,'task_difficulty',failed).displayAllowed,true);
     assert.equal(decide(point,'task_difficulty',failed,profile(true)).displayAllowed,false,'cautious requires corroboration, not only one wrong response');
     const corroborated=opportunity.collect([compare,row(point,wrong,error)],point,now);
-    assert.equal(decide(point,'task_difficulty',corroborated,profile(true)).displayAllowed,true,'independent prediction and final failure corroborate');
+    assert.equal(decide(point,'task_difficulty',corroborated,profile(true)).displayAllowed,false,'a prediction and one submitted failure still leave space under cautious');
+    assert.equal(decide(point,'task_difficulty',corroborated,profile(true),{confirmedGapCount:1}).displayAllowed,true,'a confirmed gap corroborates the submitted failure');
     const malformed=structuredClone(correct);malformed.payload.data.parameters.comparison[0].values[0]+=100;
     assert.equal(opportunity.collect([malformed],point,now),null);
     assert.equal(opportunity.collect([correct],point,now+300001),null);
     const evidence={classroomOpportunity:completed,naturalBoundary:true,boundaryEventType:completed.latestType,evidenceRefs:completed.sources};
-    const participant='extension-'+point,p=profile(false,'cue');
+    const participant='extension-'+point,p=profile(false,'ask');
+    assert.equal(store.invite(participant,point,1,{evidence,signal:{kind:'mastery_enrichment'},decisionId:'direct',profile:profile(false,'cue'),profileRevision:1,sceneType:'core'}),null,'direct cues do not create confirmation invitations');
     const invitation=store.invite(participant,point,1,{evidence,signal:{kind:'mastery_enrichment'},decisionId:'extension',profile:p,profileRevision:1,sceneType:'core'});
     assert.equal(invitation.inquiry.purpose,'enrichment_opportunity');assert.equal(invitation.need,null);
     const confirmed=store.report(participant,point,1,{need:'enrichment',confirmed:true,inquiryId:invitation.id},p,1);

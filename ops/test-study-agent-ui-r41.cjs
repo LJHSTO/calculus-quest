@@ -56,6 +56,7 @@ async function main() {
     },{point,descriptors,result});
     let tool=p.locator('.support-assistance-tool').first();
     assert.equal(await p.locator('.support-assistance-result').count(),0);
+    await p.getByText('更多学习辅助',{exact:true}).click();
     await tool.getByText('帮我计算一个例子',{exact:true}).click();
     assert.equal(await p.locator('.support-assistance-result').count(),0);
     assert.deepEqual(await p.evaluate(()=>receipts),[]);
@@ -72,6 +73,7 @@ async function main() {
 
     await p.evaluate(()=>{cycleFixture.view.placement='sidebar';mount();});
     tool=p.locator('#sidebar-container .support-assistance-tool').first();
+    if(!await tool.isVisible())await p.getByText('更多学习辅助',{exact:true}).click();
     if(!await tool.evaluate(n=>n.open))await tool.locator('summary').click();
     await tool.getByRole('button',{name:'允许这一次',exact:true}).click();
     assert(await p.locator('#sidebar-container .support-assistance-result').first().isVisible());

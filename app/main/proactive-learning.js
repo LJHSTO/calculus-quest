@@ -1,8 +1,8 @@
 (function initProactiveLearningCore(root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('../shared/proactive-timing') : root.ProactiveTiming);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.ProactiveLearningCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function createProactiveLearningCore() {
+})(typeof globalThis !== "undefined" ? globalThis : this, function createProactiveLearningCore(timing) {
   "use strict";
 
   function practiceAnswerKey(data) {
@@ -28,9 +28,7 @@
   const DEFAULTS = Object.freeze({
     repeatCount: 3,
     repeatWindowMs: 45 * 1000,
-    dwellThresholdMs: 90 * 1000,
-    readingDwellThresholdMs: 150 * 1000,
-    cooldownMs: 10 * 60 * 1000,
+    ...timing.thresholds(),
     duplicateCommitMs: 800
   });
 
@@ -96,7 +94,7 @@
       unitId: compactText(event.unitId || data.unitId, 160),
       unitLabel: compactText(event.unitLabel || data.unitLabel || "当前学习内容", 160),
       unitType: compactText(event.unitType || data.unitType, 80),
-      sceneType: compactText(event.sceneType || data.sceneType, 80),
+      sceneType: compactText(data.sceneType || event.sceneType, 80),
       supported: ["knowledge", "quiz", "slide", "interactive"].includes(
         compactText(event.unitType || data.unitType, 80)
       )
@@ -177,7 +175,13 @@
     const visitedTypes = new Map();
     let currentUnit = null;
     let enteredAt = 0;
-    let lastMeaningfulAt = 0;
+    let activity = timing.start(0), lastFailureAt = null, nextDwellAt = 0;
+    let snoozedUnit = '';
+    function advanceStage(stageId, at) {
+      if (stageId && stageId !== activity.stageId && snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
+      timing.activity(activity, '', at, {stageId,progress:true});
+      nextDwellAt=0;
+    }
     let activeSuggestion = null;
     let presentedId = "";
     let lastResolution = null;
@@ -187,9 +191,15 @@
 
     function enterUnit(event, at) {
       practiceFailures.clear();
-      currentUnit = unitFromEvent(event);
+      const next = unitFromEvent(event);
+      if (currentUnit?.unitId !== next.unitId) {
+        cooldowns.delete(snoozedUnit); snoozedUnit=''; lastFailureAt=null;
+      }
+      const returnedToReading=currentUnit?.unitId===next.unitId && currentUnit.sceneType!=='slide' && next.sceneType==='slide';
+      currentUnit = next;
       enteredAt = at;
-      lastMeaningfulAt = at;
+      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
+      activity.slideBacktrackFromFailure=returnedToReading && lastFailureAt!==null && at-lastFailureAt<=300000;
       activeSuggestion = null;
       commits.clear();
       struggle.clear();
@@ -203,11 +213,14 @@
     }
 
     function enterScene(event, at) {
-      const sceneType = compactText(event.sceneType || event.data?.sceneType, 80);
-      if (currentUnit.sceneType !== sceneType) practiceFailures.clear();
+      const sceneType = compactText(event.data?.sceneType || event.sceneType, 80);
+      if (currentUnit.sceneType === sceneType) return null;
+      practiceFailures.clear();
+      cooldowns.delete(currentUnit.unitId); snoozedUnit='';
       currentUnit = { ...currentUnit, sceneType };
       enteredAt = at;
-      lastMeaningfulAt = at;
+      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
+      activity.slideBacktrackFromFailure = sceneType === 'slide' && lastFailureAt !== null && at-lastFailureAt<=300000;
       activeSuggestion = null;
       commits.clear();
       // The struggle belonged to the previous activity type; it does not carry over.
@@ -222,20 +235,20 @@
 
     function resetActivityBoundary(at) {
       enteredAt = at;
-      lastMeaningfulAt = at;
+      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
       activeSuggestion = null;
       commits.clear();
       return null;
     }
 
-    function canSuggest(at, options = {}) {
+    function canSuggest(kind, at, options = {}) {
       if (!currentUnit?.unitId || !currentUnit.supported || activeSuggestion) return false;
-      return options.bypassCooldown === true
+      return (options.bypassCooldown === true && ['independent_attempt_outcome','formative_outcome','quiz_review'].includes(kind) && snoozedUnit !== currentUnit.unitId)
         || at >= Number(cooldowns.get(currentUnit.unitId) || 0);
     }
 
     function createSuggestion(kind, at, content = {}, options = {}) {
-      if (!canSuggest(at, options)) {
+      if (!canSuggest(kind, at, options)) {
         const reason=!currentUnit?.supported?'unsupported_unit':activeSuggestion?'active_candidate_exists':'client_cooldown';
         const key=`${currentUnit?.unitId}:${kind}:${reason}`;
         if(at-(suppressionTimes.get(key)||0)>=30000){suppressionTimes.set(key,at);onSuppressed({kind,reason,unitId:currentUnit?.unitId,sceneType:currentUnit?.sceneType,at:new Date(at).toISOString(),source:'client_candidate_filter'});}
@@ -244,6 +257,7 @@
       activeSuggestion = Object.freeze({
         id: `${currentUnit.unitId}:${kind}:${++suggestionSequence}`,
         kind,
+        stageId:activity.stageId,
         unitId: currentUnit.unitId,
         dismissStreak: Number(dismissStreaks.get(currentUnit.unitId) || 0),
         createdAt: new Date(at).toISOString(),
@@ -301,7 +315,7 @@
           questionCount: Math.max(0, Number(event.data?.questionCount || 0)),
           eyebrow: "知点正在核对",
           title: "形成性结果已记录",
-          body: "知点会先判断是否需要帮助；证据不足时不会出现提示。",
+          body: "知点会在发现学习线索时给你一条温和提醒。",
           actionLabel: "继续",
           question: "",
           contextMode: "unit"
@@ -322,10 +336,10 @@
       });
     }
 
-    function quietDwellSuggestion(at) {
+    function quietDwellSuggestion(at, dwell) {
       const label = currentUnit?.unitLabel || "这一处";
       return createSuggestion("quiet_dwell", at, {
-        dwellSeconds: Math.round((at - lastMeaningfulAt) / 1000),
+        ...dwell,
         eyebrow: "需要一个切入点吗",
         title: `从「${label}」找一个观察点`,
         body: "可以先看清一个量怎样变化，再决定要不要展开解释。",
@@ -443,13 +457,16 @@
         return enterUnit(event, at);
       }
       if (!currentUnit?.unitId || compactText(event.unitId, 160) !== currentUnit.unitId) return null;
-      if (eventType === "knowledge_scene_select") return enterScene(event, at);
+      if (['knowledge_scene_select','classroom_surface_enter'].includes(eventType)) return enterScene(event, at);
       if (["visibility", "view_change", "switch_view"].includes(eventType)) {
         return resetActivityBoundary(at);
       }
 
+      const priorStage = activity.stageId;
+      timing.activity(activity,eventType,at,{page:event.data?.page});
+      if (priorStage !== activity.stageId && snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
+      if (['interactive_submit','courseware_interaction_complete','support_cycle_closed','support_cycle_check_result'].includes(eventType)) advanceStage(event.data?.stageId,at);
       if (MEANINGFUL_EVENTS.has(eventType)) {
-        lastMeaningfulAt = at;
         if (
           activeSuggestion
           && activeSuggestion.id !== presentedId
@@ -460,10 +477,12 @@
         }
       }
       if (["quiz_submit_success", "quiz_review_ready"].includes(eventType)) {
+        cooldowns.delete(snoozedUnit); snoozedUnit=''; advanceStage(currentUnit.unitId,at);
         return quizSuggestion(event, at);
       }
       const original=globalThis.CoreLearningTask?.verifyOriginalEvent?.(currentUnit.unitId,event.data,eventType);
       if(original){
+        if(original.kind==='attempt'){advanceStage(original.completionStage,at);lastFailureAt=original.correct===false?at:null;}
         const unit=typeof getUnit==='function'?getUnit(currentUnit.unitId):null;
         const summary=globalThis.CoreLearningActivity?.originalResult?.(unit);
         if(original.sceneVersion===globalThis.CoreLearningTask?.originalVersion){
@@ -517,6 +536,7 @@
         if(data.evidence_scope === 'core_task_v1' && eventType === 'courseware_challenge_result') {
           const attempt = globalThis.CoreLearningTask?.verifyAttempt?.(currentUnit.unitId,data);
           if(!attempt?.completed || typeof attempt.correct!=='boolean')return null;
+          advanceStage('core:verify',at);lastFailureAt=attempt.correct?null:at;
           return createSuggestion(attempt.correct?'mastery_enrichment':'task_difficulty',at,{
             sourceEventType:eventType,attemptId:data.attempt_id,contextMode:'unit',
             title:attempt.correct?'想挑战一个新情境吗？':'要一起核对刚才的发现吗？',
@@ -525,6 +545,7 @@
         }
         if(eventType==='courseware_challenge_result' && data.independent===false
           && ['coordinate_height_practice','assisted_game_attempt','concept_exploration_attempt','openmaic_game_attempt','guided_courseware_r7','native_construction_r9','native_construction_r10'].includes(data.evidence_scope) && typeof data.is_correct==='boolean') {
+          advanceStage(data.stageId||data.stage_id||data.challenge_id,at);lastFailureAt=data.is_correct?null:at;
           const key=currentUnit.unitId;
           const recent=(practiceFailures.get(key)||[]).filter(x=>at-x.at<=300000);
           if(data.is_correct)practiceFailures.set(key,[]);
@@ -533,14 +554,15 @@
             if (recent.some(x=>x.id===id)) return null;
             recent.push({id,at});
             practiceFailures.set(key,recent);
-            if(recent.length>=2)return createSuggestion('task_difficulty',at,{
+            return createSuggestion('task_difficulty',at,{
               attemptId:id,sourceEventType:eventType,contextMode:'unit',
-              title:'老师可以帮你看这一步',body:'连续两次尝试尚未成功，请服务端核对当前帮助设置。'
+              title:'老师可以帮你看这一步',body:'一起看看刚才提交的这一步。'
             },{bypassCooldown:true});
           }
           return null;
         }
         const attempt = independentAttemptResult(event);
+        if(typeof attempt==='boolean'){advanceStage(data.stageId||data.stage_id,at);lastFailureAt=attempt?null:at;}
         if (attempt === false && currentUnit.unitType !== "quiz") {
           noteStruggle(currentUnit.unitId, "failure", at);
         }
@@ -576,16 +598,10 @@
       if (activeSuggestion) return activeSuggestion;
       if (!currentUnit?.supported || currentUnit.unitType === "quiz") return null;
       const readingScene = currentUnit.unitType === "slide" || currentUnit.sceneType === "slide";
-      const baseDwellThresholdMs = Math.max(0, Number(config.dwellThresholdMs) || 0);
-      const readingDwellThresholdMs = Math.max(
-        baseDwellThresholdMs,
-        Number(config.readingDwellThresholdMs) || baseDwellThresholdMs
-      );
-      const dwellThresholdMs = readingScene
-        ? readingDwellThresholdMs
-        : baseDwellThresholdMs;
-      if (at - lastMeaningfulAt < dwellThresholdMs) return null;
-      return quietDwellSuggestion(at);
+      if (at < nextDwellAt) return null;
+      if (activity.slideBacktrackFromFailure && at-lastFailureAt>300000) activity.slideBacktrackFromFailure=false;
+      const dwell = timing.dwell(activity,at,readingScene,config);
+      return dwell ? quietDwellSuggestion(at,dwell) : null;
     }
 
     function resolve(reason = "dismiss", atValue = Date.now()) {
@@ -598,22 +614,22 @@
         ? Math.min(previousStreak + 1, 3)
         : reason === "accept" ? 0 : previousStreak;
       dismissStreaks.set(resolved.unitId, nextStreak);
-      // 「没有展示给学生」的结算一律不留冷却。
-      //
-      // 冷却的语义是"学生刚拒绝过，先别再来"，它的依据是**学生做过选择**。
-      // 而 `not-shown` 表示这个候选根本没走到学生面前（例如服务端判定此刻不该
-      // 干预、或客户端自己发现这个信号现在没有意义）。把它也算成一次拒绝，后果是
-      // 一个知识点里的一次无关事件就吃掉该知识点整轮的候选额度——客户端冷却是 10
-      // 分钟，而一个知识点只学约 5 分钟。干跑实测：这条不改，人均决策点是 **0**。
-      const noClientCooldown = ["outcome-recorded", "not-shown", "ignore"].includes(reason);
+      const noClientCooldown = ["outcome-recorded", "not-shown", "ignore", "agent-silent"].includes(reason);
       const cooldownUntil = noClientCooldown
         ? 0
-        : at + (reason === "snooze" ? 15 * 60 * 1000 : config.cooldownMs);
+        : at + (reason === "snooze" ? 300000 : config.cooldownMs);
+      if (reason === 'snooze') snoozedUnit=resolved.unitId;
       if (cooldownUntil) cooldowns.set(resolved.unitId, cooldownUntil);
-      else cooldowns.delete(resolved.unitId);
+
       activeSuggestion = null;
       commits.clear();
-      lastMeaningfulAt = at;
+      if (!noClientCooldown) {advanceStage(activity.stageId,at);activity.pageEnteredAt=at;}
+      if(resolved.kind==='quiet_dwell') {
+        nextDwellAt=at+config.dwellThresholdMs;
+        const stallDue=activity.lastProgressAt+config.unproductiveThresholdMs;
+        if(noClientCooldown && !resolved.slideDwellTriggered && !resolved.unproductiveStageDwell && stallDue>at)
+          nextDwellAt=Math.min(nextDwellAt,stallDue);
+      }
       lastResolution = {
         ...resolved,
         resolution: compactText(reason, 40) || "dismiss",
@@ -628,23 +644,32 @@
     function reset(options = {}) {
       currentUnit = null;
       enteredAt = 0;
-      lastMeaningfulAt = 0;
+      activity=timing.start(0);lastFailureAt=null;nextDwellAt=0;
       activeSuggestion = null;
       lastResolution = null;
       commits.clear();
       if (options.clearCooldowns === true) {
-        practiceFailures.clear();
+        snoozedUnit='';practiceFailures.clear();
         cooldowns.clear();
         dismissStreaks.clear();
       }
       return true;
     }
+    function setDwellThreshold(value){const n=Number(value);if(Number.isFinite(n)&&n>=0)config.dwellThresholdMs=n;return config.dwellThresholdMs;}
 
     return Object.freeze({
       consume,
       tick,
       resolve,
       reset,
+      setDwellThreshold,
+      supportResolved(reason,at=Date.now()) {
+        if(!currentUnit)return;
+        advanceStage(activity.stageId,at); activity.pageEnteredAt=at;
+        if(reason==='inquiry_postponed'||reason==='postponed')snoozedUnit=currentUnit.unitId;
+        cooldowns.set(currentUnit.unitId,at+(snoozedUnit===currentUnit.unitId?300000:config.cooldownMs));
+      },
+      setProfile(profile){Object.assign(config,timing.thresholds(profile));},
       markPresented(id) {
         if (activeSuggestion?.id === id) presentedId = id;
       },
@@ -657,7 +682,7 @@
         return resolution;
       },
       getCurrentUnit() {
-        return currentUnit ? { ...currentUnit, enteredAt, lastMeaningfulAt } : null;
+        return currentUnit ? { ...currentUnit, enteredAt, ...activity, lastMeaningfulAt:activity.lastMicroActivityAt } : null;
       },
       getPreference() {
         return {

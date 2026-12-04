@@ -557,8 +557,8 @@ html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] .funnel
         <h3>📐 数学定义</h3>
         <p>函数 <span class="math">f(x)</span> 在 <span class="math">x = a</span> 处连续，需同时满足：</p>
         <p>① <span class="math">f(a)</span> 有定义</p>
-        <p>② <span class="math">lim<sub>x→a</sub> f(x)</span> 存在</p>
-        <p>③ <span class="math">lim = f(a)</span></p>
+        <p>② <span class="math">两侧共同的趋近值</span> 存在</p>
+        <p>③ <span class="math">共同趋近值等于点值</span></p>
       </div>
     </div>
   </div>
@@ -571,7 +571,7 @@ html body[data-activity-point="GH-02-K03"][data-activity-type="mindMap"] .funnel
   <div class="tt-body"></div>
 </div>
 
-<script type="application/json" id="widget-config">{"nodes":[{"id":"n1","label":"连续判定","sublabel":"函数在某点是否连续？","icon":"🔗","x":100,"y":45,"details":"这里讨论定义域内点的连续性。依次检查点值有定义、共同有限极限存在、两者相等。端点要按定义域允许的方向另作判断。"},{"id":"n2","label":"第一层：有定义","sublabel":"f(a) 是否存在？","icon":"📍","x":100,"y":145,"details":"函数在 x=a 处必须有定义。也就是说，当你把 x=a 代入 f(x) 时，能算出一个确定的数值 f(a)。物理意义：该点在铁轨上确实有铺设。"},{"id":"n3","label":"第二层：极限存在","sublabel":"lim f(x) 是否存在？","icon":"🎯","x":350,"y":145,"details":"从左右两侧靠近a时，输出分别趋近的两个数必须有限并且相等。两侧都无界，并不等于存在共同有限极限。"},{"id":"n4","label":"第三层：极限 = 函数值","sublabel":"lim = f(a) 是否成立？","icon":"⚖️","x":600,"y":145,"details":"这是最关键的检验！极限值必须等于函数在该点的实际值。常见误解：学生常把「极限值」等同于「函数值」，但两者可能不同。物理意义：铁轨趋向的高度必须等于该点实际的高度。"},{"id":"n5","label":"✅ 连续","sublabel":"三层全部通过！","icon":"✨","x":850,"y":145,"details":"三个条件都满足，所以函数在a处连续。连续不要求光滑：例如f(x)=|x|在0有尖角，但左右极限和点值都是0。"},{"id":"n6","label":"🚫 极限条件不满足","sublabel":"需再区分跳跃、无界或振荡","icon":"🦘","x":350,"y":285,"details":"左右有限极限不等是跳跃。1/x在0附近无界；sin(1/x)在0附近没有共同趋近值。注意，并非所有振荡都破坏极限，例如x·sin(1/x)在0附近趋近0。"},{"id":"n7","label":"🚫 可去间断","sublabel":"共同有限极限与点值不匹配","icon":"🕳️","x":600,"y":285,"details":"极限存在，但不等于函数值（或函数在该点无定义）。图像上表现为：铁轨在某个点有一个「小洞」，但洞的两侧高度一致。之所以叫「可去」，是因为只要补上这个点（重新定义 f(a)），函数就连续了。这是学生最容易混淆的类型！"},{"id":"n8","label":"🚫 此点未定义","sublabel":"需继续判断附近趋势","icon":"∞","x":100,"y":285,"details":"点上未定义不能单独决定间断类型。若两侧有共同有限极限，可以补值；若附近无界或振荡，需另行判断。"}],"edges":[{"from":"n1","to":"n2","label":"开始检验","type":"neutral"},{"from":"n2","to":"n3","label":"✅ 通过","type":"success"},{"from":"n2","to":"n8","label":"❌ 无定义","type":"fail"},{"from":"n3","to":"n4","label":"✅ 通过","type":"success"},{"from":"n3","to":"n6","label":"❌ 无共同有限极限","type":"fail"},{"from":"n4","to":"n5","label":"✅ 相等","type":"success"},{"from":"n4","to":"n7","label":"❌ 不等","type":"fail"}],"revealOrder":["n1","n2","n3","n8","n4","n6","n5","n7"],"edgeRevealOrder":[{"from":"n1","to":"n2"},{"from":"n2","to":"n3"},{"from":"n2","to":"n8"},{"from":"n3","to":"n4"},{"from":"n3","to":"n6"},{"from":"n4","to":"n5"},{"from":"n4","to":"n7"}]}</script>
+<script type="application/json" id="widget-config">{"nodes":[{"id":"n1","label":"连续判定","sublabel":"函数在某点是否连续？","icon":"🔗","x":100,"y":45,"details":"这里讨论定义域内点的连续性。依次检查点值有定义、共同有限极限存在、两者相等。端点要按定义域允许的方向另作判断。"},{"id":"n2","label":"第一层：有定义","sublabel":"f(a) 是否存在？","icon":"📍","x":100,"y":145,"details":"函数在 x=a 处必须有定义。也就是说，当你把 x=a 代入 f(x) 时，能算出一个确定的数值 f(a)。物理意义：该点在铁轨上确实有铺设。"},{"id":"n3","label":"第二层：极限存在","sublabel":"两边靠近时，输出是否走向同一个数？","icon":"🎯","x":350,"y":145,"details":"从左右两侧靠近a时，输出分别趋近的两个数必须有限并且相等。两侧都无界，并不等于存在共同有限极限。"},{"id":"n4","label":"第三层：极限 = 函数值","sublabel":"共同趋近值等于点值 是否成立？","icon":"⚖️","x":600,"y":145,"details":"这是最关键的检验！极限值必须等于函数在该点的实际值。常见误解：学生常把「极限值」等同于「函数值」，但两者可能不同。物理意义：铁轨趋向的高度必须等于该点实际的高度。"},{"id":"n5","label":"✅ 连续","sublabel":"三层全部通过！","icon":"✨","x":850,"y":145,"details":"三个条件都满足，所以函数在a处连续。连续不要求光滑：例如f(x)=|x|在0有尖角，但左右极限和点值都是0。"},{"id":"n6","label":"🚫 极限条件不满足","sublabel":"需再区分跳跃、无界或振荡","icon":"🦘","x":350,"y":285,"details":"左右有限极限不等是跳跃。1/x在0附近无界；sin(1/x)在0附近没有共同趋近值。注意，并非所有振荡都破坏极限，例如x·sin(1/x)在0附近趋近0。"},{"id":"n7","label":"🚫 可去间断","sublabel":"共同有限极限与点值不匹配","icon":"🕳️","x":600,"y":285,"details":"极限存在，但不等于函数值（或函数在该点无定义）。图像上表现为：铁轨在某个点有一个「小洞」，但洞的两侧高度一致。之所以叫「可去」，是因为只要补上这个点（重新定义 f(a)），函数就连续了。这是学生最容易混淆的类型！"},{"id":"n8","label":"🚫 此点未定义","sublabel":"需继续判断附近趋势","icon":"∞","x":100,"y":285,"details":"点上未定义不能单独决定间断类型。若两侧有共同有限极限，可以补值；若附近无界或振荡，需另行判断。"}],"edges":[{"from":"n1","to":"n2","label":"开始检验","type":"neutral"},{"from":"n2","to":"n3","label":"✅ 通过","type":"success"},{"from":"n2","to":"n8","label":"❌ 无定义","type":"fail"},{"from":"n3","to":"n4","label":"✅ 通过","type":"success"},{"from":"n3","to":"n6","label":"❌ 无共同有限极限","type":"fail"},{"from":"n4","to":"n5","label":"✅ 相等","type":"success"},{"from":"n4","to":"n7","label":"❌ 不等","type":"fail"}],"revealOrder":["n1","n2","n3","n8","n4","n6","n5","n7"],"edgeRevealOrder":[{"from":"n1","to":"n2"},{"from":"n2","to":"n3"},{"from":"n2","to":"n8"},{"from":"n3","to":"n4"},{"from":"n3","to":"n6"},{"from":"n4","to":"n5"},{"from":"n4","to":"n7"}]}</script>
 
 <script>
 const NODE_WIDTH = 180, NODE_HEIGHT = 70, ARROW_OFFSET = 10;
@@ -776,25 +776,25 @@ function getTypeInfo(nodeId) {
     n5: {
       icon: '✨', title: '什么是连续？',
       content: '当三个条件全部满足时，函数在该点连续。图像上没有断裂、没有空洞、没有跳跃。',
-      math: 'lim(x→a) f(x) = f(a)',
-      example: 'f(x) = x² 在 x=2 处连续，因为 lim=4 且 f(2)=4。'
+      math: '两侧共同的趋近值等于点值',
+      example: 'f(x) = x² 在 x=2 处连续，因为 两侧都靠近 4 且 f(2)=4。'
     },
     n6: {
       icon: '🦘', title: '跳跃间断详解',
       content: '左极限和右极限都存在但不相等，导致函数图像在该点出现"跳跃"。',
-      math: 'lim(x→a⁻) f(x) ≠ lim(x→a⁺) f(x)',
+      math: '左右两侧靠近不同的高度',
       example: 'f(x) = { x+1 (x<0); x-1 (x≥0) } 在 x=0 处跳跃，左侧→1，右侧→-1。'
     },
     n7: {
       icon: '🕳️', title: '可去间断详解',
       content: '极限存在，但函数值不等于极限（或函数无定义）。可以“修补”后使函数连续。',
-      math: 'lim(x→a) f(x) 存在，但 ≠ f(a)',
+      math: '两侧靠近同一高度，点值在别处',
       example: 'f(x) = (x²-1)/(x-1) 在 x=1 处，极限=2 但 f(1) 无定义。重新定义 f(1)=2 即可连续。'
     },
     n8: {
       icon: '○', title: '未定义不等于无穷间断',
       content: '该点未定义时，先判断附近是否存在共同有限极限；有时只需补一个值，而不是无穷间断。',
-      math: 'lim(x→a) f(x) = ±∞',
+      math: '越靠近断口，输出离零越远',
       example: 'f(x) = 1/x 在 x=0 处，x→0⁺ 时 f(x)→+∞，x→0⁻ 时 f(x)→-∞。'
     }
   };
@@ -902,8 +902,8 @@ function resetAll() {
       <h3>📐 数学定义</h3>
       <p>函数 <span class="math">f(x)</span> 在 <span class="math">x = a</span> 处连续，需同时满足：</p>
       <p>① <span class="math">f(a)</span> 有定义</p>
-      <p>② <span class="math">lim<sub>x→a</sub> f(x)</span> 存在</p>
-      <p>③ <span class="math">lim = f(a)</span></p>
+      <p>② <span class="math">两侧共同的趋近值</span> 存在</p>
+      <p>③ <span class="math">共同趋近值等于点值</span></p>
     </div>
   `;
 }
@@ -1371,25 +1371,6 @@ showNodeDetails(nodeMap[data.revealOrder[0]]);
  return {version,lessons,byId:Object.fromEntries(lessons.map(x=>[x.id,x])),learningMinutes:60,openingMinutes:3,closingMinutes:3};
 });
 
-(function(){
- 'use strict';
- function init(){
-  const id=window.R10_LESSON_ID||String(window.R7_TASK_ID||'').slice(0,9),lesson=window.R10Lessons?.byId[id];
-  if(!lesson)return;
-  const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
-  const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
-  const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
-  const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
-  const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
-  section.append(heading,setup,list,conclusion,transfer);
-  // It stays in the existing scroll region; native controls remain in their footer.
-  if(old)old.after(section);else host.prepend(section);
-  window.dispatchEvent(new Event('resize'));
- }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-})();
 </script><script data-continuity-map-layout-r30>
 (function(){
  'use strict';

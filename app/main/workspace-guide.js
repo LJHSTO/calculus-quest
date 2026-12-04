@@ -8,8 +8,8 @@
   const preparing=()=>['orientation','configuration'].includes(global.LearnerSetup?.preparation?.stage)||global.LearnerSetup?.enrollment?.stage==='configuration';
   let panel=null,finish=null,owner='',step=0,requiredTour=false,orientation=null,answers={},saving=false,opening=null,openingRequired=false,progressKey='',previousFocus=null;
   const baseSteps=[
-    ['learn','每节课怎么学？','依次完成下面三个环节，页面底部会告诉你下一步。'],
-    ['help','学习中的知点','点击知点提问，或打开它的主动建议。拖动机器人，松手后它会停在你选的位置；将知点拖到屏幕边缘可以收起，点击即可使用。']
+    ['learn','每节课怎么学？','先看讲解，再动手练习，最后完成检测。页面底部会显示下一步。'],
+    ['help','学习中的知点','点击知点提问或查看建议。也可以拖动它；拖到屏幕边缘会收起，点击后可以再次打开。']
   ];
   let steps=baseSteps;
   function currentProgressKey(){
@@ -59,7 +59,7 @@
     for(const [i,title,description] of [[1,'讲解','阅读或收听本节课程。'],[2,'互动课件','按本节目标完成操作，例如拖动、构造、诊断或挑战。'],[3,'检测','独立答题，遇到不会的题选“我不会”。']]){
       const item=el('div',undefined,'guide-learning-tile');item.append(el('span',String(i),'guide-learning-number'),el('strong',title),el('p',description));demo.append(item);
     }
-    const hint=el('p','前测、后测和三天后的测验需要独立完成。','guide-tip');demo.append(hint);
+    const hint=el('p','前测、后测和后续测验请独立完成。','guide-tip');demo.append(hint);
     return demo;
   }
   function helpDemo(){
@@ -83,15 +83,15 @@
       badge.textContent=offered?'新建议':'知点';
       mascot.disabled=phase==='check';mascot.setAttribute('aria-label',phase==='check'?'独立检验中':phase==='collapsed'?'展开知点建议':'收起知点建议');mascot.setAttribute('aria-expanded',String(phase!=='collapsed'&&phase!=='check'));
       if(phase==='collapsed'){copy.textContent='建议已收起。';below.textContent='再次点知点，就能回到刚才的建议。';return;}
-      if(phase==='invite'){copy.textContent='刚才的两次结果不一样，要一起核对吗？';actions.append(button('请知点讲一下',()=>render('help')),button('我先自己试',()=>render('declined')));below.textContent='你可以接受，也可以先自己尝试。';}
-      if(phase==='help'){copy.textContent='把刚才两次操作的结果放在一起比较，找出发生变化的地方。';actions.append(button('回到当前任务',()=>render('try')),button('结束这轮帮助',()=>render('declined')));below.textContent='看完提示，回课件做一做。';}
-      if(phase==='try'){copy.textContent='操作完了？可以试一道新的小题，检查自己是否弄懂。';actions.append(button('独立检验',()=>render('check')),button('结束这轮帮助',()=>render('declined')));below.textContent='仍有问题时，可以回来继续和知点讨论。';}
+      if(phase==='invite'){copy.textContent='刚才的两次结果不一样，要一起核对吗？';actions.append(button('请知点点拨一下',()=>render('help')),button('我先自己试',()=>render('declined')));below.textContent='你可以接受，也可以先自己尝试。';}
+      if(phase==='help'){copy.textContent='把刚才两次操作的结果放在一起比较，找出发生变化的地方。';actions.append(button('回到题目自己试',()=>render('try')),button('结束本次讨论',()=>render('declined')));below.textContent='看完提示，回课件做一做。';}
+      if(phase==='try'){copy.textContent='操作完了？可以试一道新的小题，检查自己是否弄懂。';actions.append(button('用一道题独立检验',()=>render('check')),button('结束本次讨论',()=>render('declined')));below.textContent='仍有问题时，可以回来继续和知点讨论。';}
       if(phase==='check'){copy.textContent='请自己作答。';actions.append(button('返回演示',()=>render('invite')));below.textContent='独立检验时知点暂时收起，提交后可以继续学习。';}
       if(phase==='declined'){copy.textContent='你可以继续学习。';actions.append(button('重新看看演示',()=>render('invite')));below.textContent='下次需要帮助时，随时点击知点。';}
     }
     demo.append(identityLine,copy,actions,below);render('invite');
     const notes=el('ul',undefined,'guide-help-points');
-    for(const message of ['知点可在任务旁或侧栏显示。根据设置，也可以直接给一条提示。','演示、计算或额外挑战由你选择是否开始。','需要换到下一题或下一节时，先结束当前帮助。'])notes.append(el('li',message));
+    for(const message of ['帮助会显示在题目旁或右侧助教栏。','演示、计算和额外挑战开始前会先询问你。','准备继续时，可以回到课件接着做。'])notes.append(el('li',message));
     demo.append(notes);
     return demo;
   }

@@ -1160,7 +1160,7 @@ body[data-core-table-v2] #core-sample-status .sample-slot small{font-size:11px;f
 body[data-core-table-v2] #table-options [data-extra-function]{display:none!important}
 body[data-core-table-v2] #controls{scroll-padding-top:64px}
 body[data-core-table-v2] #table-auto-title{display:none!important}
-</style></head>
+</style><script src="../../主动探索证据/native-task-observation.js"></script></head>
 <body>
 <script type="application/json" id="widget-config">
 {
@@ -1232,6 +1232,7 @@ body[data-core-table-v2] #table-auto-title{display:none!important}
     <button class="toggle-btn" onclick="toggleControls()">☰ 收起/展开控制</button>
 
     <form id="prediction-panel" class="prediction-panel">
+      <strong id="table-task-progress" data-task-progress role="status" hidden></strong>
       <h4>当 x 靠近 <span id="pred-a">2</span> 时，f(x) 靠近多少？</h4>
       <p id="prediction-help">可以先写下初猜。再从两侧取数，比较之后，保留或修改你的判断。</p>
       <div id="core-sample-status" role="status" hidden></div>
@@ -1276,7 +1277,7 @@ body[data-core-table-v2] #table-auto-title{display:none!important}
             <th>x</th>
             <th>f(x)</th>
             <th>|x-a|</th>
-            <th title="与上一条输出的绝对差值">Δf(x)</th>
+            <th title="与上一条输出的绝对差值">与上次输出相差</th>
           </tr>
         </thead>
         <tbody id="table-body"></tbody>
@@ -1316,7 +1317,7 @@ body[data-core-table-v2] #table-auto-title{display:none!important}
         </div>
         <div class="info-row" style="margin-top:2px">
           <div>|x-a| = <span id="info-delta" class="val-delta">1.500</span></div>
-          <div>Δf(x) = <span id="info-dfx" class="val-delta">—</span></div>
+          <div>与上次输出相差 <span id="info-dfx" class="val-delta">—</span></div>
         </div>
       </div>
       <div class="state-badge idle" id="state-badge">就绪</div>
@@ -1378,6 +1379,9 @@ function coreTableSamples(){
 function syncCoreTableSamples(){
   if(!deeperTableCore)return;
   const samples=coreTableSamples(),labels=['左侧较远','左侧较近','右侧较远','右侧较近'];
+  const progress=document.getElementById('table-task-progress');
+  progress.hidden=false;
+  progress.textContent=state.predictionChecked?'两步已完成 ✓':samples.every(Boolean)?'当前第 2 / 2 步 · 填趋势，选改点后的判断，再提交':'当前第 1 / 2 步 · 左右各取一个远点和一个近点';
   const host=document.getElementById('core-sample-status'),code=samples.map(s=>s?`${s.x}:${s.fx}`:'-').join('|');
   if(host.dataset.samples===code)return;host.dataset.samples=code;
   const heading=document.createElement('strong');heading.className='sample-heading';heading.textContent='已记录 '+samples.filter(Boolean).length+'/4 组取样';
@@ -1802,7 +1806,7 @@ function updateEvidence(fn) {
   if (level >= 3) {
     bar.classList.add('show');
     if (level >= 4) {
-      bar.textContent = '输入已很接近目标点。比较左右两侧的输出；这些有限次观察还不是极限的证明。';
+      bar.textContent = '输入已很接近目标点。把这一行的输出和另一侧最近的一行并排比较。';
     } else {
       bar.textContent = '比较刚才几次输出：它们是否越来越接近同一个值？';
     }
@@ -1829,6 +1833,7 @@ function showPrediction(checked, feedback='') {
   document.querySelector('#prediction-panel button').disabled=checked;
   if(deeperTableCore)pointChangeInput.disabled=checked;
   document.getElementById('pred-result').textContent=feedback;
+  if(deeperTableCore)syncCoreTableSamples();
 }
 function addRecord() {
   const fn = functions[state.funcIndex];
@@ -2090,14 +2095,13 @@ document.getElementById('prediction-panel').addEventListener('submit',event=>{
     showPrediction(false,'从目标点左、右两侧各取一个距离不超过 1 的数，再提交你的判断。');
     return;
   }
-  const agentMode = new URLSearchParams(location.search).get('cqStudySupport') === 'agent' || window.frameElement?.dataset?.studySupport === 'agent';
-  const correct=Math.abs(value-fn.limit)<1e-9&&(!deeperTableCore||pointChangeInput.value==='unchanged');
-  state.predictionChecked=(!deeperTableCore&&!coreScene&&!agentMode)||correct;
+  const correct=Math.abs(value-fn.limit)<(deeperTableCore?1e-6:1e-9)&&(!deeperTableCore||pointChangeInput.value==='unchanged');
+  state.predictionChecked=correct;
   emitPrediction('attempt_submitted',{stage:'after_table_observations',initial_estimate:state.initialPrediction,
     has_initial_estimate:state.initialPrediction!==null,final_estimate:value,observation_count:state.records.length,correct,
     ...(deeperTableCore?{observations:fourSamples.map(r=>({x:r.x,fx:r.fx})),point_change:pointChangeInput.value}:left&&right?{observations:[{x:left.x,fx:left.fx},{x:right.x,fx:right.fx}]}:{})});
   const rule=['x ≠ 2 时，原式等于 x + 2','x 从左右靠近 0 时，sin(x)/x 的值都靠近 1','x ≠ 4 时，原式等于 1/(√x + 2)'][state.funcIndex];
-  if((deeperTableCore||coreScene||agentMode)&&!correct)showPrediction(false,'已记录本次判断。比较左右两侧靠近目标点时的输出趋势，并区分单个点的取值和附近变化后再试一次。');
+  if(!correct)showPrediction(false,NativeTaskObservation.describe('GH-02-K01',{func_index:state.funcIndex,final_estimate:value,point_change:deeperTableCore?pointChangeInput.value:null})?.feedback||'找出离目标最近的两行，比较它们的输出。');
   else showPrediction(true,(correct?'判断正确。':'你提交的判断是 '+value+'。')+rule+'，极限为 '+fn.limit+'。');
   draw();
 });
@@ -3181,12 +3185,12 @@ CQSimulationState.install('GH-02-K01',{
   caution:'连续也不保证单调。有限个上升的记录之间仍可能出现局部下降，不能把“屏幕中暂时没看到”当成“不存在”。',
   transfer:'比较两条模型曲线时，可以找一个区分性输入；如果旧样本全部相同，也不能直接宣布两条规则在所有输入上相同。',refs:['CN-TJ-1.1','CN-SC-1.1','CN-SCZ-1.2']},
  {id:'GH-02-K01',title:'从数表观察趋近',minutes:12,
-  goal:'区分a、L与f(a)，从数表过渡到邻域规则，用误差关系给出对所有允许输入有效的范围。',
-  core:'a是输入靠近的位置，L是附近输出趋近的数，f(a)是输入恰好为a时的输出。讨论x→a时看x≠a的邻近输入；L不由单点取值决定。数表提供线索，规则让我们说明未列出的邻近输入。',
-  example:{title:'从倍率1到倍率3',setup:'x≠2时g(x)=3x+1，另设g(2)=0。要求附近输出与7的距离小于0.3。',steps:['附近规则给出L=7；点值g(2)=0另看。','|g(x)−7|=|3x+1−7|=3|x−2|：输出误差是输入误差的3倍。','取0<|x−2|<0.1，就有|g(x)−7|<0.3。取更小的正半径也有效，不必取最大半径。'],conclusion:'本例应将允许的输出误差除以3；不能照搬倍率1时“输入误差等于输出误差”的数值。'},
-  extension:{title:'“足够近”需要保证所有输入',setup:'用ε表示给定的正输出误差，用δ表示待选的正输入范围半径。',steps:['先给ε>0，再根据规则选择δ>0；不是先固定一批测试点。','若附近f(x)=k(x−a)+L且k≠0，取0<δ≤ε/|k|，就能保证0<|x−a|<δ时，|f(x)−L|<ε。','k=0时附近输出恒为L，误差为0；任何仍落在该规则适用邻域内的正δ都有效。'],conclusion:'一次试点合格不是范围保证。这里的线性公式为邻域内全部允许输入提供了依据。'},
-  caution:'x→∞是输入不断增大，和x→a不是同一种方向。例3+1/x在x→∞时趋近3，但有限正输入处不等于3。离散轮次n则是数列，不能只凭有限训练曲线宣布收敛。',
-  transfer:'一个简化预测器ŷ=3x+1中，输入误差0.02会造成输出误差0.06。这里说明的是固定模型对输入扰动的反应，不是证明模型对新数据预测准确。',refs:['CN-TJ-1.3','CN-TJ-1.5','CN-SC-1.3','OS-2.5','GOOGLE-LOSS']},
+  goal:'从左右两侧读数，区分输入靠近的位置、输出靠近的数和该点实际取值。',
+  core:'a是输入靠近的位置，L是附近输出趋近的数，f(a)是输入恰好为a时的输出。看趋近时，先观察a左右两侧的数，再单独记录a这一点的取值。',
+  example:{title:'从数表看清靠近趋势',setup:'x接近2时，g(x)=3x+1；另设g(2)=0。',steps:['从左右两侧看，输出都越来越接近7。','点值g(2)=0单独记录，不改变附近输出的趋势。','换几组更靠近2的输入，检查输出是否仍朝7靠近。'],conclusion:'数表帮助你发现趋势，规则帮助你说明趋势。'},
+  extension:{title:'把左右两侧放在一起看',setup:'准备一张包含目标点左右两侧输入的数表。',steps:['先圈出最靠近目标点的一左一右两行。','比较两边的输出是否朝同一个数靠近。','再把目标点本身的输出单独记下。'],conclusion:'趋近值描述附近变化，点值描述这一点本身。'},
+  caution:'输入越来越大和输入靠近某个固定数是两种不同的观察方式。',
+  transfer:'试着换一个目标输入，按同样方法记录左右两侧的输出趋势。',refs:['CN-TJ-1.3','CN-TJ-1.5','CN-SC-1.3']},
  {id:'GH-02-K02',title:'图像上的左右极限',minutes:9,
   goal:'分别使用两侧规则，先检查各侧有限趋近，再比较共同值；区分跳跃、无界与不收敛。',
   core:'左极限使用小于a的邻近输入，右极限使用大于a的邻近输入。双侧有限极限存在，当且仅当两侧有限极限都存在且相等。该点的值和两侧平均值都不能代替共同极限。',
@@ -3206,24 +3210,5 @@ CQSimulationState.install('GH-02-K01',{
  return {version,lessons,byId:Object.fromEntries(lessons.map(x=>[x.id,x])),learningMinutes:60,openingMinutes:3,closingMinutes:3};
 });
 
-(function(){
- 'use strict';
- function init(){
-  const id=window.R10_LESSON_ID||String(window.R7_TASK_ID||'').slice(0,9),lesson=window.R10Lessons?.byId[id];
-  if(!lesson)return;
-  const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
-  const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
-  const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
-  const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
-  const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
-  section.append(heading,setup,list,conclusion,transfer);
-  // It stays in the existing scroll region; native controls remain in their footer.
-  if(old)old.after(section);else host.prepend(section);
-  window.dispatchEvent(new Event('resize'));
- }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-})();
 </script></body>
 </html>

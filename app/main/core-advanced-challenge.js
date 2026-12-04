@@ -54,13 +54,15 @@
     if(!draft?.open)return false;
     const existing=host.querySelector('[data-core-advanced-challenge]');
     host.classList.add('has-advanced-challenge');
-    if(existing){if(focus)existing.scrollIntoView({block:'start',behavior:'instant'});return true;}
+    if(existing){if(focus){host.classList.remove('advanced-show-original');existing.dispatchEvent(new Event('cq:challenge-shown'));host.scrollTop=0;existing.focus({preventScroll:true});}return true;}
     const section=el('section',null,'core-advanced-challenge');section.dataset.coreAdvancedChallenge=unit.id;section.tabIndex=-1;
     section.setAttribute('aria-label','延伸挑战');
     const title=el('header');title.append(el('h3',task.title));
     const actions=el('div',null,'core-advanced-actions');
     const original=el('button','查看核心互动','core-advanced-original');original.type='button';original.setAttribute('aria-expanded','false');
-    original.onclick=()=>{const show=host.classList.toggle('advanced-show-original');original.textContent=show?'收起核心互动':'查看核心互动';original.setAttribute('aria-expanded',String(show));if(show)host.scrollTo({top:0,behavior:'instant'});};
+    const syncOriginal=()=>{const show=host.classList.contains('advanced-show-original');original.textContent=show?'收起核心互动':'查看核心互动';original.setAttribute('aria-expanded',String(show));};
+    original.onclick=()=>{host.classList.toggle('advanced-show-original');syncOriginal();};
+    section.addEventListener('cq:challenge-shown',syncOriginal);
     const close=el('button','收起挑战','core-advanced-close');close.type='button';close.onclick=()=>{draft.open=false;persist(unit,draft);section.remove();host.classList.remove('has-advanced-challenge','advanced-show-original');};actions.append(original,close);title.append(actions);
     section.append(title,el('p',task.prompt));
     if(task.table){const table=el('table');task.table.forEach((row,i)=>{const tr=el('tr');row.forEach(value=>tr.append(el(i?'td':'th',value)));table.append(tr);});section.append(table);}
@@ -78,7 +80,12 @@
     }
     const result=el('p',null,'core-advanced-result');result.setAttribute('role','status');
     const last=draft.attempts.at(-1);
-    if(last){result.textContent=last.correct?'挑战完成。 '+task.feedback:'再核对一次。 '+task.feedback;result.dataset.correct=String(last.correct);}
+    function showResult(attempt){
+      result.textContent=attempt.correct?'挑战完成。 '+task.feedback:task.retry?.(attempt.answer)||'再核对一次题目的各项条件，看看哪一项还没满足。';
+      result.dataset.correct=String(attempt.correct);
+    }
+    if(last&&task.fields.every(field=>String(last.answer[field.id])===String(draft.answer[field.id])))showResult(last);
+    form.addEventListener('input',()=>{result.textContent='';delete result.dataset.correct;});
     const submit=el('button','核验我的挑战','core-advanced-submit');submit.type='submit';
     form.append(submit,result);
     form.onsubmit=event=>{
@@ -90,11 +97,11 @@
         draft.attempts.push(attempt);draft.attempts=draft.attempts.slice(-20);persist(unit,draft);
         analyticsTrack('core_extension_submitted',{unitId:unit.id,eventId:'original-extension:'+attempt.attemptId,data:{scope:unit.id,extension_version:content.version,attempt_id:attempt.attemptId,response:verified.answer,is_correct:verified.correct,measured_outcome:false,source:'optional_extension',...(draft.originContext?{origin_context:draft.originContext}:{})}});
       }
-      result.textContent=(verified.correct?'挑战完成。 ':'再核对一次。 ')+task.feedback;result.dataset.correct=String(verified.correct);
+      showResult(verified);
     };
     section.append(form);
     const help=host.querySelector('.task-support-panel');if(help)host.insertBefore(section,help);else host.append(section);
-    if(focus){section.scrollIntoView({block:'start',behavior:'instant'});section.focus({preventScroll:true});}
+    if(focus){host.scrollTop=0;section.scrollIntoView({block:'nearest',behavior:'instant'});section.focus({preventScroll:true});}
     return true;
   }
   function open(unit, origin = null){

@@ -46,7 +46,7 @@
     if(lastError){const err=node('p',lastError);err.setAttribute('role','alert');host.append(err);}
     if(data.protocol.kind==='placement' && active){const toggle=document.querySelector('#workspace-tools-toggle');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();}
     if(!s){
-      host.append(node('p','先作出判断，再用课件检验，最后独立试一题。游戏得分和拖动次数不作为掌握证明。'));
+      host.append(node('p','先作出判断，再用课件检验，最后独立试一题。'));
       const consent=data.protocol.consent;
       if(consent){const d=node('details');d.append(node('summary','参与研究前，请阅读知情同意书'),node('p',consent.text),node('p',`研究联系人：${consent.contact}`),node('p',`数据保存：${consent.retentionPolicy}`),node('p',`退出与删除：${consent.withdrawalPolicy}`));host.append(d);const label=node('label'),check=node('input');check.type='checkbox';check.id='common-consent';label.append(check,node('span','我已阅读并自愿同意参与；可以拒绝或随时退出。'));host.append(label);}
       host.append(button(consent?'同意并开始研究学习':'开始判断与验证',()=>{if(consent&&!host.querySelector('#common-consent').checked)return;transact('/start',{acknowledged:true,consentVersion:consent?.version,knowledgePointId:id});}));return;

@@ -42,6 +42,7 @@ async function main(){
     await page.waitForFunction(()=>getUnit()?.id==='GH-01-K01'&&KnowledgeAssistant.designSpaceSnapshot().signedIn);
     await page.evaluate(()=>KnowledgeAssistant.open({focus:false}));
     await panel.waitFor();await page.waitForFunction(()=>!document.querySelector('[data-knowledge-input]').disabled);
+    await quick.first().waitFor({state:'visible'});
     assert.equal(await quick.count(),3);
     await geometry('desktop-1440');
     await page.setViewportSize({width:1200,height:740});await geometry('desktop-1200');
@@ -49,17 +50,22 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('.core-learning-workspace').dataset.workspacePane==='assistant');
     await geometry('mobile-390');
     await page.setViewportSize({width:320,height:640});await geometry('mobile-320');
-    const suggestion=await quick.first().innerText();await quick.first().click();assert.equal(await input.inputValue(),suggestion);
+    const suggestion=await quick.first().innerText();
+    const submitted=page.waitForRequest(r=>r.url().endsWith('/assistant/ask')&&r.postDataJSON()?.question===suggestion);
+    await quick.first().click();await submitted;
+    await panel.locator('.knowledge-message.user').filter({hasText:suggestion}).waitFor();
+    await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().busy&&KnowledgeAssistant.designSpaceSnapshot().taskMessages.at(-1)?.role==='assistant');
+    const draft='我还想对照图上的两个输入。';await input.fill(draft);
     // Quoting a lesson from the compact dialogue must reveal the actual course,
     // not leave the learner selecting invisible elements on the assistant pane.
     await page.locator('[data-knowledge-pick]').click();
     await page.waitForFunction(()=>document.querySelector('.core-learning-workspace').dataset.workspacePane==='course');
     await page.locator('[data-knowledge-cancel-pick]:visible').click();
-    await page.evaluate(()=>KnowledgeAssistant.open({focus:false}));await panel.waitFor();assert.equal(await input.inputValue(),suggestion);
+    await page.evaluate(()=>KnowledgeAssistant.open({focus:false}));await panel.waitFor();assert.equal(await input.inputValue(),draft);
     await page.setViewportSize({width:390,height:780});
     await input.fill('两条计算规则怎样判断是不是同一个函数？');
     await page.locator('[data-knowledge-send]').click();
-    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().taskMessages.some(m=>m.role==='assistant'&&!m.streaming&&!m.error&&m.content),null,{timeout:60000});
+    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().taskMessages.filter(m=>m.role==='assistant'&&!m.streaming&&!m.error&&m.content).length===2,null,{timeout:60000});
     const response=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().taskMessages.filter(m=>m.role==='assistant'&&!m.streaming&&!m.error).at(-1));
     console.log('model response',response.provider,response.fallback?'fallback':'live-or-mock');
     await geometry('mobile-answer');

@@ -29,6 +29,7 @@
   ]);
   let isOpen = false;
   let isAsking = false;
+  let preparingTaskQuestion = null;
   let taskRequestError = null;
   let loadingHistory = false;
   let activeContext = null;
@@ -80,9 +81,6 @@
   // types the learner has already opened is tracked inside the coach.
   const proactiveCoach = Proactive?.createProactiveCoach?.({
     onSuppressed(data){if(typeof trackLearningEvent==='function')trackLearningEvent('proactive_candidate_suppressed',data,false).catch(()=>{});},
-    // Server owns the selected 60/180-second policy and rejection guards.
-    // This local delay only coalesces duplicate UI candidates.
-    cooldownMs: 1000,
     sceneTypesFor: (unitId) => {
       const unit = typeof getUnit === "function" ? getUnit() : null;
       if (!unit || unit.id !== unitId) return [];
@@ -160,9 +158,7 @@
   }
 
   function supportSurfaceOwnsContent() {
-    return Boolean(global.ProactiveSurface && (courseMeta().unitType === "knowledge"||courseMeta().isQuiz&&courseMeta().quizSubmitted)
-      && (proactiveStudy.researchControls?.enabled || supportView.placement === "inline" || supportView.modality !== "tip"
-        || (supportView.format || "plain")!=="plain" || ["A1","A4"].includes(proactiveDecision?.authority?.level)));
+    return Boolean(global.ProactiveSurface && (courseMeta().unitType === "knowledge"||courseMeta().isQuiz&&courseMeta().quizSubmitted));
   }
 
   function feedbackStorageKey(id) {
@@ -210,7 +206,7 @@
   function activeTaskHelp(snapshot) {
     return Boolean(snapshot.signedIn&&snapshot.active&&!snapshot.locked&&
       (snapshot.offer || snapshot.prompt || snapshot.returnScene || snapshot.check ||
-       global.SupportCycleUI?.active(snapshot.supportCycle) || global.TaskSupport?.hasConversation(snapshot)));
+       global.SupportCycleUI?.active(snapshot.supportCycle) || global.SupportCycleUI?.manualOpen?.(snapshot) || global.TaskSupport?.hasConversation(snapshot)));
   }
 
   function embeddedHelpActive(snapshot=designSpaceSnapshot()) {
@@ -242,6 +238,7 @@
     const eligible = isSignedInNow() && meta.supported && surfaceReady && !locked && learningViewActive();
     const offer = eligible && !global.FirstSessionBudget?.closed && proactiveDecision?.unitId === meta.unitId
       && (!proactiveDecision.sceneType || proactiveDecision.sceneType === (meta.sceneType||'slide'))
+      && !global.SupportCycleUI?.deferCue?.(proactiveDecision)
       && (!proactiveStudyManaged(meta) || proactiveDecision.serverIssued === true)
       ? proactiveDecision : null;
     const observation = proactiveStudy.observation?.scopeKey === proactiveScopeKey(meta)
@@ -284,10 +281,11 @@
       prompt: eligible && usableProactivePrompt(pendingProactivePrompt, meta)
         ? { ...pendingProactivePrompt } : null,
       feedback: eligible ? currentCheckFeedback(meta) : null,
-      busy: Boolean(global.FirstSessionBudget?.closed) || proactiveChoiceSaving || proactiveCheckSubmitting || isAsking,
+      preparingQuestion: preparingTaskQuestion?.unitId===meta.unitId && preparingTaskQuestion?.sceneType===meta.sceneType ? preparingTaskQuestion.question : '',
+      busy: Boolean(global.FirstSessionBudget?.closed) || proactiveChoiceSaving || proactiveCheckSubmitting || isAsking || Boolean(preparingTaskQuestion),
       responsePending: Boolean(activeRequest),
       responseStatus: activeRequest ? messages.filter(message=>message.role==='assistant'&&message.streaming).at(-1)?.streamingStatus || '' : '',
-      providerLabel: provider.live ? "AI 助教" : "模拟回复",
+      providerLabel: provider.live ? "AI 助教" : "课程提示",
       assistantOpen: isOpen
     };
   }
@@ -395,7 +393,7 @@ const proactiveJustificationDrafts = new Map();
           </div>
         </div>
         <div class="knowledge-assistant-header-actions">
-          <span class="knowledge-provider-badge review-only" data-knowledge-provider>模拟回复</span>
+          <span class="knowledge-provider-badge review-only" data-knowledge-provider>课程提示</span>
           <button type="button" class="knowledge-icon-button knowledge-dock-toggle" data-knowledge-dock-toggle aria-label="将知点靠边收起" title="将知点靠边收起" aria-pressed="false">⇥</button>
           <button type="button" class="knowledge-icon-button knowledge-new-chat" data-knowledge-new-conversation aria-label="创建新对话" title="创建新对话">＋</button>
           <button type="button" class="knowledge-icon-button knowledge-history-toggle" data-knowledge-history-toggle aria-label="查看历史对话" title="查看历史对话" aria-pressed="false">↶</button>
@@ -523,7 +521,7 @@ const proactiveJustificationDrafts = new Map();
       <div class="knowledge-outcomes-dialog" id="knowledge-outcomes-dialog" tabindex="-1">
         <header>
           <div>
-            <small>本章研究测量</small>
+            <small>本章后续任务</small>
             <strong id="knowledge-outcomes-title">保持测量</strong>
           </div>
           <button type="button" data-knowledge-outcomes-close aria-label="关闭学习结果记录">×</button>
@@ -886,7 +884,7 @@ const proactiveJustificationDrafts = new Map();
       freeCompanionPlacement=normalizeFloatPlacement(JSON.parse(localStorage.getItem(FLOAT_STORAGE_KEY)||'null'));
     }
   } catch {}
-  function floatingCompanionLimits(size=null) {
+  function floatingCompanionLimits(size=null,automatic=false) {
     const viewport=global.visualViewport;
     const width=Math.min(document.documentElement.clientWidth||global.innerWidth,viewport?.width||global.innerWidth);
     const height=Math.min(global.innerHeight,viewport?.height||global.innerHeight);
@@ -904,7 +902,9 @@ const proactiveJustificationDrafts = new Map();
     // In a dense phone viewport the empty part of the app header can be a
     // safe resting place. Actual navigation controls remain obstacles.
     const minTop=y+Math.max(pad,headerTop-y+pad);
-    const maxTop=y+Math.max(pad,height-buttonHeight-pad);
+    const dock=document.querySelector('.learning-action-dock')?.getBoundingClientRect();
+    const safeBottom=automatic?(dock&&dock.height&&dock.top<height?Math.max(88,height-dock.top+64):88):pad;
+    const maxTop=y+Math.max(pad,height-buttonHeight-safeBottom);
     return {left:x+pad,right:x+Math.max(pad,width-buttonWidth-pad),
       top:Math.min(minTop,maxTop),bottom:Math.max(Math.min(minTop,maxTop),maxTop),
       width,height,x,y,buttonWidth,buttonHeight,pad,headerTop,headerBottom,full:Boolean(full)};
@@ -926,7 +926,7 @@ const proactiveJustificationDrafts = new Map();
       floatingCompanion?.classList.contains('is-space-tight')?'compact':'regular';
   }
   function shouldRevealFloatingDock() {
-    return ['offer','thinking','active'].includes(floatingCompanion?.dataset.companionState)||companionChatVisible();
+    return ['offer','active'].includes(floatingCompanion?.dataset.companionState);
   }
   function floatObstacles(limits) {
     const scope=document.querySelector('#learn-view .core-learning-workspace');
@@ -1072,9 +1072,7 @@ const proactiveJustificationDrafts = new Map();
       return;
     }
     if(floatingCompanion.hidden)return;
-    // Deliberate placement is authoritative. Only the initial, unplaced avatar
-    // is automatically arranged around page content. The same size and clamp
-    // are used at drop, during reflow and after restoring a saved position.
+    // The learner owns a dragged position. Recalculate only its viewport bounds.
     if(freeCompanionPlacement){
       const size=freeCompanionPlacement.size||'regular';
       const limits=floatingCompanionLimits(size),dock=freeCompanionPlacement.dock||null;
@@ -1085,9 +1083,9 @@ const proactiveJustificationDrafts = new Map();
       return;
     }
     delete floatingCompanion.dataset.manualPlacement;
-    const regularLimits=floatingCompanionLimits('regular');
+    const regularLimits=floatingCompanionLimits('regular',true);
     const obstacles=floatObstacles(regularLimits);
-    function candidate(size,limits=floatingCompanionLimits(size)){
+    function candidate(size,limits=floatingCompanionLimits(size,true)){
       const stamp=[limits.width,limits.height,limits.headerTop,limits.headerBottom,limits.x,limits.y,limits.full,limits.buttonWidth,limits.buttonHeight].join('|');
       const previous=stamp===lastFloatStamp?lastFloatPoint:null;
       const desired=desiredFloatPoint(limits);
@@ -1110,9 +1108,9 @@ const proactiveJustificationDrafts = new Map();
       const minimal=candidate('minimal');
       if(minimal.placement.hard<selected.placement.hard)selected=minimal;
     }
-    renderFloatingPosition({size:selected.size,limits:selected.limits,point:selected.placement.point,dock:null,stamp:selected.stamp});
+    renderFloatingPosition({size:selected.size,limits:selected.limits,point:selected.placement.point,dock:null,stamp:selected.stamp,blocked:selected.placement.hard>0});
   }
-  function renderFloatingPosition({size,limits,point,dock,stamp=''}){
+  function renderFloatingPosition({size,limits,point,dock,stamp='',blocked=false}){
     floatingCompanion.classList.toggle('is-space-tight',size==='compact');
     floatingCompanion.classList.toggle('is-space-minimal',size==='minimal');
     if(dock)floatingCompanion.dataset.dockedEdge=dock;
@@ -1124,7 +1122,9 @@ const proactiveJustificationDrafts = new Map();
     floatingCompanion.style.left=point.x+'px';
     floatingCompanion.style.top=point.y+'px';
     document.body.dataset.zhidiEdge=dock||(point.x<limits.x+limits.width/2?'left':'right');
-    floatingCompanion.classList.toggle('is-viewport-constrained',limits.y+limits.height-limits.headerTop<limits.buttonHeight+16);
+    const constrained=blocked||limits.y+limits.height-limits.headerTop<limits.buttonHeight+16;
+    floatingCompanion.classList.toggle('is-viewport-constrained',constrained);
+    document.body.dataset.zhidiInToolbar=String(constrained);
   }
   function applyFloatingCompanionPlacement() {
     if(!floatingPlacementFrame)floatingPlacementFrame=requestAnimationFrame(placeFloatingCompanion);
@@ -1213,7 +1213,7 @@ const proactiveJustificationDrafts = new Map();
     }
     const base=freeCompanionPlacement||{x:.99,y:.79};
     preDockPlacement={x:base.x,y:base.y};
-    const edge=lastFloatPoint?lastFloatPoint.x<limits.x+limits.width/2?'left':'right':launcherPlacement.side==='left'?'left':'right';
+    const edge=lastFloatPoint?lastFloatPoint.x+limits.buttonWidth/2<limits.x+limits.width/2?'left':'right':launcherPlacement.side==='left'?'left':'right';
     const targetY=limits.top+base.y*(limits.bottom-limits.top);
     updateFloatingPlacement({x:edge==='left'?limits.x:limits.x+limits.width-limits.buttonWidth,y:targetY,dock:edge},limits,preferredTrigger);
     return true;
@@ -1419,7 +1419,7 @@ const proactiveJustificationDrafts = new Map();
     floatingCompanion.hidden=!visible;
     floatingCompanion.dataset.companionState=status;
     const isDocked=Boolean(freeCompanionPlacement?.dock);
-    const autoReveal=Boolean(isDocked&&(status==='offer'||status==='thinking'||status==='active'||companionChatVisible()));
+    const autoReveal=Boolean(isDocked&&shouldRevealFloatingDock());
     floatingCompanion.dataset.dockRevealed=String(autoReveal);
     floatingCompanion.querySelector('.zhidi-floating-label').textContent=status==='offer'?'新建议':status==='thinking'?'回复中':'知点';
     floatingCompanion.title=wording+(isDocked?'（已靠边收起，点击即可使用，向内拖动可恢复浮动）':'（可拖动，拖到屏幕边缘可半隐藏）');
@@ -1648,6 +1648,7 @@ const proactiveJustificationDrafts = new Map();
   }
 
   function applyProactiveStudy(data = {}, meta = courseMeta()) {
+    const {directOffers,...studyState}=data;
     // A slow status refresh must not roll back a newer check or acceptance.
     const latestState = incoming => {
       const current = proactiveStudy.policyStates.find(row => row.scopeKey === incoming.scopeKey);
@@ -1665,7 +1666,7 @@ const proactiveJustificationDrafts = new Map();
     }
     proactiveStudy = {
       ...proactiveStudy,
-      ...data,
+      ...studyState,
       unavailable: null,
       supportCycles:data.agentAssistanceBlocked?[]:mergeSupportCycles(data.supportCycles),
       loaded: true,
@@ -1688,12 +1689,14 @@ const proactiveJustificationDrafts = new Map();
         : proactiveStudy.studentPreference || "standard",
       policyStates
     };
-    if(proactiveStudy.researchControls?.enabled && proactiveStudy.researchControls.revision>0){
+    proactiveCoach?.setProfile?.(proactiveStudy.researchControls?.profile || {});
+    if(proactiveStudy.researchControls?.enabled && proactiveStudy.researchControls.profile){
       supportView={placement:proactiveStudy.researchControls.profile.placement,modality:"tip",
         format:proactiveStudy.researchControls.profile.presentationFormat || "plain"};
     }
-    if(Array.isArray(data.directOffers)&&!data.agentAssistanceBlocked&&!quizAssistantLocked(meta,false)){
-      const recovered=data.directOffers.find(offer=>offer.unitId===meta.unitId&&offer.serverIssued&&offer.decisionId);
+    if(Array.isArray(directOffers)&&!data.agentAssistanceBlocked&&!quizAssistantLocked(meta,false)){
+      const active=proactiveScopeState(meta)?.lifecycle;
+      const recovered=directOffers.find(offer=>offer.unitId===meta.unitId&&offer.serverIssued&&offer.decisionId&&offer.decisionId!==active?.activeDecisionId);
       const cycle=(proactiveStudy.supportCycles||[]).find(c=>c.scope===proactiveScopeKey(meta));
       if(recovered&&!global.SupportCycleUI?.active(cycle)){
         if(!proactiveDecision?.serverIssued||proactiveDecision.unitId!==meta.unitId){
@@ -3693,7 +3696,7 @@ const proactiveJustificationDrafts = new Map();
     els.proactiveBody.hidden = !els.proactiveBody.textContent;
     els.proactiveAccept.textContent = suggestion.followupConfirmationRequired?'我还需要，再帮一次':confirmFirst?'看看知点的提示':suggestion.actionLabel || "带我看看";
     const directCue=suggestion.authority?.level==='A2'&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation';
-    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'收起这条提示':'15分钟后再提醒';
+    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'收起提示':'稍后再看';
     const options = suggestion.learnerOptions || {};
     els.proactiveAlternative.hidden = options.canRequestAlternative !== true;
     els.proactiveMute.hidden = options.canMuteScope !== true;
@@ -3929,9 +3932,8 @@ const proactiveJustificationDrafts = new Map();
       return true;
     }
     const expectsStudentReply = studentReplyActions.has(suggestion?.action);
-    const preparedCopy = expectsStudentReply
-      ? String(suggestion?.assistantPrompt || "").trim()
-      : String(suggestion?.draftQuestion || "").trim();
+    const preparedCopy = [expectsStudentReply?suggestion?.assistantPrompt:suggestion?.draftQuestion,suggestion?.body,suggestion?.title]
+      .find(value=>typeof value==='string'&&value.trim())?.trim();
     if (
       !preparedCopy
       || !allowedActions.includes(suggestion.action)
@@ -3969,6 +3971,7 @@ const proactiveJustificationDrafts = new Map();
         contextSummary: suggestion.contextSummary || "",
         questionId: suggestion.questionId || "",
         questionContext: suggestion.questionContext || null,
+        supportFollowups:suggestion.supportFollowups,errorFocus:suggestion.errorFocus,
         replyOptions: Array.isArray(suggestion.replyOptions)
           ? suggestion.replyOptions.slice(0, 4)
           : []
@@ -3983,15 +3986,14 @@ const proactiveJustificationDrafts = new Map();
     } else {
       pendingProactivePrompt = null;
       pendingAssistantIntent = suggestion.action === "self_explain" ? "self_check" : "";
-      els.input.value = String(suggestion.draftQuestion);
+      els.input.value = preparedCopy;
       pendingGeneratedDraft = els.input.value;
       setStatus(`${suggestion.why || "知点根据刚才的学习状态准备了一个起点"} 草稿可以修改，是否发送由你决定。`, "");
     }
     resizeComposer();
-    if (supportView.placement !== "inline") setOpen(true, { focus: false, preserveProactiveSuggestion: true });
+    if (supportView.placement === "sidebar") global.LearningWorkspace?.showHelp();
     render();
     if(expectsStudentReply)global.TaskSupport?.openConversation?.(suggestion.questionId||'');
-    if (supportView.placement !== "inline") window.setTimeout(() => els.input.focus({ preventScroll: true }), 0);
     return true;
   }
 
@@ -4004,7 +4006,7 @@ const proactiveJustificationDrafts = new Map();
     // 就只是复述，防不了 gaming。
     if (
       proactiveJustificationRequired(suggestion)
-      && options.justificationRequested !== true
+      && !options.studentQuestion && options.justificationRequested !== true
       && openProactiveJustification(suggestion)
     ) {
       return true;
@@ -4034,7 +4036,7 @@ const proactiveJustificationDrafts = new Map();
     proactiveCandidateId = "";
     resetProactiveJustification();
     render();
-    if(suggestion.followupConfirmationRequired){
+    if(suggestion.followupConfirmationRequired&&!options.studentQuestion){
       const owner=state.authToken,unitId=courseMeta().unitId;
       proactiveResolutionChain.then(()=>{
         if(owner!==state.authToken||unitId!==courseMeta().unitId||isAsking)return;
@@ -4152,19 +4154,7 @@ const proactiveJustificationDrafts = new Map();
     const meta = courseMeta();
     const awaitingFollowup = candidate?.kind === "independent_attempt_outcome"
       && proactiveScopeState(meta)?.lifecycle?.phase === "awaiting_independent_attempt";
-    // 「独立尝试结果」只在**已经开着一轮支架**时才有意义。
-    //
-    // 服务端的契约就是这样：生命周期没进入 awaiting_independent_attempt 时一律回
-    // `independent_attempt_not_expected`。反过来问一次是纯浪费——而且代价很大：
-    // 这一步要走完"结算客户端建议 + 10 分钟冷却"，而客户端冷却比一个知识点的学习
-    // 时间还长，于是这个知识点后面所有候选（反复调参 / 静坐 / 形成性错题，也就
-    // 是设计里的**入口信号**）全被自己这一次注定被拒的提问挤掉了。
-    //
-    // 干跑实测：不修这一条，人均决策点是 **0**，整场实验一个干预都发不出去。
     if (candidate?.kind === "independent_attempt_outcome" && !awaitingFollowup) {
-      // 关键：要用**不留冷却**的 `not-shown` 把这个候选放掉。
-      // 用 `agent-silent`（会留 10 分钟冷却）等于把整个知识点的候选额度送给一次
-      // 注定被拒的提问——客户端冷却比一个知识点的学习时间还长。
       proactiveCoach.resolve("not-shown", Date.now());
       proactiveCandidateId = "";
       renderProactiveSuggestion();
@@ -4185,8 +4175,20 @@ const proactiveJustificationDrafts = new Map();
     ) return false;
     if (proactiveCandidateId === candidate.id && (proactiveDecision || proactiveDecisionRequest)) return true;
     if (proactiveDecision?.serverIssued && proactiveDecision.unitId===meta.unitId) return true;
+    if(proactiveDecisionRequest?.dispatched){
+      // The server may already have issued an offer for the preceding submission.
+      // Let its receipt arrive before evaluating the next signal from the same scene.
+      const owner=state.authToken,generation=exposureGeneration;
+      await proactiveDecisionRequest.settled;
+      if(owner!==state.authToken||generation!==exposureGeneration||courseMeta().unitId!==meta.unitId||courseMeta().sceneType!==meta.sceneType)return false;
+      if(proactiveDecision?.serverIssued||global.SupportCycleUI?.active(designSpaceSnapshot().supportCycle))return true;
+      return requestProactiveDecision(candidate,options);
+    }
     proactiveDecisionRequest?.abort();
     const controller = new AbortController();
+    controller.boundaryCandidate=options.persistedBoundary===true;
+    let settle;
+    controller.settled=new Promise(resolve=>{settle=resolve;});
     const requestOwner = state.authToken;
     const requestGeneration = exposureGeneration;
     proactiveDecisionRequest = controller;
@@ -4201,11 +4203,16 @@ const proactiveJustificationDrafts = new Map();
         } else if (typeof analyticsFlush === "function") {
           await analyticsFlush();
         }
+        // A restored direct cue is bound to the saved learning location. Finish any
+        // pending move into this lesson before the server issues an offer for it.
+        if (!controller.signal.aborted && proactiveStudy.researchControls?.profile?.authorityLevel === 'A2'
+          && typeof syncLearningSnapshot === 'function') await syncLearningSnapshot('state_change');
         if (
           controller.signal.aborted
           || !proactiveCandidateStillCurrent(candidate, meta, options)
         ) return false;
       }
+      controller.dispatched=true;
       const response = await fetch("api/learning/assistant/intervention", {
         method: "POST",
         headers: {
@@ -4232,6 +4239,7 @@ const proactiveJustificationDrafts = new Map();
             stageId: candidate.stageId,
             originalVersion: candidate.originalVersion,
             dwellSeconds: candidate.dwellSeconds,
+            unproductiveStageDwell: candidate.unproductiveStageDwell === true,
             dismissStreak: candidate.dismissStreak,
             boundaryRecheck: candidate.boundaryRecheck === true,
             boundaryEventType: candidate.boundaryEventType || ""
@@ -4272,15 +4280,11 @@ const proactiveJustificationDrafts = new Map();
       if (!proactiveCandidateStillCurrent(candidate, meta, options)) return false;
       const decision = payload.decision || {};
       if (!decision.intervene || decision.action === "stay_silent") {
-        // 服务端判定这次不该打扰。**用 `not-shown` 而不是 `agent-silent`**：
-        // 后者会留下 10 分钟的客户端冷却，而冷却的语义是"学生刚拒绝过，先别再来"。
-        // 这一次压根没走到学生面前，凭什么按学生的拒绝来计？
-        //
-        // 代价实测过：用 `agent-silent` 时，一个知识点里的**第一个**被拒候选就会
-        // 吃掉该知识点整轮的候选额度（客户端冷却 10 分钟 > 单个知识点约 5 分钟），
-        // 于是一个知识点最多只剩一次机会，而且往往被排序靠前的候选占走——
-        // 干跑实测人均 6 个决策点全是"换一种方式看"，L1–L5 支架阶梯永远进不去，
-        // 主因子（主动水平）的分布直接退化。
+        // Another submission can reach the server while the first offer is in flight.
+        // Keep its existing receipt and panel when the newer decision is silent.
+        if(payload.study?.directOffers?.some(offer=>offer.decisionId===proactiveDecision?.decisionId)){
+          renderProactiveSuggestion();return true;
+        }
         const resolution = proactiveCoach.resolve("not-shown", Date.now()) || {};
         proactiveCandidateId = "";
         proactiveDecision = null;
@@ -4378,6 +4382,7 @@ const proactiveJustificationDrafts = new Map();
       return false;
     } finally {
       if (proactiveDecisionRequest === controller) proactiveDecisionRequest = null;
+      settle();
     }
   }
 
@@ -4390,6 +4395,7 @@ const proactiveJustificationDrafts = new Map();
     }
     const candidate = proactiveCoach?.getSuggestion?.() || null;
     if (!candidate) {
+      if(proactiveDecisionRequest?.boundaryCandidate||proactiveDecisionRequest?.dispatched)return;
       if (proactiveDecision?.serverIssued) {
         renderProactiveSuggestion();
         return;
@@ -4404,6 +4410,25 @@ const proactiveJustificationDrafts = new Map();
     return requestProactiveDecision(candidate);
   }
 
+  let lastCanvasScroll=0,canvasScrollTimer;
+  function recordCanvasScroll(event){
+    if(!event.isTrusted || !event.target?.closest?.('.multi-scene-slide-panel,.multi-scene-scene-panel,.workspace-canvas-pane'))return;
+    const meta=courseMeta(),owner=state.authToken;
+    const send=()=>{if(owner===state.authToken && meta.unitId===courseMeta().unitId && meta.sceneType===courseMeta().sceneType && learningViewActive()){
+      lastCanvasScroll=Date.now();analyticsTrack('interactive_scroll',{unitId:meta.unitId,data:{sceneType:meta.sceneType}});
+    }};
+    clearTimeout(canvasScrollTimer);
+    const remaining=750-(Date.now()-lastCanvasScroll);
+    if(remaining<=0)send();else canvasScrollTimer=setTimeout(send,remaining);
+  }
+  for(const type of ['wheel','scroll'])document.addEventListener(type,recordCanvasScroll,{capture:true,passive:true});
+  global.addEventListener('message',event=>{
+    if(event.data?.type!=='cq:courseware-activity'||!['interactive_input','interactive_click','interactive_scroll'].includes(event.data.kind))return;
+    const frame=[...document.querySelectorAll('.player iframe')].find(f=>f.contentWindow===event.source && f.getClientRects().length);
+    if(!frame||!learningViewActive()||document.hidden)return;
+    const meta=courseMeta();
+    if(meta.unitType==='knowledge')analyticsTrack(event.data.kind,{unitId:meta.unitId,data:{sceneType:meta.sceneType}});
+  });
   async function consumeProactiveSignal(event) {
     const signal = event?.detail?.event;
     const coreFinal=signal?.eventType==='courseware_challenge_result'&&signal?.data?.evidence_scope==='core_task_v1'
@@ -4625,7 +4650,7 @@ const proactiveJustificationDrafts = new Map();
 
   function confidenceLabel(ref) {
     if (!ref) return "";
-    if (ref.confidence === "low" || ref.coarse) return "定位较粗：回答针对当前画面或操作，不假装识别具体数学对象。";
+    if (ref.confidence === "low" || ref.coarse) return "已关联当前课件画面与操作。";
     if (ref.kind === "formula") return "已保留原始 LaTeX 公式上下文";
     return "知点针已定位到这个课件位置";
   }
@@ -4818,7 +4843,7 @@ const proactiveJustificationDrafts = new Map();
       ? "本次回答已由真实模型服务生成"
       : provider.live
         ? "已配置在线助教；连接状态以实际提问结果为准"
-        : "当前使用本地确定性引导，不冒充真实大模型";
+        : "当前提供课程预设提示";
   }
 
   function applyQuota(nextQuota) {
@@ -5038,18 +5063,18 @@ const proactiveJustificationDrafts = new Map();
     );
   }
 
-  function beginAssistantIntent(intent) {
+  async function beginAssistantIntent(intent,button) {
     const copy = intent === "self_check" ? "我理解为：" : assistantIntentCopy(intent);
     if (!copy) return;
-    pendingProactivePrompt = null;
+    if(intent!=='self_check')return sendPreset(button,copy,{assistantIntent:intent});
     pendingAssistantIntent = intent;
-    els.input.value = copy;
+    const field=activeTaskHelp(designSpaceSnapshot())&&document.querySelector(':is(.task-support-panel,.learning-support-surface:not([hidden])) .task-response-form textarea')||els.input;
+    if(!field.value.trim())field.value=copy;
+    field.dispatchEvent(new Event('input',{bubbles:true}));
     pendingGeneratedDraft = copy;
     resizeComposer();
-    setStatus(intent === "self_check"
-      ? "用一句话写出你的理解，知点会帮你检查关键关系。"
-      : "已放入输入框，你可以修改后再决定是否发送。", "");
-    els.input.focus({ preventScroll: true });
+    setStatus("用一句话写出你的理解，知点会帮你检查关键关系。", "");
+    field.focus({ preventScroll: true });
     track("knowledge_followup_draft_selected", { assistantIntent: intent });
   }
 
@@ -5061,6 +5086,22 @@ const proactiveJustificationDrafts = new Map();
     return conversationTurnCount() >= CONVERSATION_TURN_LIMIT;
   }
 
+  async function sendPreset(button,question,options={}) {
+    if(button.disabled)return false;
+    button.disabled=true;
+    try {
+      return await submitQuestion({question,inputOrigin:'action_button',inputActionLabel:button.textContent.trim(),...options});
+    } finally {button.disabled=false;}
+  }
+  function openingQuestions(meta=courseMeta()) {
+    return Core.suggestionsForContext({...activeContext,scope:meta.isQuiz?'quiz':activeContext?.scope,quizSubmitted:meta.quizSubmitted}).slice(0,3);
+  }
+  function openingQuestionButton(question) {
+    const button=document.createElement('button');
+    button.type='button';button.textContent=question;
+    button.onclick=()=>sendPreset(button,question);
+    return button;
+  }
   let quickQuestionsRenderKey = "";
   function renderQuickQuestions() {
     const meta = courseMeta();
@@ -5072,11 +5113,7 @@ const proactiveJustificationDrafts = new Map();
       || pendingProactivePrompt
       || loadingHistory
     );
-    const suggestions = hidden ? [] : Core.suggestionsForContext({
-      ...(activeContext || {}),
-      scope: meta.isQuiz ? "quiz" : activeContext?.scope,
-      quizSubmitted: meta.quizSubmitted
-    }).slice(0,3);
+    const suggestions = hidden ? [] : openingQuestions(meta);
     const renderKey = JSON.stringify([hidden, suggestions]);
     if (renderKey === quickQuestionsRenderKey) return;
     quickQuestionsRenderKey = renderKey;
@@ -5086,22 +5123,7 @@ const proactiveJustificationDrafts = new Map();
       return;
     }
     els.quick.hidden = false;
-    suggestions.forEach((question) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = question;
-      button.addEventListener("click", () => {
-        pendingProactivePrompt = null;
-        pendingAssistantIntent = "";
-        els.input.value = question;
-        pendingGeneratedDraft = question;
-        resizeComposer();
-        setStatus("问题已放入输入框，你可以修改后再决定是否发送。", "");
-        els.input.focus({ preventScroll: true });
-        track("knowledge_opening_draft_selected", { questionLength: question.length });
-      });
-      els.quick.appendChild(button);
-    });
+    els.quick.append(...suggestions.map(openingQuestionButton));
   }
 
   function quizQuestionContextNode(context) {
@@ -5115,13 +5137,45 @@ const proactiveJustificationDrafts = new Map();
     section.append(title,question,response,locate);return section;
   }
 
+  function turnFollowups(turn) {
+    const bound=turn?.interventionId || turn?.contextRef?.proactiveInterventionId;
+    const recent=proactiveScopeState(courseMeta())?.lifecycle?.lastTimedResponse;
+    const saved=bound && recent?.interventionId===bound ? recent.supportFollowups : undefined;
+    return turn?.supportFollowups ?? turn?.contextRef?.supportFollowups ?? saved ?? pendingProactivePrompt?.supportFollowups ?? proactiveDecision?.supportFollowups ?? proactiveStudy.researchControls?.profile?.supportFollowups ?? 1;
+  }
+  function promptReplyOptions(prompt) {
+    const after=prompt.sourceMessageId?messages.findIndex(m=>m.id===prompt.sourceMessageId)+1:0;
+    const answered=prompt.interventionId&&messages.slice(after).some(m=>m.role==='assistant'&&!m.error&&!m.streaming&&m.contextRef?.proactiveInterventionId===prompt.interventionId);
+    if(answered||!prompt.replyOptions?.length||turnFollowups(prompt)===0)return null;
+    const replyOptions = document.createElement("div");
+    replyOptions.className = "knowledge-proactive-reply-options";
+    replyOptions.setAttribute("aria-label", "选择一个回答起点");
+    const optionsHint = document.createElement("span");
+    optionsHint.textContent = "选择一个想讨论的问题";
+    replyOptions.appendChild(optionsHint);
+    prompt.replyOptions.slice(0, 4).forEach((item) => {
+      const option = String(item || "").trim();
+      if (!option) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      setQuestionMathContent(button, option);
+      button.disabled=isAsking;
+      button.addEventListener("click", async () => {
+        if(await sendPreset(button,option,{questionId:prompt.questionId||'',inputActionLabel:option}))
+          track("knowledge_proactive_reply_option_selected",{action:prompt.action||'',option});
+      });
+      replyOptions.appendChild(button);
+    });
+    return replyOptions;
+  }
+
   function proactivePromptNode(prompt, options = {}) {
     const article = document.createElement("article");
     article.className = "knowledge-message assistant knowledge-proactive-question";
     article.dataset.proactivePromptId = prompt?.id || "";
     const heading = document.createElement("div");
     const label = document.createElement("strong");
-    label.textContent = "知点的提示";
+    label.textContent = "关键线索";
     heading.append(label);
     const body = document.createElement("p");
     body.className = "study-agent-prompt-body";
@@ -5141,33 +5195,8 @@ const proactiveJustificationDrafts = new Map();
       setQuestionMathContent(evidence, prompt.contextSummary);
       article.appendChild(evidence);
     }
-    if (Array.isArray(prompt?.replyOptions) && prompt.replyOptions.length) {
-      const replyOptions = document.createElement("div");
-      replyOptions.className = "knowledge-proactive-reply-options";
-      replyOptions.setAttribute("aria-label", "选择一个回答起点");
-      const optionsHint = document.createElement("span");
-      optionsHint.textContent = "选择一个想讨论的问题";
-      replyOptions.appendChild(optionsHint);
-      prompt.replyOptions.slice(0, 4).forEach((item) => {
-        const option = String(item || "").trim();
-        if (!option) return;
-        const button = document.createElement("button");
-        button.type = "button";
-        setQuestionMathContent(button, option);
-        button.disabled=isAsking;
-        button.addEventListener("click", async () => {
-          button.disabled=true;
-          await global.KnowledgeAssistant.askInTask(option,prompt.questionId||'',{inputOrigin:'action_button',inputActionLabel:option});
-          track("knowledge_proactive_reply_option_selected", {
-            action: prompt?.action || "",
-            option
-          });
-        });
-        replyOptions.appendChild(button);
-      });
-      article.appendChild(replyOptions);
-    }
-    if (options.dismissible) {
+    const optionsNode=promptReplyOptions(prompt);if(optionsNode)article.append(optionsNode);
+    if (options.dismissible&&!options.task) {
       const footer = document.createElement("footer");
       const meta=courseMeta();
       const returnButton=document.createElement('button');returnButton.type='button';returnButton.textContent='回课件试一试';
@@ -5268,26 +5297,24 @@ const proactiveJustificationDrafts = new Map();
       position?`依据：本次检测第 ${position} 题已批改，你的回答与参考答案不一致。`:suggestion.kind==='mastery_enrichment'?'依据：你完成了本节核心互动，可以用刚掌握的关系试一道新任务。':suggestion.kind==='exploration_reflection'?'依据：你刚比较了两种情况，可以回看它们有什么不同。':'依据：你刚才的操作或作答里有一处可能需要再看看。',
       position?'时机：在你提交检测之后出现，没有打断作答。':'时机：在你完成当前这一步之后出现。',
       depth?`帮助程度：${depth}，来自当前的帮助设置。`:null,
-      suggestion.followupConfirmationRequired?'接下来：只有你选择“我还需要”才会补充一次。':'接下来：接不接受由你决定；不回应不会被当作同意。'
+      suggestion.followupConfirmationRequired?'接下来：如果还没弄懂，可以请知点再讲一步。':'你可以随时看看提示，或先自己试一试。'
     ];
     return global.SupportCycleUI.reasoningDetails({key:`${state.participant?.participantId||''}:${suggestion.decisionId}:task_offer`,lines,
       context:{surface:'task_offer',decisionId:suggestion.decisionId,unitId:suggestion.unitId||'',questionId:suggestion.questionContext?.questionId||suggestion.questionId||null,supportLevel:suggestion.supportLevel||null,kind:suggestion.kind||null,agentWhy:String(suggestion.why||'').slice(0,200)}});
   }
 
   function proactiveInlineOfferNode(suggestion, { recordShown = true } = {}) {
+    global.SupportCycleUI?.markCuePresented?.(suggestion);
     const article = document.createElement("article");
     article.className = "knowledge-message assistant knowledge-proactive-inline-offer";
     article.dataset.proactiveDecisionId = suggestion.decisionId || "";
     const heading = document.createElement("div");
     const label = document.createElement("strong");
     const confirmFirst = proactiveOfferNeedsConfirmation(suggestion);
-    label.textContent = confirmFirst ? '需要知点帮你看一下吗？' : {
-      L1: "知点帮你理清思路",
-      L2: "知点给你一个提示",
-      L3: "知点带你分步思考",
-      L4: "知点带你做下一步",
-      L5: "知点给你一个例子"
-    }[suggestion.supportLevel] || "知点建议";
+    const enrichmentCue=suggestion.kind==='mastery_enrichment'&&Boolean(global.LearningWorkspace?.openCoreExtension);
+    label.textContent = confirmFirst ? '要不要一起看看这一步？' : {
+      L1: "说说你的思路", L2: "关键线索", L3: "分步引导", L4: "下一步怎么做", L5: "看个例子"
+    }[suggestion.supportLevel] || "试试这一步";
     heading.append(label);
     const title = document.createElement("p");
     if (!confirmFirst) setQuestionMathContent(title, suggestion.title || "这里可能需要一个更小的切入点");
@@ -5306,11 +5333,19 @@ const proactiveJustificationDrafts = new Map();
         if(!status){status=document.createElement('p');status.setAttribute('role','status');activityHost.append(status);}
         status.textContent='正在保存操作…';
         activityHost.querySelectorAll('button,input').forEach(n=>n.disabled=true);
-        try{const result=await global.KnowledgeAssistant.proactiveActivityRequest({decisionId:suggestion.decisionId,...command});suggestion.activityState=result.activityState;drawActivity();if(command.itemId)requestAnimationFrame(()=>activityHost.querySelector(`[data-support-choice="${CSS.escape(command.itemId)}"]`)?.focus({preventScroll:true}));}
+        try{
+          const result=await global.KnowledgeAssistant.proactiveActivityRequest({decisionId:suggestion.decisionId,...command});
+          suggestion.activityState=result.activityState;drawActivity();
+          if(command.itemId)requestAnimationFrame(()=>{
+            const current=document.querySelector(`[data-proactive-decision-id="${CSS.escape(suggestion.decisionId)}"] .proactive-support-activity`);
+            current?.querySelector(`[data-support-choice="${CSS.escape(command.itemId)}"]`)?.focus({preventScroll:true});
+            global.TaskSupport?.revealInPanel?.(current?.querySelector('.support-activity-detail'));
+          });
+        }
         catch(error){status.textContent=error.message||'操作未保存，请重试。';activityHost.querySelectorAll('button,input').forEach(n=>n.disabled=false);}
       },{message:suggestion.body,nextStep:suggestion.nextStep});if(widget)activityHost.append(widget);
     }
-    if(!confirmFirst&&suggestion.activity&&suggestion.serverIssued)drawActivity();
+    if(!confirmFirst&&!enrichmentCue&&suggestion.activity&&suggestion.serverIssued)drawActivity();
     let content=detail;
     if(!confirmFirst&&format==="steps") {
       detail.replaceChildren();
@@ -5326,7 +5361,14 @@ const proactiveJustificationDrafts = new Map();
     }else if(format==="bubble") {
       detail.setAttribute("role","note");detail.setAttribute("aria-label","知点的学习线索");
     }
-    if(activityHost.childNodes.length){const steps=document.createElement('details');steps.className='support-activity-details';const summary=document.createElement('summary');summary.textContent=suggestion.supportLevel==='L5'?'查看例子中的可选操作':'查看辅助步骤';steps.append(summary,activityHost);detail.append(steps);}
+    if(activityHost.childNodes.length){
+      const steps=document.createElement('details'),summary=document.createElement('summary'),reading=proactiveReading;
+      steps.className='support-activity-details';steps.open=Boolean(reading.activityOpen);
+      summary.textContent=suggestion.supportLevel==='L5'?'查看例子中的可选操作':'查看辅助步骤';
+      summary.onclick=()=>{reading.activityOpen=!steps.open;};
+      steps.ontoggle=()=>{if(steps.isConnected)reading.activityOpen=steps.open;};
+      steps.append(summary,activityHost);detail.append(steps);
+    }
     if(confirmFirst) {
       detail.hidden=true;
     }
@@ -5345,7 +5387,8 @@ const proactiveJustificationDrafts = new Map();
     actions.setAttribute("aria-label", "回应知点邀请");
     const accept = document.createElement("button");
     accept.type = "button";
-    accept.textContent = suggestion.followupConfirmationRequired?'还没弄懂，继续讲解':suggestion.action==='switch_representation'?(suggestion.actionLabel||'打开推荐课件'):suggestion.authority?.level==='A2'?'我想继续提问':'看看知点的提示';
+    accept.className="support-primary-action";
+    accept.textContent = suggestion.followupConfirmationRequired?'还没弄懂，继续讲解':suggestion.action==='switch_representation'?(suggestion.actionLabel||'打开推荐课件'):suggestion.authority?.level==='A2'?'我想继续提问':'请知点点拨一下';
     // 内联卡也要走同一套「先说理由」流程：如果走对话流的学生不必说理由，
     // 两条路径的 Hint Justification Rate 就不可比，等于给自己开了个后门。
     const justify = proactiveJustificationForm(suggestion);
@@ -5374,9 +5417,8 @@ const proactiveJustificationDrafts = new Map();
     actions.append(accept, dismiss);
     if(isCue){
       const back=document.createElement('button');back.type='button';back.className='is-primary';
-      const enrichmentCue=suggestion.kind==='mastery_enrichment'&&Boolean(global.LearningWorkspace?.openCoreExtension);
       back.textContent=enrichmentCue?'试试延伸挑战':'回课件试一试';
-      accept.classList.remove('is-primary');dismiss.textContent='收起这条提示';
+      accept.classList.remove('is-primary');dismiss.textContent='收起提示';
       back.addEventListener('click',()=>{
         const currentSnapshot=designSpaceSnapshot();
         if(enrichmentCue){
@@ -5388,10 +5430,23 @@ const proactiveJustificationDrafts = new Map();
         track('proactive_return_to_task',{decisionId:suggestion.decisionId,scopeKey:proactiveScopeKey(courseMeta())});global.TaskSupport?.returnToTask();
       });
       actions.removeAttribute('aria-label');actions.prepend(back);
+      if(enrichmentCue||!recordShown)accept.remove();
+    }else if(confirmFirst&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation'){
+      dismiss.textContent='我先自己试';
+      const later=document.createElement('button');later.type='button';later.textContent='稍后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
     }
-    article.append(heading, content, justify, actions);
+    article.append(heading);
+    const challenge=enrichmentCue&&global.CoreAdvancedChallengeContent?.tasks[suggestion.unitId||proactiveScopeKey(courseMeta())];
+    if(challenge&&!confirmFirst){
+      const premise=document.createElement('p');
+      premise.className='proactive-challenge-premise';
+      premise.textContent=challenge.prompt;
+      article.append(premise);
+    }
+    article.append(content, justify, actions);
+    const starters=isCue&&promptReplyOptions(suggestion);if(starters)article.append(starters);
     const reasoning=proactiveOfferReasoning(suggestion);if(reasoning)article.append(reasoning);
-    if(suggestion.authority?.level==='A2'&&suggestion.assistanceActions?.length){
+    if(!enrichmentCue&&suggestion.authority?.level==='A2'&&suggestion.assistanceActions?.length){
       const tools=global.SupportCycleUI?.renderAssistance(designSpaceSnapshot(),{
         id:suggestion.decisionId,rounds:1,status:'offered',assistanceActions:suggestion.assistanceActions,toolActions:suggestion.toolActions||[]
       },command=>global.KnowledgeAssistant.proactiveActivityRequest({decisionId:suggestion.decisionId,action:'tool',toolId:command.toolId,operation:command.operation}));
@@ -5416,7 +5471,7 @@ const proactiveJustificationDrafts = new Map();
     ) {
       const secondary = document.createElement("div");
       secondary.className = "knowledge-proactive-inline-options";
-      if (learnerOptions.canRequestAlternative === true) {
+      if (learnerOptions.canRequestAlternative === true && turnFollowups(suggestion)>0) {
         const alternative = document.createElement("button");
         alternative.type = "button";
         alternative.textContent = "换一种帮助";
@@ -5790,13 +5845,22 @@ const proactiveJustificationDrafts = new Map();
       return panel;
     }
     if ((progress.status || "awaiting_choice") !== "awaiting_choice") return null;
+    if (turnFollowups(message)===0) {
+      const choices=taskMessageActions(message);
+      if(choices)return choices;
+      const finish=document.createElement('button');
+      finish.type='button';finish.textContent='结束本次讨论';
+      finish.onclick=()=>requestQuizReviewAction(message,'stop',panel);
+      panel.append(finish);
+      return panel;
+    }
     const reviewIndex = Math.max(0, Number(progress.reviewIndex || 0));
     const reviewTotal = Math.max(1, Number(progress.reviewTotal || 1));
     const copy = document.createElement("div");
     const label = document.createElement("span");
     label.textContent = `正在复盘第 ${reviewIndex + 1} / ${reviewTotal} 道错题`;
     const hint = document.createElement("small");
-    hint.textContent = "可以继续追问，也可以明确结束这题的讨论后再看下一题；结束讨论不代表已经掌握。";
+    hint.textContent = "可以继续追问，也可以先回课件自己试试。";
     copy.append(label, hint);
     const actions = document.createElement("div");
 
@@ -5829,36 +5893,45 @@ const proactiveJustificationDrafts = new Map();
     return panel;
   }
 
+  async function acceptDirectCueForAction(studentQuestion=false){
+    const s=designSpaceSnapshot(),offer=s.offer;
+    if(!offer)return true;
+    if(offer.action==='switch_representation'||(!studentQuestion&&(offer.authority?.level!=='A2'||proactiveOfferNeedsConfirmation(offer))))return false;
+    if(!acceptProactiveSuggestion({studentQuestion:studentQuestion||offer.authority?.level==='A2'}))return false;
+    await proactiveResolutionChain;
+    const now=designSpaceSnapshot();
+    if(now.ownerKey!==s.ownerKey||now.generation!==s.generation||now.unitId!==s.unitId||now.sceneType!==s.sceneType)return false;
+    if(!offer.serverIssued||now.policyState?.lifecycle?.activeDecisionId===offer.decisionId&&now.policyState.lifecycle.phase==='accepted_pending_response')return true;
+    await loadProactiveStudy(courseMeta(),{force:true});
+    const refreshed=designSpaceSnapshot();
+    return refreshed.ownerKey===s.ownerKey&&refreshed.generation===s.generation&&refreshed.unitId===s.unitId&&refreshed.sceneType===s.sceneType&&refreshed.policyState?.lifecycle?.activeDecisionId===offer.decisionId&&refreshed.policyState.lifecycle.phase==='accepted_pending_response';
+  }
   function taskMessageActions(message) {
     const s=designSpaceSnapshot(),meta=courseMeta();
     if(s.locked||s.check||s.busy||!s.active)return null;
     // A support cycle owns one set of next actions, shared by both placements.
     if(['offered','engaged'].includes(s.supportCycle?.status))return null;
-    if(s.supportCycle?.plan?.primaryGoal&&!['cognitive','metacognitive'].includes(s.supportCycle.plan.primaryGoal))return null;
+    if(s.offer&&(proactiveOfferNeedsConfirmation(s.offer)||s.offer.action==='switch_representation'||s.offer.kind==='mastery_enrichment'))return null;
     const panel=document.createElement('section');panel.className='task-message-actions';panel.setAttribute('aria-label','选择下一步帮助');
     const questionId=message.contextRef?.questionId||message.guidance?.focusQuestionId||s.replyQuestionId;
-    const profile=s.researchControls?.profile||{},level=s.supportCycle?.plan?.knowledgeScaffoldLevel||(s.policyState?.lifecycle?.phase==='accepted_pending_response'?s.policyState.lifecycle.supportLevel:profile.initialSupportLevel);
+    const life=s.policyState?.lifecycle||{};
     const label=document.createElement('p');label.className='task-message-actions-label';label.textContent='接下来想怎么做？';panel.append(label);
     const actions=document.createElement('div');actions.className='task-help-choices';
     const actionStatus=document.createElement('p');actionStatus.className='task-response-status';actionStatus.setAttribute('role','status');
     const add=(text,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.disabled=disabled;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(error){actionStatus.textContent=error.message||'暂未完成，请重试。';}finally{b.disabled=disabled;}};actions.append(b);return b;};
-    add('这一步还不懂',()=>global.KnowledgeAssistant.askInTask('刚才这一步我还不懂。请承接刚才的解释，指出我可能混淆的一处，用不同的表述讲清，再留一个具体的小问题让我试着回答；不要重复已经给过的线索。',questionId,{inputOrigin:'action_button',inputActionLabel:'这一步还不懂'}));
-    add('换一种解释',()=>global.KnowledgeAssistant.askInTask('请换一种更直观的表示解释刚才的关键关系，接着现有作答讲，不要让我重做原题。',questionId));
-    if(level==='L5')
-      add('看局部示例',()=>global.KnowledgeAssistant.askInTask('请按当前帮助层级，用不同数值演示一个局部例子，再留下当前任务的一步让我判断。',questionId));
-    const cycleCheck=['offered','engaged'].includes(s.supportCycle?.status);
+    const further='这步还是不太懂，再拆细一点',example='看个简单数字例子对照';
+    const bound=s.offer?.interventionId||s.prompt?.interventionId||life.activeInterventionId;
+    const used=s.taskMessages.filter(m=>m.role==='assistant'&&(!bound||m.contextRef?.proactiveInterventionId===bound)
+      &&(!questionId||m.contextRef?.questionId===questionId)&&[further,example].includes(m.contextRef?.inputActionLabel)).length;
+    if(used<turnFollowups(s.offer||s.prompt||message)){
+      for(const label of [further,example])add(label,()=>global.KnowledgeAssistant.askInTask(label,questionId,{inputOrigin:'action_button',inputActionLabel:label}));
+    }else if(!s.offer){
+      add('回到题目自己试',()=>global.TaskSupport?.returnToTask());
+    }
     const checkQuestionId=s.policyState?.checkContext?.questionId||s.prompt?.questionId||s.offer?.questionId||'';
-    const policyCheck=s.policyState?.lifecycle?.phase==='accepted_pending_response'&&(!meta.isQuiz||checkQuestionId===questionId);
-    if(cycleCheck||policyCheck){const check=add('用一道题独立检验',async()=>{
-      if(cycleCheck)await global.SupportCycleUI.startCheck(s.supportCycle);
-      else await global.KnowledgeAssistant.startTaskCheck();
-    });check.className='task-check-action';check.dataset.taskCheckAction='';check.title='一道同知识点的新小题；作答时帮助先收起，只记录一次，不计成绩。';}
-    if(meta.unitType==='knowledge'&&s.researchControls?.profile?.authorityLevel==='A2'&&s.prompt){
-      add('请求一次计算或演示',()=>global.SupportCycleUI?.openActionHelp(s));
-    }
-    if(meta.unitType==='knowledge'&&global.TaskSupport?.hasConversation(s)&&!s.offer&&!s.prompt){
-      add('结束本次讨论',()=>{global.TaskSupport.leaveConversation();global.KnowledgeAssistant.finishTaskDiscussion();});
-    }
+    const policyCheck=(life.phase==='accepted_pending_response'||s.offer?.authority?.level==='A2'&&s.offer.serverIssued)&&(!meta.isQuiz||checkQuestionId===questionId);
+    if(policyCheck){const check=add('用一道题独立检验',()=>global.KnowledgeAssistant.startTaskCheck());check.className='task-check-action';check.dataset.taskCheckAction='';}
+    if(!s.offer)add('结束本次讨论',()=>global.KnowledgeAssistant.finishTaskDiscussion());
     panel.append(actions,actionStatus);
     return panel;
   }
@@ -5872,13 +5945,13 @@ const proactiveJustificationDrafts = new Map();
     const label = document.createElement("strong");
     label.textContent = message.role === "user" ? "你" : "知点";
     if (options.latestReply) {
-      label.textContent = "知点 · 最近一次回复";
+      label.textContent = "最新回复";
       article.dataset.latestReply = "";
     }
     heading.appendChild(label);
     if (message.role === "assistant" && message.provider) {
       const badge = document.createElement("small");
-      badge.textContent = ["fallback","course-math-guard"].includes(message.provider) ? "课程提示" : message.provider === "mock" ? "模拟回复" : "AI 学习伙伴";
+      badge.textContent = ["mock","fallback","course-math-guard","grounding-guard","conversation-control"].includes(message.provider) ? "课程提示" : "AI 学习伙伴";
       heading.appendChild(badge);
     }
     const body = document.createElement(message.role === "assistant" ? "div" : "p");
@@ -5912,7 +5985,7 @@ const proactiveJustificationDrafts = new Map();
         source.append(sourceButton, sourceDetail);
         article.appendChild(source);
       }
-      if (!options.task && options.latestReply && guidance.showUnderstandingCheck && Array.isArray(guidance.actions) && guidance.actions.length) {
+      if (!options.task && options.latestReply && turnFollowups(message)>0 && guidance.showUnderstandingCheck && Array.isArray(guidance.actions) && guidance.actions.length) {
         const actions = document.createElement("div");
         actions.className = "knowledge-message-actions";
         actions.setAttribute("data-knowledge-message-actions", "true");
@@ -5927,7 +6000,7 @@ const proactiveJustificationDrafts = new Map();
             rephrase: "换一种解释",
             practice: "出一道小题"
           }[intent] || intent;
-          button.addEventListener("click", () => beginAssistantIntent(intent));
+          button.addEventListener("click", () => beginAssistantIntent(intent,button));
           actions.appendChild(button);
         });
         article.appendChild(actions);
@@ -5938,7 +6011,7 @@ const proactiveJustificationDrafts = new Map();
       if (quizReviewFollowUp) article.appendChild(quizReviewFollowUp);
       if(options.task && options.actionable){const actions=taskMessageActions(message);if(actions)article.append(actions);}
       const latest=messages.filter(m=>m.role==='assistant').at(-1)?.id===message.id;
-      if((options.latestReply||latest)&&message.provider==='fallback'){
+      if(!options.task&&(options.latestReply||latest)&&message.provider==='fallback'&&turnFollowups(message)>0){
         const notice=document.createElement('div');notice.className='zhidi-fallback-notice';
         const explanation=document.createElement('p');explanation.textContent='刚才连接不畅，先为你保留了课程提示。';
         const retry=document.createElement('button');retry.type='button';retry.textContent='让知点重新解释这一处';
@@ -6104,8 +6177,9 @@ const proactiveJustificationDrafts = new Map();
       els.messages.append(details);
     }
     // Replacing the message DOM can clamp scrollTop; never override a learner reading above.
-    const answer=[...els.messages.querySelectorAll(".knowledge-message.assistant")].find(n=>n.dataset.messageId===replyId);
-    scrollViewport.scrollTop=newReply&&answer?answer.getBoundingClientRect().top-scrollViewport.getBoundingClientRect().top+scrollViewport.scrollTop:previousScrollTop;
+    const answer=[...els.messages.querySelectorAll(".knowledge-message.assistant")].find(n=>n.dataset.messageId===latestReply?.id);
+    const turnStart=answer?.previousElementSibling?.matches('.knowledge-message.user')?answer.previousElementSibling:answer;
+    scrollViewport.scrollTop=newReply&&turnStart?turnStart.getBoundingClientRect().top-scrollViewport.getBoundingClientRect().top+scrollViewport.scrollTop-8:previousScrollTop;
     els.messages.dataset.replyId=replyId;
   }
 
@@ -6867,7 +6941,7 @@ const proactiveJustificationDrafts = new Map();
     if (message.provider === 'course-math-guard') {
       setStatus('这里采用了经核对的课程说明。','');
     } else if (message.provider === 'mock') {
-      setStatus('当前使用模拟回复。','');
+      setStatus('知点正在使用课程提示。','');
     } else if (message.fallback || message.provider === 'fallback') {
       setStatus('在线回复暂未完成，已显示课程提示。可以继续学习或稍后重试。','warning');
     } else setStatus('','');
@@ -6885,10 +6959,10 @@ const proactiveJustificationDrafts = new Map();
     // Keep configured provider/quota information separate from the source of
     // an individual reply: a course guard is not a network failure.
     if (message.provider === 'mock') {
-      provider = {...provider,id:'mock',live:false,verification:'local',label:'模拟回复'};
+      provider = {...provider,id:'mock',live:false,verification:'local',label:'课程提示'};
     } else if (message.provider === 'fallback' || (message.fallback && message.provider !== 'course-math-guard')) {
       provider = {...provider,verification:'failed',label:'课程提示'};
-    } else if (message.provider && message.provider !== 'course-math-guard') {
+    } else if (message.provider && !['course-math-guard','grounding-guard','conversation-control'].includes(message.provider)) {
       provider = {...provider,id:message.provider,live:true,verification:'verified',label:'AI 学习伙伴'};
     }
     renderProvider();
@@ -7057,16 +7131,12 @@ const proactiveJustificationDrafts = new Map();
     if(global.FirstSessionBudget?.closed){setStatus('本次现场学习已结束，可以查看已保存的记录。','');return;}
     const meta = courseMeta();
     const discussion=conceptDiscussionMeta(meta);
-    const question = els.input.value.trim();
-    if(!options.inTask&&embeddedHelpActive()){
-      saveComposerDraft();
-      locateCurrentHelp();
-      const input=document.querySelector('.task-support-panel .task-response-form textarea');
-      if(input&&!input.value.trim()&&question){input.value=question;input.dispatchEvent(new Event('input',{bubbles:true}));}
-      return;
+    const question = String(options.question??els.input.value).trim();
+    if(!options.inTask&&activeTaskHelp(designSpaceSnapshot())){
+      return global.KnowledgeAssistant.askInTask(question,options.questionId||'',{inputOrigin:'manual_submit',...options});
     }
     saveComposerDraft();const submittedDraftKey=composerDraftKey;
-    const assistantIntent = pendingAssistantIntent;
+    const assistantIntent = options.assistantIntent??(options.inputOrigin==='action_button'?'':pendingAssistantIntent);
     const inputOrigin=options.inputOrigin||(pendingGeneratedDraft&&question===pendingGeneratedDraft?'suggested_draft':'manual_submit');
     const inputActionLabel=String(options.inputActionLabel||'').slice(0,120);
     const proactivePrompt = usableProactivePrompt(pendingProactivePrompt, meta)
@@ -7074,6 +7144,11 @@ const proactiveJustificationDrafts = new Map();
       : null;
     const supportCycleId=options.inTask&&options.supportCycleId||'';
     if(supportCycleId&&designSpaceSnapshot().supportCycle?.id!==supportCycleId)return;
+    const acceptedState=designSpaceSnapshot().policyState;
+    const boundIntervention=options.inTask&&acceptedState?.lifecycle?.phase==='accepted_pending_response'
+      &&acceptedState.checkContext?.unitId===meta.unitId&&acceptedState.checkContext.sceneType===(meta.sceneType||'slide')
+      &&(!meta.isQuiz||!acceptedState.checkContext.questionId||acceptedState.checkContext.questionId===activeContext?.questionId)
+      ?acceptedState.lifecycle.activeInterventionId:'';
     if (!question || isAsking) return;
     if (!isSignedInNow()) {
       setStatus("请先登录后使用知点。", "error");
@@ -7120,7 +7195,7 @@ const proactiveJustificationDrafts = new Map();
       assistantIntent,
       inputOrigin,
       inputActionLabel,
-      proactiveInterventionId: (supportCycleId||discussion.conceptDiscussion)?'':proactivePrompt?.interventionId || "",
+      proactiveInterventionId: (supportCycleId||discussion.conceptDiscussion)?'':(proactivePrompt?.interventionId||boundIntervention||((proactiveDecision?.authority?.level==='A2')?proactiveDecision.interventionId:'')),
       ...(supportCycleId?{supportCycleId}:{}),
       contextRef: discussion.conceptDiscussion?{kind:'unit',scope:'lesson',chapterId:discussion.chapterId,unitId:discussion.unitId,unitLabel:discussion.unitLabel,knowledgePointId:discussion.knowledgePointId,knowledgePointLabel:discussion.knowledgePointLabel}:activeContext || {
         kind: "unit",
@@ -7158,7 +7233,8 @@ const proactiveJustificationDrafts = new Map();
     };
     assistantMessage.contextRef = localContext;
     messages.push(userMessage, assistantMessage);
-    els.input.value = "";
+    const submittedComposer=els.input.value.trim()===question;
+    if(submittedComposer)els.input.value="";
     resizeComposer();
     setStatus("知点正在结合当前课件组织解释…");
     render();
@@ -7209,13 +7285,13 @@ const proactiveJustificationDrafts = new Map();
     } catch (error) {
       if (!requestIsCurrent() || error.name === "AbortError") return;
       if(!assistantMessage.streaming&&assistantMessage.content.trim()&&!assistantMessage.id.startsWith('local-assistant-')){
-        completeReply();return;
+        completeReply();return true;
       }
       if(assistantMessage.requestedUserMessageId){
         assistantMessage.streamingStatus='正在恢复本次回复…';
         setStatus('回复传输中断，正在查看已保存的回答。','warning');
         renderMessages();
-        if(await recoverSubmittedTurn(meta,request,requestOwner,userMessage,assistantMessage)){completeReply();return;}
+        if(await recoverSubmittedTurn(meta,request,requestOwner,userMessage,assistantMessage)){completeReply();return true;}
         if(!requestIsCurrent())return;
       }
       resetUncommittedConversation(request);
@@ -7238,6 +7314,7 @@ const proactiveJustificationDrafts = new Map();
         saveComposerDraft();
       }
       const message=assistantRequestMessage(error);
+      if(options.inTask)global.TaskSupport?.keepUnsentQuestion?.(designSpaceSnapshot(),question,requestPayload.contextRef?.questionId);
       setStatus(message,"error");
       taskRequestError = {unitId:meta.unitId,sceneType:meta.sceneType||'slide',message};
       render();
@@ -7259,6 +7336,7 @@ const proactiveJustificationDrafts = new Map();
       renderMessages();
       if(!global.TaskSupport?.hasConversation(designSpaceSnapshot()))els.input.focus({ preventScroll: true });
     }
+    return request.completedTurn===true;
   }
 
   function resizeComposer() {
@@ -7715,6 +7793,8 @@ const proactiveJustificationDrafts = new Map();
     cancelResponse,
     trackStudentAction: track,
     designSpaceSnapshot,
+    get companionDocked(){return Boolean(freeCompanionPlacement?.dock);},
+    toggleCompanionDock(){const docked=toggleEdgeDock();syncLearningCompanion(designSpaceSnapshot());scheduleDesignSpaceSync();return docked;},
     pendingIndependentCheck,
     async resumeIndependentCheck() {
       const pending=pendingIndependentCheck();if(!pending)return false;
@@ -7740,6 +7820,13 @@ const proactiveJustificationDrafts = new Map();
     refreshSupportSurface() { scheduleDesignSpaceSync(); },
     createTaskMessage(message,{actionable=false,latestReply=false}={}) {
       return messageNode(messages.find(item=>item.id===message.id)||message,{task:true,actionable,latestReply,quizReviewActionable:actionable});
+    },
+    createTaskActions:taskMessageActions,
+    createOpeningQuestions(){
+      const group=document.createElement('details');group.className='task-opening-questions';
+      const title=document.createElement('summary');title.textContent='从一个问题开始';
+      const choices=document.createElement('div');choices.className='task-help-choices';
+      choices.append(...openingQuestions().map(openingQuestionButton));group.append(title,choices);return group;
     },
     createQuestionContext(questionId) {
       if(!questionId||!courseMeta().quizSubmitted)return null;
@@ -7778,6 +7865,9 @@ const proactiveJustificationDrafts = new Map();
       }
       if(!response.ok||!result.ok)throw new Error(result.message||"本次操作未保存，请重试。");
       proactiveStudy.supportCycles=mergeSupportCycles(result.data.cycles);
+      const cycle=result.data.cycle;
+      if((cycle?.status==='closed'||cycle?.status==='postponed') && cycle.revision!==s.supportCycle?.revision)
+        proactiveCoach?.supportResolved?.(cycle.closeReason||cycle.status);
       if(["report","start_check"].includes(action.action)){
         if((proactiveDecision?.decisionId||'')===decisionAtStart)proactiveDecision=null;
         if((pendingProactivePrompt?.interventionId||'')===promptAtStart)pendingProactivePrompt=null;
@@ -7788,7 +7878,7 @@ const proactiveJustificationDrafts = new Map();
       const s=designSpaceSnapshot(),owner=state.authToken,decision=proactiveDecision;
       if(!s.signedIn||!s.active||s.locked||s.check||s.unitType!=="knowledge"||!decision?.serverIssued||decision.decisionId!==command.decisionId)throw new Error('当前提示已经结束或学习位置改变。');
       // The server checks the saved scene; finish its pending sync before an immediate activity click.
-      if(typeof syncLearningSnapshot==='function')await syncLearningSnapshot('proactive_support_activity');
+      if(typeof syncLearningSnapshot==='function'&&await syncLearningSnapshot('proactive_support_activity')===false)throw new Error('学习位置还没同步，请再点一次。');
       const ready=designSpaceSnapshot();
       if(owner!==state.authToken||s.generation!==ready.generation||s.scopeKey!==ready.scopeKey||s.sceneType!==ready.sceneType||!ready.active||ready.locked||ready.check||proactiveDecision?.decisionId!==command.decisionId)throw new Error('学习位置已改变，旧提示不会继续显示。');
       const response=await fetch(`api/learning/proactive/${encodeURIComponent(command.decisionId)}/activity`,{method:'POST',headers:{Authorization:`Bearer ${owner}`,'Content-Type':'application/json'},body:JSON.stringify({...command,chapterId:courseMeta().chapterId,unitId:s.unitId,sceneType:s.sceneType||'slide'})});
@@ -7830,7 +7920,7 @@ const proactiveJustificationDrafts = new Map();
       return result.data;
     },
     setSupportView(view = {}) {
-      if(proactiveStudy.researchControls?.enabled && proactiveStudy.researchControls.revision>0
+      if(proactiveStudy.researchControls?.enabled && proactiveStudy.researchControls.profile
         && (view.placement!==proactiveStudy.researchControls.profile.placement || view.modality!=="tip"))return false;
       if (!["inline", "sidebar"].includes(view.placement)
         || !["tip", "example", "interactive", "chat"].includes(view.modality)) return false;
@@ -7846,6 +7936,12 @@ const proactiveJustificationDrafts = new Map();
       const fragment = document.createDocumentFragment();
       if (!snapshot.signedIn || snapshot.locked || !snapshot.active) return fragment;
       if (snapshot.check) {fragment.appendChild(proactiveVerificationNode(snapshot.check));if(snapshot.feedback?.tone==='error')fragment.appendChild(proactiveCheckFeedbackNode(snapshot.feedback));return fragment;}
+      if(snapshot.preparingQuestion&&snapshot.supportCycle?.status!=='awaiting_check'){
+        const waiting=document.createElement('section');waiting.className='support-turn-pending';
+        const question=document.createElement('p');question.className='task-student-message';question.textContent=snapshot.preparingQuestion;
+        const status=document.createElement('p');status.setAttribute('role','status');status.textContent='知点正在准备回复…';
+        waiting.append(question,status);fragment.append(waiting);return fragment;
+      }
       if(snapshot.returnScene&&!global.SupportCycleUI?.active(snapshot.supportCycle)){
         const scene=snapshot.returnScene;
         const back=document.createElement('button');back.type='button';
@@ -7865,17 +7961,16 @@ const proactiveJustificationDrafts = new Map();
       if(snapshot.unitType==="knowledge" && snapshot.researchControls?.enabled) {
         const content=global.SupportCycleUI?.render(snapshot);if(content)fragment.append(content);
         if(global.SupportCycleUI?.active(snapshot.supportCycle)){
-          if(['offered','engaged'].includes(snapshot.supportCycle.status)&&!snapshot.taskMessages.some(m=>m.role==='assistant')){const actions=taskMessageActions({});if(actions)fragment.append(actions);}
           return fragment;
         }
       }
       if (snapshot.offer) fragment.appendChild(proactiveInlineOfferNode(snapshot.offer, { recordShown: false }));
-      if (snapshot.prompt) fragment.appendChild(proactivePromptNode(snapshot.prompt, { dismissible: true }));
+      if (snapshot.prompt) fragment.appendChild(proactivePromptNode(snapshot.prompt, { dismissible: true,task:true }));
+      if(snapshot.unitType==='quiz'&&snapshot.offer&&proactiveOfferNeedsConfirmation(snapshot.offer))fragment.append(this.createOpeningQuestions());
       if(snapshot.unitType==='knowledge'&&snapshot.offer?.authority?.level==='A2'&&!snapshot.offer.assistanceActions?.length&&snapshot.researchControls?.enabled){
         const entry=document.createElement('button');entry.type='button';entry.className='support-action-help-entry';entry.textContent='请求一次计算或演示';
         entry.onclick=()=>global.SupportCycleUI?.openActionHelp(snapshot);fragment.append(entry);
       }
-      if(snapshot.prompt&&!snapshot.taskMessages.some(m=>m.role==='assistant')){const actions=taskMessageActions({contextRef:{questionId:snapshot.prompt.questionId}});if(actions)fragment.append(actions);}
       if (snapshot.check) fragment.appendChild(proactiveVerificationNode(snapshot.check));
       if (snapshot.feedback && (!snapshot.feedback.questionId||!global.TaskSupport?.selectedQuestion||snapshot.feedback.questionId===global.TaskSupport.selectedQuestion)) fragment.appendChild(proactiveCheckFeedbackNode(snapshot.feedback));
       if (supportView.modality === "chat" && !global.TaskSupport?.hasConversation(snapshot) && !snapshot.prompt) {
@@ -7897,6 +7992,7 @@ const proactiveJustificationDrafts = new Map();
       recordPromptExposure(prompt,{...receipt,placement:'inside_courseware'});
     },
     async startTaskCheck(){
+      if(!await acceptDirectCueForAction())return false;
       const meta=courseMeta(),s=designSpaceSnapshot(),owner=state.authToken,generation=exposureGeneration;
       if(s.busy)throw new Error('知点还在回应，请等回复完成后再试。');
       if(!s.signedIn||s.locked||s.policyState?.lifecycle?.phase!=='accepted_pending_response')throw new Error('当前帮助状态已变化，请回到本题后重试。');
@@ -7908,18 +8004,23 @@ const proactiveJustificationDrafts = new Map();
     },
     async askInTask(question, questionId="", options={inputOrigin:'action_button'}) {
       const s=designSpaceSnapshot(),meta=courseMeta();
-      if(global.FirstSessionBudget?.closed||!s.signedIn||s.locked||s.check||['awaiting_check','awaiting_confirmation','queued','postponed'].includes(s.supportCycle?.status)||!s.active||isAsking)return false;
-      const cycleId=meta.unitType==='knowledge'&&['offered','engaged'].includes(s.supportCycle?.status)?s.supportCycle.id:'';
-      if(cycleId&&typeof syncLearningSnapshot==='function'){
-        const owner=state.authToken;
-        isAsking=true;
-        try{await syncLearningSnapshot('support_cycle_reply');}
-        catch(error){setStatus(error.message||'学习位置暂未同步，请重试。','warning');return false;}
-        finally{isAsking=false;}
-        const current=designSpaceSnapshot();
-        if(owner!==state.authToken||s.generation!==current.generation||s.unitId!==current.unitId||current.supportCycle?.id!==cycleId||current.locked||current.check||!current.active||!['offered','engaged'].includes(current.supportCycle.status))return false;
+      question=String(question||'').trim().slice(0,2000);
+      if(!question||s.busy||s.supportBusy)return false;
+      const warn=text=>{setStatus(text,'warning');taskRequestError={unitId:meta.unitId,sceneType:meta.sceneType||'slide',message:text};scheduleDesignSpaceSync();return false;};
+      if(!s.signedIn||!s.active||s.locked||s.check||s.supportCycle?.status==='awaiting_check')return warn('请完成当前独立作答，再和知点讨论。');
+      if(s.supportCycle?.status==='awaiting_confirmation'){
+        const answered=await global.SupportCycleUI.confirmQuestion(s.supportCycle,question.length>600?'我想讨论刚才写下的问题。':question);
+        if(answered&&question.length>600){
+          const current=designSpaceSnapshot();
+          if(current.ownerKey===s.ownerKey&&current.unitId===s.unitId&&current.supportCycle?.id===s.supportCycle.id&&['offered','engaged'].includes(current.supportCycle.status))
+            return this.askInTask(question,questionId,options);
+        }
+        if(answered&&els.input.value.trim()===question){els.input.value='';resizeComposer();saveComposerDraft();}
+        return answered;
       }
-      questionId=questionId||s.prompt?.questionId||s.offer?.questionId||'';
+      if(['queued','postponed'].includes(s.supportCycle?.status))return warn('这轮帮助正在等待。你可以继续等，或取消后重新提问。');
+      const cycleId=meta.unitType==='knowledge'&&['offered','engaged'].includes(s.supportCycle?.status)?s.supportCycle.id:'';
+      questionId=questionId||s.prompt?.questionId||s.offer?.questionId||(meta.isQuiz?global.TaskSupport?.selectedQuestion:'')||'';
       if(questionId&&global.TaskSupport?.canSwitchQuestion&&!global.TaskSupport.canSwitchQuestion(questionId)){
         setStatus('请先把当前题的帮助告一段落，再看另一题；也可以明确结束本次讨论。','warning');
         global.TaskSupport.locate();return false;
@@ -7930,11 +8031,18 @@ const proactiveJustificationDrafts = new Map();
         activeContext=Core.normalizeContextRef({kind:"quiz",scope:"quiz",chapterId:meta.chapterId,unitId:meta.unitId,questionId,label:card.querySelector("h3")?.textContent||"题目复盘",confidence:"high"},meta);
         if(pendingProactivePrompt?.questionId&&pendingProactivePrompt.questionId!==questionId)pendingProactivePrompt=null;
       }
+      const preparation={unitId:s.unitId,sceneType:s.sceneType,question};
+      preparingTaskQuestion=preparation;taskRequestError=null;scheduleDesignSpaceSync();
+      try {
+        if(s.offer&&!await acceptDirectCueForAction(true))return warn('这条建议已经更新，请查看当前帮助后再发送。');
+        if(cycleId&&typeof syncLearningSnapshot==='function'&&await syncLearningSnapshot('support_cycle_reply')===false)return warn('学习位置还没同步，请再发送一次。');
+        const current=designSpaceSnapshot();
+        if(preparingTaskQuestion!==preparation||s.ownerKey!==current.ownerKey||s.generation!==current.generation||s.unitId!==current.unitId||s.sceneType!==current.sceneType||current.locked||current.check||!current.active)return false;
+        if(cycleId&&(current.supportCycle?.id!==cycleId||!['offered','engaged'].includes(current.supportCycle.status)))return warn('这轮帮助已结束，可以在当前题目重新提问。');
+      } catch(error) {return warn(error.message||'问题还没发出去，请重试。');}
+      finally{if(preparingTaskQuestion===preparation)preparingTaskQuestion=null;scheduleDesignSpaceSync();}
       global.TaskSupport?.openConversation?.(questionId);
-      const previousMessageId=messages.at(-1)?.id;
-      els.input.value=String(question||"").slice(0,2000);
-      await submitQuestion({...options,inTask:true,supportCycleId:cycleId});
-      return messages.at(-1)?.id!==previousMessageId && messages.at(-1)?.role==="assistant" && !messages.at(-1)?.error;
+      return Boolean(await submitQuestion({...options,question,inTask:true,supportCycleId:cycleId}));
     },
     async supportAction(action, value) {
       const snapshot = designSpaceSnapshot();
@@ -8006,6 +8114,7 @@ const proactiveJustificationDrafts = new Map();
     },
     resetLearningGeneration() {
       exposureGeneration += 1;
+      preparingTaskQuestion=null;
       activeRequest?.abort();
       activeRequest = null;
       isAsking = false;
@@ -8047,8 +8156,21 @@ const proactiveJustificationDrafts = new Map();
     close() {
       setOpen(false);
     },
-    finishTaskDiscussion() {
+    async finishTaskDiscussion() {
       cancelResponse('discussion_closed');
+      const s=designSpaceSnapshot(),life=s.policyState?.lifecycle;
+      if(life?.phase==='accepted_pending_response'&&life.activeDecisionId&&!global.SupportCycleUI?.active(s.supportCycle)){
+        const owner=state.authToken,generation=exposureGeneration;
+        try{
+          const r=await fetch('api/learning/proactive/check',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${owner}`},
+            body:JSON.stringify({action:'finish_discussion',decisionId:life.activeDecisionId,unitId:s.unitId,scopeKey:s.scopeKey,chapterId:s.chapterId,sceneType:s.sceneType||'slide'})});
+          const payload=await r.json();
+          if(owner!==state.authToken||generation!==exposureGeneration||courseMeta().unitId!==s.unitId)return false;
+          if(!r.ok)throw new Error(payload.message||'这轮帮助暂未结束，请重试。');
+          if(payload.data?.policyState)applyProactiveStudy({...proactiveStudy,policyState:payload.data.policyState});
+        }catch(error){setStatus(error.message,'warning');return false;}
+      }
+      global.TaskSupport?.markDiscussionClosed?.();
       pendingProactivePrompt=null;pendingGeneratedDraft='';
       for(const result of checkFeedbackHistory())try{localStorage.setItem(feedbackStorageKey(result.id),'1');}catch{}
       proactiveCheckFeedback=null;

@@ -1019,9 +1019,10 @@ body:has(#lossChart):has(#controls-panel):has(#gameCanvas) #lossChart {
   <!-- Canvas -->
   <div id="canvas-wrapper">
     <canvas id="gameCanvas"></canvas>
-    <div id="level-info">第 1 关：基础修复</div>
+    <div id="level-info" data-task-progress>第 1 关：基础修复</div>
   </div>
 
+  <p id="patch-feedback" role="status" style="margin:0;text-align:center;color:#fff;background:#252644"></p>
   <!-- Patch Tray -->
   <div id="patch-tray">
     <div class="patch-card" data-type="solid" draggable="false">
@@ -1146,7 +1147,7 @@ document.addEventListener('DOMContentLoaded', function() {
   
   // Achievements
   const achievementDefs = {
-    first_fix: { name: "初次修复“, desc: ”完成第一次修复", icon: "🔧" },
+    first_fix: { name: "初次修复", desc: "完成第一次修复", icon: "🔧" },
     perfect: { name: "完美修复", desc: "一次性选对补丁", icon: "💎" },
     speed_demon: { name: "闪电修复", desc: "5秒内修复完成", icon: "⚡" },
     master: { name: "全部通关", desc: "完成全部游戏关卡", icon: "🏆" },
@@ -1204,12 +1205,12 @@ document.addEventListener('DOMContentLoaded', function() {
     },
     {
       title: "终极挑战",
-      desc: "三个问题点混合出现！测试你对连续性的真正理解！",
+      desc: "依次查看三个位置，各选一块合适的补片。",
       functionType: "triple",
       holes: [
         { x: 0.3, correctPatch: "none", explanation: "x=1处：已有实心点且极限=函数值，已经连续！" },
         { x: 0.55, correctPatch: "solid", explanation: "x=2处：空心点，左右极限均为3，须在高度3处补定义。" },
-        { x: 0.8, correctPatch: "bridge", explanation: "x=3处左右极限不等，改一个点无效。桥表示改动邻近一段曲线，不代表单点修复原函数。" }
+        { x: 0.8, correctPatch: "bridge", explanation: "x=3处左右极限不等，改一个点无效。桥会改动附近一段曲线。只改一个点时，两端的高度都保持原样。" }
       ],
       stars: [20, 14, 10]
     }
@@ -1876,6 +1877,7 @@ document.addEventListener('DOMContentLoaded', function() {
       });
       if (dragState.type === hole.correctPatch) {
         // Correct!
+        document.getElementById('patch-feedback').textContent='';
         hole.repaired = true;
         repairedCount++;
         dragState.card.classList.add('correct');
@@ -1912,7 +1914,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // Wrong!
         dragState.card.classList.add('wrong');
         setTimeout(() => dragState.card.classList.remove('wrong'), 600);
-        addFloatingText(localX, localY - 20, '❌ 不对，再想想！', '#ff4444');
+        addFloatingText(localX, localY - 20, '这块补片和断口还没接上。', '#ff4444');
+        document.getElementById('patch-feedback').textContent='这块补片没有接上。沿着断口两侧走近，比较两端的高度，再看补片能接住哪里。';
         createCrashParticles(localX, localY);
         
         // Small penalty
@@ -1947,7 +1950,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('hud-score').textContent = totalScore;
     document.getElementById('hud-repaired').textContent = repairedCount;
     document.getElementById('hud-total').textContent = levels[currentLevel].holes.length;
-    document.getElementById('level-info').textContent = `第 ${currentLevel + 1} 关：${levels[currentLevel].title}`;
+    document.getElementById('level-info').textContent = `当前第 ${currentLevel + 1} / ${levels.length} 关 · 把补片拖到缺口处核对`;
     
     let progress = (repairedCount / levels[currentLevel].holes.length) * 100;
     document.getElementById('progress-fill').style.width = progress + '%';
@@ -1956,6 +1959,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Level management
   function initLevel() {
     let level = levels[currentLevel];
+    document.getElementById('patch-feedback').textContent='';
     level.holes.forEach(h => h.repaired = false);
     repairedCount = 0;
     levelScore = 0;

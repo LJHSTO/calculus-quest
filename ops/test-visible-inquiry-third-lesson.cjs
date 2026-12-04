@@ -8,15 +8,17 @@ async function main() {
   const browser = await chromium.launch({channel:'chrome', headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1440,height:900}});
-    await page.goto('http://127.0.0.1:8787/calculus_quest/?study=B');
+    const base = process.env.ZHIDI_LOCAL_URL || 'http://127.0.0.1:8787/calculus_quest/';
+    assert.match(base, /^http:\/\/(127\.0\.0\.1|localhost):\d+\//);
+    await page.goto(new URL('?study=B', base).href);
     await page.getByLabel('体验环节').selectOption('GH-01-K03');
     await page.getByRole('button',{name:'进入环节',exact:true}).click();
     await page.waitForFunction(() => typeof getUnit === 'function' && getUnit()?.id === 'GH-01-K03');
-    await page.locator('[data-workspace-canvas=interactive]:visible').first().click();
-    await page.locator('[data-knowledge-scene=game]:visible').first().click();
-    const game = page.frameLocator('iframe[data-courseware-frame]').first();
-    const submit = game.getByRole('button',{name:'提交构造'});
-    await game.getByRole('button',{name:'向知点提问'}).waitFor();
+    await page.evaluate(()=>LearningWorkspace.openCore());
+    const game = page.frameLocator('iframe[data-core-scene=true]').first();
+    const submit = game.locator('button[onclick="checkConstruction()"]');
+    await submit.waitFor();
+    assert.equal(await game.getByRole('button',{name:'向知点提问'}).count(),0);
     assert.equal(await game.locator('.r10-explanation:visible,button[onclick="showHint()"]:visible').count(),0);
 
     async function construct(values) {

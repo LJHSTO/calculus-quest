@@ -41,6 +41,10 @@
   function currentParticipantId() {
     if (typeof state === "undefined") return "";
     if (typeof isSignedIn === "function" && !isSignedIn()) return "";
+    if (window.StudyEntry?.arm === "assigned") {
+      const run = state.participant?.study || window.ThreeArmStudyUI?.run;
+      return run && run.status !== "withdrawn" ? String(run.id || "") : "";
+    }
     return String(state?.participant?.participantId || "").trim();
   }
 
@@ -338,7 +342,7 @@
 
   function announcementAuthHeaders() {
     const token = typeof state !== "undefined" ? String(state?.authToken || "").trim() : "";
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    return token && currentParticipantId() ? { Authorization: `Bearer ${token}` } : {};
   }
 
   function applyServerReadState(readState, options = {}) {
@@ -795,6 +799,7 @@
   });
 
   window.addEventListener("cq:participant-change", handleParticipantChange);
+  window.addEventListener("cq:three-arm-state", handleParticipantChange);
 
   window.addEventListener("beforeunload", () => {
     eventSource?.close();

@@ -1,0 +1,84 @@
+{
+  "reviewDate": "2026-11-16",
+  "sourceDigest": "3a9e571ffef380f88ccb5dcee333f87f71ac42f5f756b30a779958329532143e",
+  "counts": {
+    "mathematics": 50,
+    "forms": {
+      "X": 12,
+      "Y": 12
+    },
+    "formative": 12,
+    "retention": 8,
+    "nearTransfer": 6,
+    "generalChecks": 48,
+    "targetedChecks": 48,
+    "checkVersions": 96,
+    "regulationBehavior": 2,
+    "regulationScenario": 2,
+    "regulationMathQuestions": 4,
+    "surveyDefinitions": 50,
+    "baseline": 18,
+    "finalA": 24,
+    "finalBC": 27,
+    "knowledgePoints": 6,
+    "interactiveCourseware": 24,
+    "uniqueEmbeddedFigureFiles": 34
+  },
+  "documentQA": {
+    "protocolDocxPages": 12,
+    "protocolVisualReview": "All 12 pages inspected in the initial edition; final Day-0 scoring revision re-rendered, affected pages 8 and 11 inspected at full size; page count remains 12.",
+    "materialsPdfPages": 137,
+    "materialsVisualReview": "All 137 pages inspected in the initial edition and 7 representative pages enlarged. Final Day-0 scoring revision re-rendered; affected pages 123 and 124 inspected at 110 dpi. All current question/survey IDs, page text bounds and blank pages rechecked.",
+    "blankPages": [],
+    "outOfPageCharacterBoxes": [],
+    "replacementCharacters": 0,
+    "mathAndCheckIdsMissing": [],
+    "surveyIdsMissing": [],
+    "regulationMathIdsMissing": []
+  },
+  "browserQA": {
+    "errors": [],
+    "math": 50,
+    "checks": 96,
+    "surveys": 50,
+    "imagesLoaded": true,
+    "reviewPersistence": true,
+    "searchWorks": true
+  },
+  "sourceChecks": [
+    "node ops/test-assessment-quality-r13.cjs passed",
+    "node ops/test-study-measures-r11.js passed",
+    "Generator answer-key, rubric-total and resource-existence assertions passed",
+    "node ops/test-review-admin-r20.cjs passed after final/candidate math status separation",
+    "node ops/test-study-scenario-rating-r23.cjs passed",
+    "Independent read-only in-memory scenario verification passed: valid zero, missing refusal, two-rater gate, separate metrics, changed-response fingerprint invalidation"
+  ],
+  "limits": [
+    "Teacher content review, target-population cognitive interviews, timed pilot, equivalence and construct-validation evidence remain pending.",
+    "R template was reviewed but not executed: R runtime and formal scored data are not available in this task.",
+    "Technical QA does not establish intervention efficacy, empirical scale validity, or trial readiness.",
+    "Day-0 scenario scores are independently rated then supervisor-frozen in admin (or rated offline then entered), each 0-6 and separate from delayed scenarios. Password-free admin does not isolate rater permissions; blinding and independence require an organized workflow."
+  ],
+  "files": {
+    "experiment-review.docx": {
+      "bytes": 49341,
+      "sha256": "8819d9e9d26aea8541cba29180e52d07e4e2c21861e22641679d9c83daa84a4d"
+    },
+    "experiment-review.html": {
+      "bytes": 26779,
+      "sha256": "6414c9f3daf9ba975b6d975bfe35be8c9e92f8b306c9b1c1e97aff76d4b1ab52"
+    },
+    "materials-review.pdf": {
+      "bytes": 2672369,
+      "sha256": "bcd1a4b108883ed4fe355f5f0faff101d3a8d332f478bcc8ff6d2da0b5a43c8d"
+    },
+    "materials-review.html": {
+      "bytes": 427829,
+      "sha256": "de27a14000d8430139897db9ead51d6486e6ea56ed8a2def5fc9e310d1577562"
+    },
+    "analysis-template.R": {
+      "bytes": 9553,
+      "sha256": "6f7367cdf0c55263b1ca5248f43da747384ced447c548be1ea9f92700d4e8cfd"
+    }
+  }
+}

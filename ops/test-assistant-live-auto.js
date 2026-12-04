@@ -5,11 +5,11 @@ const crypto = require("node:crypto");
 
 async function main() {
   assert.ok(process.argv.includes("--live"), "真实调用须显式传入 --live；只使用合成提问。");
-  for (const name of [
-    "OPENAI_COMPATIBLE_API_KEY", "OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_WIRE_API",
-    "INNOSPARK_API_KEY", "INNOSPARK_BASE_URL", "OPENAI_WIRE_API"
-  ]) process.env[name] = "";
+  require("../lib/protocol-dependencies").loadEnvIntoProcess(process.cwd());
   const llm = require("../lib/llm");
+  const runtime = llm.runtimeInfo();
+  assert.ok(runtime.liveConfigured, "请先配置在线助教。");
+  const model = process.env.LEARNING_ASSISTANT_MODEL || runtime.model;
   const assistant = require("../lib/learning-assistant");
   const index = assistant.buildCourseContextIndex(require("../data/multi-scene-learning-route.json"));
   const functionsLimits = process.argv.includes("--functions-limits");
@@ -68,13 +68,12 @@ async function main() {
   for (const fixture of cases) {
     const resolved = assistant.resolveAssistantContext({ index, chapterId: functionsLimits ? "V14-C1" : "V14-C3", ...fixture });
     const prompt = assistant.buildAssistantPrompt({ resolved, question: fixture.question });
-    const record = { ...fixture, requestedModel: "auto", completed: false };
+    const record = { ...fixture, requestedModel: model, completed: false };
     const started = Date.now();
     try {
       const clarification = assistant.unresolvedVisualReferenceReply({ resolved, question: fixture.question });
       const response = clarification ? { text: clarification } : await llm.completeChat({
-        system: prompt.system, user: prompt.user, provider: "openai-compatible",
-        configFile: "D:/Desktop/key.txt", model: "auto", maxTokens: 700,
+        system: prompt.system, user: prompt.user, model, maxTokens: 700, requireModelIdentity: true,
         signal: AbortSignal.timeout(30000)
       });
       record.answer = response.text;
@@ -89,7 +88,7 @@ async function main() {
     results.push(record);
     console.log(JSON.stringify(record));
   }
-  const output = path.resolve("output", functionsLimits ? "函数极限真实助教合成验收" : "真实auto助教合成验收");
+  const output = process.env.ZHIDI_QA_OUTPUT || path.resolve("output", functionsLimits ? "函数极限真实助教合成验收" : "真实auto助教合成验收");
   fs.mkdirSync(output, { recursive: true });
   const report = path.join(output, `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   fs.writeFileSync(report, JSON.stringify({

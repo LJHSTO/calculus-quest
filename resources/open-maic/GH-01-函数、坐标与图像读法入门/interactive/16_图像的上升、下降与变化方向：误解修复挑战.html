@@ -1016,8 +1016,8 @@ body:has(#lossChart):has(#controls-panel):has(#gameCanvas) #lossChart {
       <div id="speedBar"><div id="speedFill"></div></div>
     </div>
     <div class="hud-item">
-      <div class="label">关卡</div>
-      <div class="value" id="levelDisplay">1</div>
+      <div class="label">保持车速，开到终点</div>
+      <div class="value" id="levelDisplay" data-task-progress>1</div>
     </div>
   </div>
 
@@ -1298,7 +1298,7 @@ document.addEventListener('DOMContentLoaded', function() {
     wrongDecisions = 0;
     slopeHistory = [];
     
-    document.getElementById('levelDisplay').textContent = level;
+    document.getElementById('levelDisplay').textContent = level+' / '+MAX_LEVELS;
     document.getElementById('levelProgressFill').style.width = '0%';
     
     // Reset UI
@@ -1367,13 +1367,13 @@ document.addEventListener('DOMContentLoaded', function() {
         // Too fast!
         shakeAmount = 8;
         spawnCrashParticles();
-        gameOver('速度太快！车子失控冲出赛道了！🚗💨\n提示：下坡（下降区间）时要记得刹车减速！');
+        gameOver('车速到了上限。'+routeObservation(slope));
         return;
       }
       if (carSpeed <= MIN_SPEED + 0.2) {
         // Too slow!
         shakeAmount = 4;
-        gameOver('速度太慢！车子熄火停在山坡上了！😵\n提示：上坡（上升区间）时要记得加油门！');
+        gameOver('车速到了下限。'+routeObservation(slope));
         return;
       }
     }
@@ -1803,7 +1803,7 @@ document.addEventListener('DOMContentLoaded', function() {
     } else {
       document.getElementById('levelTitle').textContent = '🎉 第 ' + level + ' 关完成！';
       let msg = '太棒了！你成功驾驭了这段函数图像！';
-      if (levelScore > 200) msg = '完美驾驶！你对趋势的判断非常出色！';
+      if (levelScore > 200) msg = '这一关车速保持得很稳。';
       document.getElementById('levelSubtitle').textContent = msg;
       document.getElementById('levelScore').textContent = levelScore;
       document.getElementById('levelScreen').classList.remove('hidden');
@@ -1821,6 +1821,11 @@ document.addEventListener('DOMContentLoaded', function() {
     if (animFrameId) cancelAnimationFrame(animFrameId);
     animFrameId = requestAnimationFrame(gameLoop);
   };
+
+  function routeObservation(slope) {
+    if(Math.abs(slope)<0.02)return '停车处的路面接近水平。看看前面一段的高度怎样变化。';
+    return '停车处右边的路面比左边'+(slope<0?'高':'低')+'。重试时沿行进方向比较这两个位置。';
+  }
 
   function gameOver(reason) {
     window.OpenMaicLearningEvidence?.recordChallenge({

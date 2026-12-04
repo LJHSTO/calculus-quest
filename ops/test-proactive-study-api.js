@@ -100,6 +100,8 @@ async function startServer(root, dbPath, mode, adminToken, options = {}) {
     env: {
       ...process.env,
       DB_PATH: dbPath,
+      LOCAL_REVIEW_MODE: options.localReviewMode || "false",
+      RESEARCH_CONTROLS_ENABLED: "false",
       HOST: "127.0.0.1",
       NODE_ENV: "development",
       LLM_PROVIDER: "mock",
@@ -1591,6 +1593,24 @@ async function runExplicitParticipationRegression({
       lifecycleOffer.payload.decisionId,
       "accepted"
     );
+    const pendingUnit = units[1];
+    const pendingScene = pendingUnit.resourceCandidates[0].type;
+    await seedRepeatedParameterEvidence(
+      runtime.baseUrl,
+      interventionParticipant.token,
+      pendingUnit,
+      pendingScene,
+      "explicit-pending-offer"
+    );
+    const pendingOffer = await requestRepeatedDecision(
+      runtime.baseUrl,
+      interventionParticipant.token,
+      pendingUnit,
+      pendingScene
+    );
+    assert.equal(pendingOffer.payload.study.deliveryDecision, "intervene");
+    assert.ok(pendingOffer.payload.interventionId);
+
     await answerAndStartCheck(
       runtime.baseUrl,
       interventionParticipant.token,
@@ -1615,23 +1635,7 @@ async function runExplicitParticipationRegression({
       "退出研究前应存在一个等待独立验证的支架生命周期"
     );
 
-    const pendingUnit = units[1];
-    const pendingScene = pendingUnit.resourceCandidates[0].type;
-    await seedRepeatedParameterEvidence(
-      runtime.baseUrl,
-      interventionParticipant.token,
-      pendingUnit,
-      pendingScene,
-      "explicit-pending-offer"
-    );
-    const pendingOffer = await requestRepeatedDecision(
-      runtime.baseUrl,
-      interventionParticipant.token,
-      pendingUnit,
-      pendingScene
-    );
-    assert.equal(pendingOffer.payload.study.deliveryDecision, "intervene");
-    assert.ok(pendingOffer.payload.interventionId);
+
 
     const withdrawal = await updateParticipation(
       runtime.baseUrl,
@@ -2094,6 +2098,15 @@ async function main() {
     assert.equal(pendingDecision.payload.study.deliveryDecision, "stay_silent");
     assert.equal(pendingDecision.payload.decision.action, "stay_silent");
     assert.equal(pendingDecision.payload.interventionId, "");
+
+    const switchCandidate = await requestJson(runtime.baseUrl, "POST",
+      "/api/learning/assistant/intervention", {
+        chapterId: "V14-C3", unitId: unit.id, sceneType,
+        signal: { kind: "representation_switch" }, contextRef: { kind: "unit", scope: "lesson" }
+      }, treatment.token);
+    assert.equal(switchCandidate.response.status, 200);
+    assert.equal(switchCandidate.payload.study.deliveryDecision, "stay_silent");
+    assert.equal(switchCandidate.payload.interventionId, "");
 
     // 伪造的信号在**知识点单元**上必须被明确拒绝，而不是"碰巧静默"。
     // 管理式路径会用自己的服务端证据重判一遍，所以伪造本就造不出干预；
@@ -2590,13 +2603,12 @@ async function main() {
       }
     );
     assert.equal(quietBoundary.response.status, 200);
-    // Archived V14-C3 has no authored need-confirmation material. Ask-first must
-    // stay silent instead of falling through to the legacy unsolicited hint.
-    assert.equal(quietBoundary.payload.study.deliveryDecision, "stay_silent");
-    assert.ok(quietBoundary.payload.study.observation.d2.reasons.includes("need_confirmation_unavailable"));
+    // This fixture exercises the archived engineering policy without the
+    // configurable support-inquiry layer used by the current six lessons.
+    assert.equal(quietBoundary.payload.study.deliveryDecision, "intervene");
     assert.equal(quietBoundary.payload.study.pendingBoundaryEvaluation, false);
-    assert.equal(quietBoundary.payload.decision.action, "stay_silent");
-    assert.equal(quietBoundary.payload.interventionId, "");
+    assert.equal(quietBoundary.payload.decision.action, "ask_clarification");
+    assert.ok(quietBoundary.payload.interventionId);
 
     const declinedUnit = units[4];
     await submitFormative(
@@ -2850,11 +2862,9 @@ async function main() {
       lifecycleUnit,
       lifecycleSceneType
     );
-    assert.equal(
-      unverifiedIndependent.payload.study.deliveryDecision,
-      "stay_silent"
-    );
-    assert.equal(unverifiedIndependent.payload.interventionId, "");
+    assert.equal(unverifiedIndependent.response.status,200);
+    assert.equal(unverifiedIndependent.payload.study.deliveryDecision,'stay_silent');
+    assert.equal(unverifiedIndependent.payload.interventionId,'');
 
     await stopChild(runtime.child);
     runtime = await startServer(root, dbPath, "active", adminToken);
@@ -3293,7 +3303,7 @@ async function main() {
       coursewareSceneType,
       coursewareEscalation.payload.decisionId
     );
-    assert.equal(alternativeHelp.response.status, 200);
+    assert.equal(alternativeHelp.response.status, 200,JSON.stringify(alternativeHelp.payload));
     assert.equal(alternativeHelp.payload.study.deliveryDecision, "intervene");
     assert.equal(alternativeHelp.payload.decision.action, "switch_representation");
     assert.equal(alternativeHelp.payload.decision.interactionMode, "scene_switch");
@@ -3330,7 +3340,7 @@ async function main() {
       autonomyUnit,
       autonomySceneType
     );
-    assert.equal(autonomyOffer.payload.study.deliveryDecision, "intervene");
+    assert.equal(autonomyOffer.payload.study.deliveryDecision, "intervene",JSON.stringify(autonomyOffer.payload));
     await resolveDecision(
       runtime.baseUrl,
       treatment.token,
@@ -3955,8 +3965,8 @@ async function main() {
       (row) => row.id === unverifiedIndependent.payload.decisionId
     );
     assert.ok(
-      storedDeclinedReuse.reason_codes.includes("policy_cooldown_active"),
-      "学生明确拒绝后的新形成性结果必须先遵守冷却，不能立即再次进入支架生命周期"
+      storedDeclinedReuse.reason_codes.includes("formative_submission_already_offered"),
+      "同一份形成性提交在拒绝帮助后不能重复签发提示"
     );
     assert.ok(
       storedDeclinedIndependent.reason_codes.includes(
@@ -4140,8 +4150,8 @@ async function main() {
     const storedExpired = expiryAdmin.payload.data.rows.find(
       (row) => row.id === quietBoundary.payload.decisionId
     );
-    assert.equal(storedExpired.intervention_status, null, '无审定材料的静默决定没有生成邀请');
-    assert.equal(storedExpired.resolution, null);
+    assert.equal(storedExpired.intervention_status, 'measurement_started','开始独立测量时关闭尚未回应的邀请');
+    assert.equal(storedExpired.resolution, 'measurement_started');
     assert.equal(expiryAdmin.payload.data.summary.unresolved_offers, 0);
 
     const cooldownAfterRestart = await requestRepeatedDecision(

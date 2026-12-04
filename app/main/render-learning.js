@@ -1200,7 +1200,7 @@ function renderQuiz(unit) {
   if (submitted) {
     const summaryQuestions = unit.adaptiveFormative ? visibleQuestions : questions;
     const summary = summarizeQuizAttempt(unitResults, summaryQuestions);
-    const outcomeHtml = researchReceipt?'回答已保存；本阶段不显示分数或答案':quizOutcomeHtml(summary);
+    const outcomeHtml = researchReceipt?'已保存全部作答':quizOutcomeHtml(summary);
     if (isPre) {
       quizTopBanner = `
         <div class="quiz-encouragement-banner" id="quiz-top-banner-${unit.id}">
@@ -1271,7 +1271,7 @@ function renderQuiz(unit) {
             .join("")}
           <div class="quiz-submit-panel${submitted ? ' submitted' : ''}">
             <button class="button primary" type="button" data-submit-quiz="${unit.id}" ${submitted || !completionAllowed ? "disabled" : ""}>${submitted ? '已提交' : adaptiveState?.needsDiagnostic ? '提交诊断题' : completionAllowed ? '提交本次测验' : '未解锁：先接受学习建议'}</button>
-            <p>${researchReceipt?(submitted?'作答已保存，请继续下一步；研究测验暂不提供逐题讲解。':'请独立完成各题，不会时可以选择“我不会”，完成后统一提交。'):submitted ? '可在题目下方查看解析，或选择一道题和知点讨论。' : adaptiveState?.needsDiagnostic ? '再完成一道诊断题，看看哪一步需要回顾。' : completionAllowed ? adaptiveState ? '先完成核心题；答错时会出现一道诊断题。' : '请独立完成本次测验。不确定时可以选择“我不会”，完成后统一提交。' : '接受学习建议后，即可提交本节测验。'}</p>
+            <p>${researchReceipt?(submitted?'已完成本次测验，可以继续下一步。':'请独立完成各题，不会时可以选择“我不会”，完成后统一提交。'):submitted ? '可在题目下方查看解析，或选择一道题和知点讨论。' : adaptiveState?.needsDiagnostic ? '再完成一道诊断题，看看哪一步需要回顾。' : completionAllowed ? adaptiveState ? '先完成核心题；答错时会出现一道诊断题。' : '请独立完成本次测验。不确定时可以选择“我不会”，完成后统一提交。' : '接受学习建议后，即可提交本节测验。'}</p>
             <div class="answer-feedback" id="feedback-${unit.id}">${submittedTotalHtml}</div>
           </div>
         </div>

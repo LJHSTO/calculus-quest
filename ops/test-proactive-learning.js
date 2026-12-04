@@ -121,7 +121,7 @@ function parameterEvent(at, {
 }
 
 {
-  const coach = createProactiveCoach({ dwellThresholdMs: 90_000 });
+  const coach = createProactiveCoach({ dwellThresholdMs: 90_000, unproductiveThresholdMs:150_000 });
   coach.consume(unitEvent(), 0);
   coach.consume({ eventType: "interactive_click", unitId: "KP1" }, 30_000);
   assert.equal(coach.tick(119_999), null);
@@ -275,7 +275,7 @@ for (const invalid of [
 }
 
 {
-  const coach = createProactiveCoach({ dwellThresholdMs: 90_000 });
+  const coach = createProactiveCoach({ dwellThresholdMs: 90_000, unproductiveThresholdMs:210_000 });
   coach.consume(unitEvent(), 0);
   coach.consume({ eventType: "knowledge_context_selected", unitId: "KP1" }, 50_000);
   coach.consume({ eventType: "assistant_open", unitId: "KP1" }, 100_000);
@@ -292,7 +292,7 @@ for (const invalid of [
 }
 
 {
-  const coach = createProactiveCoach({ repeatCount: 3, dwellThresholdMs: 90_000 });
+  const coach = createProactiveCoach({ repeatCount: 3, dwellThresholdMs: 90_000, unproductiveThresholdMs:150_000 });
   coach.consume(unitEvent("KP1", { sceneType: "simulation" }), 0);
   coach.consume(parameterEvent(1_000, { oldValue: "1", newValue: "0.5" }), 1_000);
   coach.consume(parameterEvent(2_000, { oldValue: "0.5", newValue: "0.2" }), 2_000);
@@ -366,7 +366,7 @@ for (const invalid of [
   assert.equal(closed.cooldownUntil,91_000);
   assert.equal(coach.tick(180_000).kind,'quiet_dwell');
   const snoozed=coach.resolve('snooze',180_000);
-  assert.equal(snoozed.dismissStreak,0);assert.equal(snoozed.cooldownUntil,1_080_000);
+  assert.equal(snoozed.dismissStreak,0);assert.equal(snoozed.cooldownUntil,480_000);
 }
 
 

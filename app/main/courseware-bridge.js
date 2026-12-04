@@ -5,6 +5,9 @@
   const PARENT = window.parent;
   const studySupport = window.location?.search && new URLSearchParams(window.location.search).get("cqStudySupport") === "agent";
   const originalCore = new URLSearchParams(window.location.search).has('cqCoreScene');
+  const learnerCleanup=document.createElement('style');
+  learnerCleanup.textContent='.r10-explanation,#cq-record,#score-display,button[onclick*="showHint("],button[onclick*="window.showHint("],#hint-box,#prediction-hint,#hint-container,#hint-display{display:none!important}';
+  document.head.append(learnerCleanup);
   if(originalCore){
     const layout=document.createElement('style');
     layout.textContent='html body[data-activity-type="game"] .r8-guidance:not(.r9-native),html body[data-activity-type="game"] #cq-record{display:none!important}@media(min-width:1250px){html body[data-activity-type="game"] #game-container{max-width:min(1320px,100%)!important}}';
@@ -14,7 +17,7 @@
     // The host reveals the iframe after load. Suppress the native controls
     // during initial layout as well as when an earlier activity is restored.
     const style = document.createElement("style");
-    style.textContent = '.r10-explanation,button[onclick*="showHint("],#hint-box,#prediction-hint,#hint-container,#hint-display{display:none!important}';
+    style.textContent = '.r10-explanation,#cq-record,#score-display,button[onclick*="showHint("],#hint-box,#prediction-hint,#hint-container,#hint-display{display:none!important}';
     if(originalCore)style.textContent += 'button[onclick*="resetGame("],#reset-btn,#resetBtn,.controls:has(>button[onclick*="showHint("]):not(:has(>button:not([onclick*="showHint("]):not([onclick*="resetGame("]))),.cq-correct-verdict{display:none!important}';
     document.head.append(style);
     const useStudyHelp = () => {

@@ -19,3 +19,5 @@
 .core-advanced-challenge th{background:#f1f4fa}
 .core-advanced-challenge :focus-visible{outline:2px solid #806be0;outline-offset:2px}
 @media(max-width:600px){.core-advanced-challenge{padding:14px;gap:10px}.core-advanced-challenge h3{font-size:17px}.core-advanced-challenge form{grid-template-columns:1fr 1fr}.core-advanced-challenge label:has(select){grid-column:1/-1}}
+
+#learn-view:has(.has-advanced-challenge:not(.advanced-show-original)) .proactive-challenge-premise{display:none;}

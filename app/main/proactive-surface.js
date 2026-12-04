@@ -5,8 +5,8 @@
     "GH-01-K01": { title: "输入如何对应输出", rule: "y = 2x + 1", question: "改变输入后，输出如何变化？同一个输入能否同时对应两个不同输出？", value: x => 2 * x + 1 },
     "GH-01-K02": { title: "把坐标放回函数规则", rule: "y = x + 3", question: "点的第一个数是输入。试着写出一个满足规则的有序对。", value: x => x + 3 },
     "GH-01-K03": { title: "负数也可以上升", rule: "y = x − 6", question: "按输入增大的顺序比较输出；把输出的正负与变化方向分开。", value: x => x - 6 },
-    "GH-02-K01": { title: "观察靠近的趋势", rule: "x ≠ 2 时 y = x + 1", question: "从两侧把输入移向 2；有限次观察能帮助猜测，不能替代极限的证明。", value: x => x === 2 ? "该点未定义" : x + 1 },
-    "GH-02-K02": { title: "分别观察左右两侧", rule: "x < 0 时 y = x − 1；x > 0 时 y = x + 1", question: "分别记录从左侧与右侧靠近 0 时的输出，再由你比较它们。", value: x => x === 0 ? "该点未定义" : x < 0 ? x - 1 : x + 1 },
+    "GH-02-K01": { title: "观察靠近的趋势", rule: "x ≠ 2 时 y = x + 1", question: "从左右两侧慢慢靠近 2，看看输出都在往哪个数靠拢？", value: x => x === 2 ? "该点未定义" : x + 1 },
+    "GH-02-K02": { title: "分别观察左右两侧", rule: "x < 0 时 y = x − 1；x > 0 时 y = x + 1", question: "分别看看从左边和右边靠近 0 时，输出各自去向哪里？", value: x => x === 0 ? "该点未定义" : x < 0 ? x - 1 : x + 1 },
     "GH-02-K03": { title: "附近的趋势与点上的值", rule: "x ≠ 1 时 y = x + 2；x = 1 时 y = 5", question: "分开检查函数值、两侧的共同趋势，以及二者是否相等。", value: x => x === 1 ? 5 : x + 2 }
   };
   let shell = null, toolbar = null, snapshot = null, renderKey = "", busy = false;
@@ -33,7 +33,13 @@
       shellReleaseTimer = setTimeout(() => { shellClickGraceUntil = 0; flushShellSync(); }, 120);
     }, true);
   }
-  document.addEventListener("click", () => {
+  document.addEventListener("click", event => {
+    if(!shellPointerHeld&&shell?.contains(event.target)&&event.target.closest?.('button')){
+      shellClickGraceUntil=0;
+      clearTimeout(shellReleaseTimer);
+      shellReleaseTimer=setTimeout(flushShellSync,0);
+      return;
+    }
     if (!shellDeferredSync) return;
     clearTimeout(shellReleaseTimer);
     shellReleaseTimer = setTimeout(() => { shellClickGraceUntil = 0; flushShellSync(); }, 20);
@@ -115,7 +121,6 @@
     toolbar.append(body); parent.append(toolbar);
   }
   function syncToolbarSettings(next) {
-    const fixed = Boolean(next.researchControls?.enabled && next.researchControls.revision > 0);
     const engineering = Boolean(next.researchControls?.enabled);
     // The demonstration console owns D4 settings and D5/D6 permissions.
     // Keep the learner toolbar only when that console is not enabled.
@@ -123,14 +128,10 @@
     toolbar.querySelector("summary").textContent = "帮助怎么显示";
     toolbar.querySelectorAll("fieldset").forEach(group => { group.hidden = engineering; });
     toolbar.querySelectorAll("[data-support-setting]").forEach(button => {
-      button.disabled = fixed || engineering;
+      button.disabled = false;
       button.setAttribute("aria-pressed", String(next.view[button.dataset.supportSetting] === button.dataset.supportValue));
     });
-    toolbar.querySelector(".support-display-note").textContent = engineering
-      ? `当前：${labels[next.view.placement]} · ${labels[next.view.modality]}。请在六维观察台的 D4 中统一设置；这里显示同一项设置的结果。是否接受帮助仍由你决定。`
-      : fixed
-      ? "当前提示位置由六维控制台固定；可在控制台调整后续提示的位置。是否接受帮助仍由你决定。"
-      : "可以先看提示、换个例子，或动手试一道题。选择你现在需要的帮助。";
+    toolbar.querySelector(".support-display-note").textContent = "选择方便你对照课件的位置。";
     const memory=toolbar.querySelector("[data-agent-controls]");
     if(memory) {
       const data=next.agentRuntime;
@@ -141,7 +142,7 @@
         if(!memory.hidden) {
           memory.append(node("h4","","学习记忆与提醒"));
           const records=data.memory.filter(r=>r.scope===next.scopeKey);
-          memory.append(node("p","",`已保存本知识点 ${records.length} 次独立检查记录。记录跨登录保留，不代表已经掌握。`));
+          memory.append(node("p","",`已完成 ${records.length} 次巩固小练。`));
           for(const [capability,title] of [["open_hint","允许自动展开本知识点线索（7天）"],["prepare_review","允许准备本知识点复习提醒（7天）"]]) {
             const permission=data.permissions.find(p=>p.scope===next.scopeKey&&p.capability===capability);
             const button=node("button","",permission?(capability==="open_hint"?"撤回自动展开授权":"撤回复习提醒授权"):title);
@@ -152,7 +153,7 @@
             memory.append(node("p","",task.payload.message));
             const dismiss=node("button","","关闭这条提醒");dismiss.type="button";dismiss.dataset.agentAction="dismiss";dismiss.dataset.id=task.id;memory.append(dismiss);
           }
-          memory.append(node("small","","授权仅作用于当前知识点，可随时撤回；不会自动答题或提交。提醒在登录平台时查看。"),
+          memory.append(node("small","","你可以随时撤回当前知识点的授权，下次登录时可以查看复习提醒。"),
             node("p","", ""));
           memory.lastChild.setAttribute("role","status");
         }
@@ -205,9 +206,9 @@
           node("strong", "", index === 0 ? `代入规则，输出为 ${data.value(x)}` : "输出由你计算"));
         grid.append(item);
       });
-      section.append(grid);
+    section.append(grid);
     }
-    section.append(node("p", "", data.question), node("small", "", "你主动打开的补充练习，不计入独立检查成绩。"));
+    section.append(node("p", "", data.question), node("small", "", "这是用来练手的小实验，做完可以随时回到课程。"));
     return section;
   }
   function sync(next) {
@@ -238,15 +239,13 @@
     // Delay first mounting as well as existing content replacement, or a new
     // help rail can shift the course button before its click is dispatched.
     if(hasHelp&&sameTask&&!next.check&&deferringShellRender()){shellDeferredSync=next;return;}
+    shellDeferredSync=null;
     const host = mountHost(next);
     if (!host) {hideShell(next);return;}
     toolbar.hidden = false;
     syncToolbarSettings(next);
     if(!next.offer&&!next.prompt&&!next.returnScene&&!next.check&&!next.feedback&&!next.muted&&!global.SupportCycleUI?.active(next.supportCycle)&&!global.SupportCycleUI?.manualOpen(next)&&!global.TaskSupport?.hasConversation(next)){shellDeferredSync=null;hideShell(next);return;}
     if(next.supportCycle?.status==='awaiting_confirmation'&&global.SupportCycleUI?.deferInquiry(next.supportCycle)&&!next.offer&&!next.prompt){shellDeferredSync=null;hideShell(next);return;}
-    const owns = next.researchControls?.enabled || next.view.placement === "inline" || next.view.modality !== "tip"
-      || (next.view.format||"plain")!=="plain" || ["A1","A4"].includes(next.offer?.authority?.level);
-    if (!owns) {shellDeferredSync=null;hideShell(next);return;}
     if (!shell) {
       shell = node("section", "learning-support-surface");
       shell.setAttribute("aria-label", "知点学习帮助");
@@ -255,7 +254,7 @@
     const moved = shell.parentNode !== host;
     if (moved) host.prepend(shell);
     shell.hidden = false; shell.dataset.placement = next.view.placement; shell.dataset.modality = next.view.modality;
-    const key = JSON.stringify([next.scopeKey,next.sceneType,next.reply,next.taskError,global.TaskSupport?.conversationRevision, next.view, next.offer, next.returnScene, next.check, next.checkSelection, next.prompt, next.feedback, next.busy, next.muted, next.policyState?.lifecycle,next.supportCycle,next.supportBusy,next.pilotRevision,global.SupportCycleUI?.deferInquiry(next.supportCycle),global.SupportCycleUI?.manualOpen(next)]);
+    const key = JSON.stringify([next.scopeKey,next.sceneType,next.reply,next.taskError,next.preparingQuestion,global.TaskSupport?.conversationRevision, next.view, next.offer, next.returnScene, next.check, next.checkSelection, next.prompt, next.feedback, next.busy, next.muted, next.policyState?.lifecycle,next.supportCycle,next.supportBusy,next.pilotRevision,global.SupportCycleUI?.deferInquiry(next.supportCycle),global.SupportCycleUI?.manualOpen(next)]);
     if (key === renderKey && !moved) {observeOffer(next); return;}
     if (!next.check && !moved && prevSnapshot?.unitId === next.unitId && shell.isConnected && deferringShellRender()) { shellDeferredSync = next; return; }
     shellDeferredSync = null;
@@ -285,13 +284,13 @@
     close.title = "暂时收起这条帮助，可以重新展开";
     close.setAttribute('aria-expanded','true');
     close.addEventListener("click", () => {const collapsed=shell.classList.toggle('is-collapsed');close.textContent=collapsed?'展开帮助':'收起';close.setAttribute('aria-expanded',String(!collapsed));record(collapsed?'dismissed':'opened', { reason: "surface_collapsed" });});
-    if(!cycleActive)header.append(close); shell.append(header);
+    if(!cycleActive&&!next.offer)header.append(close); shell.append(header);
     const content = node("div", "support-surface-content");
     content.append(global.KnowledgeAssistant.createSupportContent()); shell.append(content);
     global.TaskSupport?.appendConversation(content,next);
     const history=content.querySelector('.task-conversation-scroll');if(history){history.dataset.replyId=replyId;requestAnimationFrame(()=>{if(!history.isConnected)return;history.scrollTop=newReply?0:historyTop;});}
-    if (!next.offer && !next.prompt && !next.returnScene && !next.check && !next.feedback && !global.TaskSupport?.hasConversation(next) && !global.SupportCycleUI?.active(next.supportCycle) && next.view.modality === "tip") {
-      shell.append(node("p", "support-quiet-state", "你可以继续独立探索。出现值得关注的学习证据时，知点才会提出建议。"));
+    if (!next.offer && !next.prompt && !next.returnScene && !next.check && !next.feedback && !global.TaskSupport?.hasConversation(next) && !global.SupportCycleUI?.active(next.supportCycle) && !global.SupportCycleUI?.manualOpen(next) && next.view.modality === "tip") {
+      shell.append(node("p", "support-quiet-state", "你可以继续做题，需要时在这里提问。"));
     }
     // Supplements are explicitly learner-requested, never claimed to be the
     // same D3 manipulation as the policy-issued, unchanged support above.
@@ -305,6 +304,9 @@
       if(field&&!field.disabled&&field.value===fieldState.value){field.focus({preventScroll:true});if(fieldState.start!==null)try{field.setSelectionRange(fieldState.start,fieldState.end,fieldState.direction);}catch{}field.scrollTop=fieldState.scrollTop;}}
     if(supportChoice)requestAnimationFrame(()=>shell.querySelector(`[data-support-choice="${CSS.escape(supportChoice)}"]`)?.focus({preventScroll:true}));
     if(restoreScroll)requestAnimationFrame(restoreScroll);
+    const lastPosition=shell.dataset.replyPosition;
+    shell.dataset.replyPosition=global.TaskSupport?.replyPosition?.(content)?.key||'';
+    global.TaskSupport?.revealReply?.(content,{key:lastPosition});
     // Use the same candidate-level 50% / 1 s exposure definition as the native
     // sidebar. Merely rendering or changing modality does not count as shown.
     observeOffer(next);

@@ -14,7 +14,7 @@ const effectiveEnv = { ...fileEnv, ...process.env,
 };
 const buildDigest = protocolDeps.computeTeamTestBuildDigest(root, effectiveEnv);
 
-const localVersion=process.env.TEAM_TEST_LOCAL_VERSION||'r43';
+const localVersion=process.env.TEAM_TEST_LOCAL_VERSION||'r46';
 if(!/^r[0-9]{2,4}$/.test(localVersion))throw new Error('Invalid local team-test version');
 const release = process.env.TEAM_TEST_RELEASE || localVersion+'-' + buildDigest.slice(0,10);
 const databaseDirectory=path.join(root,'data/rehearsal/team-test',...(localVersion==='r38'?[]:[localVersion]));

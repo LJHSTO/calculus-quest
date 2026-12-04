@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const preferences=window.LearnerPreferences;
   const stageNames = {baseline:'学习前问卷',final:'当天体验问卷',followup:'随访问卷',pre:'前测',post:'后测',formative:'形成测',retention:'保持测',transfer:'近迁移'};
   const quizStates = {pending_review:'待评分',grading_unavailable:'待人工复核',correct:'答对',incorrect:'答错',partial:'部分得分'};
   const optionNames = {__unknown__:'我不会',__skip__:'暂不作答'};
@@ -101,7 +102,7 @@
     response:'回答',responses:'作答与理由',stage:'阶段',phase:'环节',eventType:'事件名称',score:'得分',rater:'评分人',
     session:'场次',arm:'组别',participant:'参与编号',source:'来源',cohort:'人员类别',createdAt:'创建时间',at:'时间'};
   const sharedTables=new Set(['study_workbench_protocols','proactive_protocol_snapshots','proactive_experiment_runtime','proactive_experiment_runtime_events']);
-  const recordKinds={phase_opened:'打开学习阶段',phase_completed:'完成学习阶段',phase_effort:'阶段心理努力',point_opened:'进入知识点',
+  const recordKinds={...preferences?.windowLabels,phase_opened:'打开学习阶段',phase_completed:'完成学习阶段',phase_effort:'阶段心理努力',point_opened:'进入知识点',
     final_review:'提交最终回顾',review:'提交中段回顾',review_opened:'打开中段回顾',final_review_opened:'打开最终回顾',
     configuration_judgment:'配置情境判断',function_orientation:'操作核对',experience_probe:'帮助体验',review_attention:'回顾填写进度',withdrawal:'退出研究'};
   function disclosure(title,fill) {
@@ -126,15 +127,15 @@
       return disclosure(label+'（'+entries.length+' 项）',body=>paged(body,entries,([k,v])=>valueView(Array.isArray(value)?'第 '+(Number(k)+1)+' 项':fields[k]||k,v)));
     }
     const line=el('div');line.className='record-field';
-    line.append(el('b',label),el('span',value===null?'未记录':value===''?'空白':String(value)));return line;
+    line.append(el('b',label),el('span',value==null?'未记录':value===''?'空白':String(value)));return line;
   }
   function fullRecord(host,packet) {
     const button=disclosure('全部个人记录 · 分表查看',body=>{
-      const categories=[['登记与归类',[packet.member]],['本轮设置与进度',packet.run?[packet.run]:[]],
+      const categories=[['登记与归类',packet.member?[packet.member]:[]],['本轮设置与进度',packet.run?[packet.run]:[]],
         ['历史预试登记',packet.enrollment?[packet.enrollment]:[]],['同意核验回执',packet.consent||[]],
         ...Object.entries(packet.tables||{}).filter(([k])=>!sharedTables.has(k)).map(([k,v])=>[tableNames[k]||k,v])];
       for(const [title,data] of categories){
-        if(!data.length)continue;
+        if(!Array.isArray(data)||!data.length)continue;
         body.append(disclosure(title+'（'+data.length+' 条）',part=>paged(part,data.map((v,i)=>[v,i]),([v,i])=>{
           const stamp=v.created_at||v.at||v.updated_at;
           return disclosure('记录 '+(i+1)+(stamp?' · '+time(stamp):''),line=>{
@@ -142,7 +143,7 @@
           });
         })));
       }
-      const empty=Object.entries(packet.tables||{}).filter(([k,v])=>!sharedTables.has(k)&&!v.length).map(([k])=>tableNames[k]||k);
+      const empty=Object.entries(packet.tables||{}).filter(([k,v])=>!sharedTables.has(k)&&Array.isArray(v)&&!v.length).map(([k])=>tableNames[k]||k);
       if(empty.length)body.append(el('p','本轮暂无记录：'+empty.join('、')));
       if(packet.unavailableTables?.length)body.append(el('p','本库未提供：'+packet.unavailableTables.map(k=>tableNames[k]||k).join('、')));
     });
@@ -190,7 +191,7 @@
       const tile=el('div');tile.append(el('span',label),el('strong',value));metric.append(tile);
     }
     host.append(metric);
-    const byPoint=new Map(lessons.map(([key])=>[key,{attempts:new Set(),coreAttempts:new Set(),coreCorrect:null,originalEvents:[],extensions:[],evidence:course?.lessons[key]}]));
+    const byPoint=new Map(lessons.map(([key])=>[key,{attempts:new Set(),coreAttempts:new Set(),coreCorrect:null,originalEvents:[],extensions:[],evidence:course?.lessons?.[key]}]));
     const point=id=>byPoint.get(String(id||'').replace(/-formative$/,''));
     for(const r of answers){
       const node=point(r.unit_id),generation=r.learning_generation??1;
@@ -237,8 +238,8 @@
     host.append(grid);
     const timeline=[];
     function log(at,title,description){if(at)timeline.push([at,title,description??'']);}
-    log(packet.member.createdAt,'建立本轮学习记录',packet.member.stage);
-    log(packet.run?.configuredAt,'确认帮助设置',packet.member.arm);
+    log(packet.member?.createdAt,'建立本轮学习记录',packet.member?.stage);
+    for(const r of packet.tables?.learner_preference_history||[]){const d=parse(r.document);log(d.at,preferences?.windowLabels[d.configurationWindow?.kind]||'保存帮助设置',preferences?.planLabels(Object.fromEntries(Object.entries(d.answers||{}).map(([id,a])=>[id,a?.value]))).map(row=>row.join(' · ')).join('，'));}
     for(const r of records){const d=parse(r.document);if(r.kind==='survey')log(d.at,stageNames[r.slot]||r.slot,'提交问卷');
       else if(recordKinds[r.kind])log(d.at,recordKinds[r.kind],r.slot==='once'?'':r.slot);}
     const phases=new Map();
@@ -314,11 +315,11 @@
     const decisions=(t.proactive_decisions||[]).map(r=>{
       const offer=intervention.get(r.id),surface=parse(offer?.presentation), receipt=visible.get(r.id);
       return [time(r.created_at),r.scope_key||r.unit_id,candidatePurpose[r.candidate_kind]||r.candidate_kind,
-        proactiveActionLabels[r.action]||r.action,proactiveDeliveryLabel(r.delivery_decision),
+        preferences?.focusLabels[parse(r.evidence_snapshot_json).errorFocus]||'—',proactiveActionLabels[r.action]||r.action,proactiveDeliveryLabel(r.delivery_decision),
         receipt?[...receipt].join('、'):'无可见回执',
         proactiveResolutionLabels[offer?.resolution]||offer?.resolution||'—',surface.body||surface.title||proactiveReasonText(parse(r.reason_codes_json))];
     });
-    section(host,'知点介入与静默决策',['时间','知识点','主动机会','动作','系统决定','实际可见','学生回应','提示或依据'],decisions,'这轮尚无保存的系统介入决策。');
+    section(host,'知点介入与静默决策',['时间','知识点','主动机会','提醒依据','动作','系统决定','实际可见','学生回应','提示或依据'],decisions,'这轮尚无保存的系统介入决策。');
     const initiation={agent_initiated_confirmation:'知点先询问',student_confirmed_need:'学生先申请'};
     const cycleRows=cycles.map(({row,cycle})=>[time(row.created_at),row.scope,initiation[cycle.initiation]||cycle.initiation,supportPurpose[cycle.inquiry?.purpose]||'帮助',
       cycle.inquiry?.text||'—',cycle.inquiry?.exposure?.at?time(cycle.inquiry.exposure.at):'无邀请可见回执',
@@ -334,7 +335,7 @@
     }).map(({row,payload:p})=>{
       const d=p.data||{};
       const pointId=String(p.unitId||d.unitId||d.pointId||d.knowledge_point_id||'').replace(/-formative$/,'');
-      const origin=d.origin_context?`（来源：${d.origin_context.purpose||'direct'} · revision ${d.origin_context.profileRevision??'—'}）`:'';
+      const origin=d.origin_context?`（${supportPurpose[d.origin_context.purpose]||'自主练习'}${d.origin_context.profileRevision!=null?'，设置版本 '+d.origin_context.profileRevision:''}）`:'';
       const detailText=d.extension_choice?String(d.extension_choice)+origin:d.parameters?JSON.stringify(d.parameters):d.core_scene_version||'';
       return [time(row.created_at),pointId,coreEvents[p.eventType]+(d.core_scene_version?` (${d.core_scene_version})`:''),d.is_correct===true?'正确':d.is_correct===false?'需要核对':'已记录',detailText];
     });
@@ -353,14 +354,14 @@
       for(const [task,answers] of Object.entries(session.responses||{})){
         for(const [field,answer] of Object.entries(answers||{})){
           const title={initialAnswer:'原题判断',initialReason:'原题依据',helpChoice:'求助决定',decisionReason:'决定依据',actionChoice:'实际行动',checkAnswer:'新题检查',checkReason:'检查依据',updateReason:'更新理由'}[field]||field;
-          taskRows.push([task,title,typeof answer==='object'?JSON.stringify(answer):String(answer)]);
+          taskRows.push([task==='pause_case'?'帮助设置情境':task,field==='configPlan'?'我选的设置':title,field==='configPlan'&&answer?preferences?.planLabels(answer).map(row=>row.join(' · ')).join('，')||'未作答':answer==null?'未作答':typeof answer==='object'?JSON.stringify(answer):String(answer)]);
         }
       }
     }
     if(taskRows.length)section(host,'延迟调节任务作答',['任务','作答阶段','已保存的选择与文字'],taskRows,'');
-    const others=records.filter(r=>!['survey','allocation','replay_private_seed'].includes(r.kind)).map(r=>{const d=parse(r.document);return [time(d.at),recordKinds[r.kind]||r.kind,r.slot,d.reason||d.note||d.choice||d.status||'已保存'];});
+    const others=records.filter(r=>!['survey','allocation','replay_private_seed'].includes(r.kind)).map(r=>{const d=parse(r.document);return [time(d.at),recordKinds[r.kind]||r.kind,r.slot,d.reason||d.note||({keep:'保持设置',change:'调整设置'}[d.action||d.decision])||d.choice||d.status||'已保存'];});
     if(others.length)section(host,'配置、回顾及其他实验记录',['时间','记录类型','环节','状态或说明'],others,'');
-    if (packet.member.type==='pilot') {
+    if (packet.member?.type==='pilot') {
       const answers=(t.pilot_answers||[]).map(a=>[a.opportunity_id,JSON.stringify(a,null,2)]);
       section(host,'历史预试作答',['机会编号','当时保存的内容'],answers,'这轮尚无历史预试作答记录。');
     }

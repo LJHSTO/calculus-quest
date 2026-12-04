@@ -41,7 +41,7 @@ assert.ok(indexHtml.indexOf('src="app/main/proactive-exposure.js?')
 "the exposure helper must load before the assistant consumes it");
 assert.match(
   indexHtml,
-  /app\/main\/proactive-learning\.js\?v=20260922-representation-switch-v1/
+  /app\/main\/proactive-learning\.js\?v=20261203/
 );
 assert.match(assistantSource, /aria-label="打开知点"/);
 assert.match(assistantSource, /id="knowledge-assistant-panel"[^>]*tabindex="-1"/);
@@ -53,7 +53,7 @@ assert.match(
   "the composer must remain outside the scrollable learning-content region"
 );
 assert.match(assistantSource, /data-knowledge-pick-instructions/);
-assert.match(assistantSource, /选取课件焦点/);
+assert.match(assistantSource, /data-knowledge-pick-label>引用课件/);
 assert.match(assistantSource, /刚才在这里/);
 assert.match(assistantSource, /data-knowledge-selection-toolbar/);
 assert.match(assistantSource, /data-knowledge-selection-ask[\s\S]*?问知点/);
@@ -84,7 +84,7 @@ assert.match(assistantSource, /data-knowledge-new-conversation/);
 assert.match(assistantSource, /data-knowledge-quota/);
 assert.match(
   serverSource,
-  /verification:\s*live \? "pending" : "local"[\s\S]*?label:\s*live \? "AI 助教" : "模拟回复"/,
+  /verification:\s*live \? "pending" : "local"[\s\S]*?label:\s*live \? "AI 助教" : "课程提示"/,
   "助教名称不应显示为不可用；连接验证仍保持 pending"
 );
 assert.match(
@@ -92,21 +92,11 @@ assert.match(
   /els\.provider\.dataset\.verification = verification[\s\S]*?本次回答已由真实模型服务生成[\s\S]*?连接状态以实际提问结果为准/,
   "名称与验证状态分离，通过提示区分配置和真实成功回答"
 );
-assert.match(
-  assistantSource,
-  /event\.fallback[\s\S]*?verification:\s*"failed"[\s\S]*?模型服务暂时不可用，已切换到本地引导/,
-  "真实模型失败时必须明确降级为本地引导"
-);
-assert.match(
-  assistantSource,
-  /assistantMessage\.fallback = event\.fallback === true[\s\S]*?模型服务未接通，本次回答来自本地引导；仍可继续追问/,
-  "模型失败后的最终状态不能被通用成功提示覆盖"
-);
-assert.match(
-  assistantSource,
-  /!\["mock", "fallback"\]\.includes\(assistantMessage\.provider\)[\s\S]*?verification:\s*"verified"[\s\S]*?label:\s*"AI 助教"/,
-  "只有真实模型回答成功后才能标记 verified"
-);
+const verificationBody=assistantSource.slice(assistantSource.indexOf('function refreshAssistantProviderForMessage'),assistantSource.indexOf('function assistantRequestMessage'));
+assert.match(verificationBody,/message\.fallback[\s\S]*?verification:'failed',label:'课程提示'/);
+assert.match(assistantSource,/function showAssistantTurnStatus[\s\S]*?message\.fallback[\s\S]*?已显示课程提示/);
+assert.match(assistantSource,/assistantMessage\.fallback = event\.fallback === true[\s\S]*?showAssistantTurnStatus\(assistantMessage\)/);
+assert.match(verificationBody,/message\.provider === 'mock'[\s\S]*?!\['course-math-guard','grounding-guard','conversation-control'\]\.includes\(message\.provider\)[\s\S]*?verification:'verified'/);
 assert.match(assistantSource, /data-knowledge-proactive/);
 assert.match(assistantSource, /data-knowledge-proactive-accept/);
 assert.match(assistantSource, /data-knowledge-proactive-snooze/);
@@ -262,7 +252,7 @@ assert.match(
 );
 assert.match(
   proactiveActionBody,
-  /pendingAssistantIntent = suggestion\.action === "self_explain" \? "self_check" : ""[\s\S]*?els\.input\.value = String\(suggestion\.draftQuestion\)/,
+  /pendingAssistantIntent = suggestion\.action === "self_explain" \? "self_check" : ""[\s\S]*?els\.input\.value = preparedCopy/,
   "student-draft proactive actions must remain editable and preserve only self-explanation intent"
 );
 assert.match(
@@ -277,26 +267,11 @@ assert.doesNotMatch(
 );
 assert.match(assistantSource, /function proactivePromptNode/);
 assert.match(assistantSource, /knowledge-proactive-reply-options/);
-assert.match(
-  assistantSource,
-  /选一个最接近的情况，仅放入输入框/,
-  "diagnostic options must visibly explain that selection does not auto-send"
-);
-assert.match(
-  assistantSource,
-  /prompt\?\.replyOptions[\s\S]*?els\.input\.value = option[\s\S]*?els\.input\.focus/,
-  "diagnostic reply options should only enter text into the composer"
-);
-assert.doesNotMatch(
-  assistantSource.match(/function proactivePromptNode[\s\S]*?(?=\s*function messageNode)/)?.[0] || "",
-  /submitQuestion\(/,
-  "diagnostic reply options must never auto-send"
-);
-assert.match(
-  assistantSource,
-  /改为自由提问[\s\S]*?pendingGeneratedDraft && els\.input\.value === pendingGeneratedDraft[\s\S]*?els\.input\.value = ""/,
-  "leaving a proactive reply must clear an untouched machine-provided option"
-);
+const optionBody=assistantSource.slice(assistantSource.indexOf('function promptReplyOptions'),assistantSource.indexOf('function proactivePromptNode'));
+assert.match(optionBody,/选择一个想讨论的问题/);
+assert.match(optionBody,/button\.addEventListener\("click", async[\s\S]*?sendPreset\(button,option,[\s\S]*?questionId:prompt\.questionId/);
+assert.match(assistantSource,/function sendPreset[\s\S]*?button\.disabled=true[\s\S]*?await submitQuestion[\s\S]*?finally[\s\S]*?button\.disabled=false/);
+assert.match(assistantSource,/dismiss\.addEventListener\("click", async[\s\S]*?pendingGeneratedDraft && els\.input\.value === pendingGeneratedDraft[\s\S]*?els\.input\.value = ""/);
 assert.match(
   assistantSource,
   /function renderMessages\(\)[\s\S]*?pendingProactivePrompt[\s\S]*?proactivePromptNode/,
@@ -304,12 +279,12 @@ assert.match(
 );
 assert.match(
   assistantSource,
-  /async function submitQuestion\(\)[\s\S]*?const proactivePrompt = usableProactivePrompt\(pendingProactivePrompt, meta\)[\s\S]*?proactiveInterventionId:/,
+  /async function submitQuestion\(options = \{\}\)[\s\S]*?const proactivePrompt = usableProactivePrompt\(pendingProactivePrompt, meta\)[\s\S]*?proactiveInterventionId:/,
   "the student's reply must carry the server-issued intervention id"
 );
 assert.match(
   assistantSource,
-  /async function submitQuestion\(\)[\s\S]*?proactivePrompt:[\s\S]*?pendingProactivePrompt = null/,
+  /async function submitQuestion\(options = \{\}\)[\s\S]*?proactiveInterventionId:[\s\S]*?pendingProactivePrompt = null[\s\S]*?proactivePrompt: proactivePrompt\?\.content/,
   "the pending assistant question should clear only after the student sends a reply"
 );
 const proactiveDecisionBody = assistantSource.match(
@@ -342,7 +317,7 @@ assert.match(
 );
 assert.match(
   assistantSource,
-  /requestError\.code = payload\.code[\s\S]*?promptStillValid[\s\S]*?pendingProactivePrompt = promptStillValid \? proactivePrompt : null/,
+  /requestError\.code = payload\.code[\s\S]*?promptStillValid[\s\S]*?pendingProactivePrompt = request\.recoveredPrompt \|\| \(promptStillValid \? proactivePrompt : null\)/,
   "a rejected request must preserve a still-valid proactive question for student retry"
 );
 assert.match(
@@ -352,7 +327,7 @@ assert.match(
 );
 assert.match(assistantSource, /function quizReviewFollowUpNode/);
 assert.match(assistantSource, /continueButton\.textContent = "继续问"/);
-assert.match(assistantSource, /nextButton\.textContent = "下一题"/);
+assert.match(assistantSource, /nextButton\.textContent = "这题先告一段落，再看下一题"/);
 assert.match(assistantSource, /stopButton\.textContent = "就到这"/);
 assert.match(
   assistantSource,
@@ -438,29 +413,11 @@ assert.doesNotMatch(
 assert.match(assistantSource, /data-knowledge-message-actions/);
 assert.match(assistantSource, /data-knowledge-self-check/);
 assert.match(assistantSource, /assistantIntent/);
-const assistantIntentBody = assistantSource.match(
-  /function beginAssistantIntent\(intent\)[\s\S]*?(?=\s*function renderQuickQuestions)/
-)?.[0] || "";
-assert.doesNotMatch(
-  assistantIntentBody,
-  /submitQuestion\(/,
-  "follow-up actions must fill an editable draft instead of sending immediately"
-);
-assert.match(assistantIntentBody, /els\.input\.focus/);
-const quickQuestionBody = assistantSource.match(
-  /function renderQuickQuestions\(\)[\s\S]*?(?=\s*function messageNode)/
-)?.[0] || "";
-assert.match(
-  quickQuestionBody,
-  /messages\.length[\s\S]*?els\.quick\.hidden = true/,
-  "opening prompts should disappear after the conversation starts"
-);
-assert.doesNotMatch(
-  quickQuestionBody,
-  /submitQuestion\(/,
-  "opening prompts must fill the composer without sending"
-);
-assert.match(quickQuestionBody, /els\.input\.focus/);
+const intentBody=assistantSource.slice(assistantSource.indexOf('function beginAssistantIntent'),assistantSource.indexOf('function conversationTurnCount'));
+assert.match(intentBody,/intent!=='self_check'\)return sendPreset\(button,copy,\{assistantIntent:intent\}\)/);
+assert.match(intentBody,/field\.value=copy[\s\S]*?field\.focus/);
+assert.match(assistantSource,/function openingQuestionButton[\s\S]*?button\.onclick=\(\)=>sendPreset\(button,question\)/);
+assert.match(assistantSource,/function renderQuickQuestions[\s\S]*?messages\.length > 0[\s\S]*?els\.quick\.hidden = true[\s\S]*?suggestions\.map\(openingQuestionButton\)/);
 assert.match(assistantSource, /message\.contextRef/);
 assert.match(assistantSource, /event\.guidance/);
 assert.match(assistantSource, /els\.echoTitle\.textContent = interactionSceneCopy\(meta\)/);
@@ -489,7 +446,7 @@ assert.match(
 );
 assert.match(
   assistantSource,
-  /async function submitQuestion\(\) \{[\s\S]*?if \(quizAssistantLocked\(meta\)\) \{[\s\S]*?return;/,
+  /async function submitQuestion\(options = \{\}\) \{[\s\S]*?if \(quizAssistantLocked\(meta\)\) \{[\s\S]*?return;/,
   "an unsubmitted quiz must be rejected before a question is added locally"
 );
 assert.match(
@@ -585,7 +542,7 @@ assert.match(assistantSource, /data-conversation-action="archive"/);
 assert.match(assistantSource, /data-conversation-action="delete"/);
 assert.match(assistantSource, /function updateConversation/);
 assert.match(assistantSource, /function deleteConversation/);
-assert.doesNotMatch(assistantSource, /\bconfirm\s*\(/, "conversation deletion must use an inline confirmation");
+assert.match(assistantSource,/deletingConversationId === conversation\.id[\s\S]*?data-conversation-delete-cancel[\s\S]*?data-conversation-delete-confirm[\s\S]*?deleteConversation\(conversation\.id\)/, "conversation deletion must use an inline confirmation");
 assert.match(assistantSource, /data-knowledge-study-withdraw-confirm/);
 assert.match(assistantSource, /data-knowledge-study-withdraw-cancel/);
 assert.match(assistantSource, /data-knowledge-study-withdraw-submit/);
@@ -664,7 +621,7 @@ assert.match(
 ["shown", "accepted", "dismissed", "ignored", "snoozed"].forEach((resolution) => {
   assert.match(
     assistantSource,
-    new RegExp(`queueProactiveResolution\\([^\\n]+, "${resolution}"[,)]`),
+    new RegExp(`queueProactiveResolution\\([^\\n]+, (?:cueClosed \\? "cue_closed" : )?"${resolution}"[,)]`),
     `the student client must persist the ${resolution} resolution`
   );
 });
@@ -857,15 +814,15 @@ assert.match(bridgeSource, /window\.dispatchEvent\(new CustomEvent\("cq:host-lay
 assert.match(bridgeSource, /window\.__calculusQuestHostLayout\s*=\s*detail/);
 assert.match(bridgeSource, /version:\s*5/);
 assert.match(serverSource, /process\.env\.LEARNING_ASSISTANT_MODEL/);
-assert.match(serverSource, /LEARNING_ASSISTANT_DAILY_QUOTA \|\| 30/);
+assert.match(serverSource, /LEARNING_ASSISTANT_DAILY_QUOTA \|\| 120/);
 assert.match(
   llmSource,
   /redirect:\s*"error"/,
   "OpenAI-compatible requests must reject redirects instead of forwarding credentials"
 );
-assert.match(envExample, /LEARNING_ASSISTANT_MODEL=replace-with-your-fast-chat-model/);
-assert.match(envExample, /LEARNING_ASSISTANT_DAILY_QUOTA=30/);
+assert.match(envExample, /^LLM_PROVIDER=mock$/m);
+assert.match(envExample, /LEARNING_ASSISTANT_DAILY_QUOTA=120/);
 assert.match(assistantSource, /let quota = \{ limit: 30, used: 0, remaining: 30/);
-assert.match(assistantSource, /今日还可提问 30 次/);
+assert.match(assistantSource, /今日还可提问 \$\{quota\.remaining\} 次/);
 
 console.log("knowledge assistant UI tests passed");

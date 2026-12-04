@@ -541,7 +541,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   <div class="sidebar-content" id="sidebar-content">
     <div class="detail-card">
       <h3>🎯 学习目标</h3>
-      <p>理解如何通过比较 <span class="math">lim<sub>x→x₀⁻</sub> f(x)</span> 与 <span class="math">lim<sub>x→x₀⁺</sub> f(x)</span> 来判定极限是否存在。</p>
+      <p>理解如何通过比较 <span class="math">左侧趋近值</span> 与 <span class="math">右侧趋近值</span> 来判定极限是否存在。</p>
       <div class="warning">⚠️ 注意：极限值不一定等于函数值。即使 f(x₀) 无定义，极限仍可能存在。</div>
     </div>
     <div class="sim-panel">
@@ -589,18 +589,18 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
       "x": 180,
       "y": 210,
       "label": "计算左极限",
-      "sublabel": "lim x→x₀⁻ f(x)",
+      "sublabel": "从左边靠近时的高度",
       "icon": "⬅️",
-      "details": "<p>从 x₀ 的<strong>左侧</strong>趋近：取 x &lt; x₀ 且 x → x₀。</p><p>记作 <span class='math'>lim<sub>x→x₀⁻</sub> f(x) = L⁻</span></p><p>物理隐喻：想象你从左边的小径慢慢走向桥口 x₀，你看到的「趋势值」就是左极限。</p><p>方法：代入略小于 x₀ 的值观察趋势，或用左极限定义式计算。</p>"
+      "details": "<p>从 x₀ 的<strong>左侧</strong>趋近：取 x &lt; x₀ 且 x → x₀。</p><p>记作 <span class='math'>左侧趋近值 = L⁻</span></p><p>物理隐喻：想象你从左边的小径慢慢走向桥口 x₀，你看到的「趋势值」就是左极限。</p><p>方法：代入略小于 x₀ 的值观察趋势，或用左极限定义式计算。</p>"
     },
     {
       "id": "n3",
       "x": 620,
       "y": 210,
       "label": "计算右极限",
-      "sublabel": "lim x→x₀⁺ f(x)",
+      "sublabel": "从右边靠近时的高度",
       "icon": "➡️",
-      "details": "<p>从 x₀ 的<strong>右侧</strong>趋近：取 x &gt; x₀ 且 x → x₀。</p><p>记作 <span class='math'>lim<sub>x→x₀⁺</sub> f(x) = L⁺</span></p><p>物理隐喻：想象你从右边的小径慢慢走向桥口 x₀，你看到的「趋势值」就是右极限。</p><p>方法：代入略大于 x₀ 的值观察趋势，或用右极限定义式计算。</p>"
+      "details": "<p>从 x₀ 的<strong>右侧</strong>趋近：取 x &gt; x₀ 且 x → x₀。</p><p>记作 <span class='math'>右侧趋近值 = L⁺</span></p><p>物理隐喻：想象你从右边的小径慢慢走向桥口 x₀，你看到的「趋势值」就是右极限。</p><p>方法：代入略大于 x₀ 的值观察趋势，或用右极限定义式计算。</p>"
     },
     {
       "id": "n4",
@@ -616,9 +616,9 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
       "x": 200,
       "y": 530,
       "label": "极限存在 ✓",
-      "sublabel": "lim f(x) = L⁻ = L⁺",
+      "sublabel": "两侧靠近同一高度",
       "icon": "✅",
-      "details": "<p>结论：<span class='math'>lim<sub>x→x₀</sub> f(x) = L</span></p><p class='success'>✅ 当左极限 = 右极限时，双侧极限存在且等于该共同值。</p><p>例如：<span class='math'>f(x) = x²</span> 在 x₀=2 处，L⁻=4, L⁺=4，故 lim<sub>x→2</sub> x² = 4。</p><p>⚠️ 即使 f(x₀) 无定义（如可去间断点），极限仍可能存在！</p>"
+      "details": "<p>结论：<span class='math'>两侧共同的趋近值 = L</span></p><p class='success'>✅ 当左极限 = 右极限时，双侧极限存在且等于该共同值。</p><p>例如：<span class='math'>f(x) = x²</span> 在 x₀=2 处，L⁻=4, L⁺=4，故 从两边靠近 2 时，x² 都靠近 4。</p><p>⚠️ 即使 f(x₀) 无定义（如可去间断点），极限仍可能存在！</p>"
     },
     {
       "id": "n6",
@@ -627,7 +627,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
       "label": "极限不存在 ✗",
       "sublabel": "L⁻ ≠ L⁺",
       "icon": "❌",
-      "details": "<p>结论：<span class='math'>lim<sub>x→x₀</sub> f(x) 不存在</span></p><p>当左极限 ≠ 右极限时，双侧极限<strong>不存在</strong>。</p><p>例如：符号函数 <span class='math'>sgn(x)</span> 在 x₀=0 处，L⁻=−1, L⁺=1，故极限不存在。</p><div class='warning'>🔑 这就是「判定失效」逻辑分支——左右不等直接导致极限不存在，无需进一步讨论。</div>"
+      "details": "<p>结论：<span class='math'>两侧共同的趋近值 不存在</span></p><p>当左极限 ≠ 右极限时，双侧极限<strong>不存在</strong>。</p><p>例如：符号函数 <span class='math'>sgn(x)</span> 在 x₀=0 处，L⁻=−1, L⁺=1，故极限不存在。</p><div class='warning'>🔑 这就是「判定失效」逻辑分支——左右不等直接导致极限不存在，无需进一步讨论。</div>"
     },
     {
       "id": "n7",
@@ -951,7 +951,7 @@ function showNodeDetail(nodeId) {
       <p><span class="math">f(x) = |x|/x</span> 在 x₀=0 处：</p>
       <p>L⁻ = −1, L⁺ = 1 → 不相等 → 极限不存在</p>
       <p>而 <span class="math">f(x) = x²</span> 在 x₀=0 处：</p>
-      <p>L⁻ = 0, L⁺ = 0 → 相等 → lim = 0 ✓</p>
+      <p>L⁻ = 0, L⁺ = 0 → 相等 → 共同趋近值为 0 ✓</p>
     </div>`;
   }
 
@@ -1002,7 +1002,7 @@ function runSimulation() {
       <strong>✅ 极限存在！</strong><br>
       L⁻ = ${leftVal}, L⁺ = ${rightVal}<br>
       ∵ L⁻ = L⁺ = ${leftVal}<br>
-      ∴ lim<sub>x→x₀</sub> f(x) = ${leftVal}
+      ∴ 两侧共同的趋近值 = ${leftVal}
     `;
   } else {
     // Path: n1 → n2 → n4 → n6
@@ -1015,7 +1015,7 @@ function runSimulation() {
       <strong>❌ 极限不存在！</strong><br>
       L⁻ = ${leftVal}, L⁺ = ${rightVal}<br>
       ∵ L⁻ ≠ L⁺<br>
-      ∴ lim<sub>x→x₀</sub> f(x) 不存在<br>
+      ∴ 两侧共同的趋近值 不存在<br>
       <span style="font-size:11px;color:#ffa198;">（判定失效：左右不等 → 直接否定）</span>
     `;
   }
@@ -1497,24 +1497,5 @@ setTimeout(() => {
  return {version,lessons,byId:Object.fromEntries(lessons.map(x=>[x.id,x])),learningMinutes:60,openingMinutes:3,closingMinutes:3};
 });
 
-(function(){
- 'use strict';
- function init(){
-  const id=window.R10_LESSON_ID||String(window.R7_TASK_ID||'').slice(0,9),lesson=window.R10Lessons?.byId[id];
-  if(!lesson)return;
-  const host=document.querySelector('.r9-content')||document.querySelector('.r8-guidance');if(!host||host.querySelector('.r10-explanation'))return;
-  const old=host.querySelector('.r9-concept');if(old)old.textContent=lesson.core;
-  const section=document.createElement('details');section.className='r10-explanation';section.setAttribute('aria-label','本知识点的推理示例');
-  const heading=document.createElement('summary');heading.textContent='需要时展开一个推理示例：'+lesson.example.title;
-  const setup=document.createElement('p');setup.textContent=lesson.example.setup;const list=document.createElement('ol');for(const step of lesson.example.steps){const li=document.createElement('li');li.textContent=step;list.append(li);}
-  const conclusion=document.createElement('p');conclusion.textContent=lesson.example.conclusion;
-  const transfer=document.createElement('p');transfer.className='r10-transfer';transfer.textContent=lesson.transfer;
-  section.append(heading,setup,list,conclusion,transfer);
-  // It stays in the existing scroll region; native controls remain in their footer.
-  if(old)old.after(section);else host.prepend(section);
-  window.dispatchEvent(new Event('resize'));
- }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-})();
 </script></body>
 </html>

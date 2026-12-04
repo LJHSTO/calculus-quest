@@ -180,12 +180,6 @@
     if(events.length>100)events.shift();render();
   });
   global.CalculusQuest6DHUD=Object.freeze({get state(){return snapshot;},open:()=>setOpen(true),close:()=>setOpen(false)});
-  async function boot(){
-    if(explicitlyRequested){mount();return;}
-    try{
-      const response=await fetch(new URL("api/health",document.baseURI),{cache:"no-store"});
-      if(response.ok && (await response.json()).sixDimensionDemo===true)mount();
-    }catch{}
-  }
+  function boot(){if(explicitlyRequested&&!global.StudyEntry)mount();}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
 })(window);

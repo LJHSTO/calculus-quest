@@ -146,3 +146,14 @@ assert.equal(confirmedGap.decision, "intervene");
 assert.ok(confirmedGap.reasonCodes.includes("quiet_dwell_with_confirmed_gap"));
 
 console.log("quiet_dwell 可达性通过：场景失败/重复参数可作为需求证据、延后到自然边界后展示、纯发呆仍不打扰、原确认缺口路径不变。");
+
+for(const value of ['standard','selective','cautious']){
+  const prefs=require('../app/shared/learner-preferences'),controls=require('../lib/research-controls');
+  const answers=prefs.defaults();for(const a of Object.values(answers))a.reason='default';answers.D1.value=value;
+  const configured=controls.effectiveConfig(config(),{profile:prefs.profile(answers,controls.defaults)});
+  const threshold=value==='cautious'?120:75;
+  for(const seconds of [threshold-1,threshold]){
+    const result=policy.evaluate({config:configured,assignment,context:{...context,sceneType:'slide'},signal:{kind:'quiet_dwell'},evidence:{families:['time'],dwellSeconds:seconds},budget:{remaining:1}});
+    assert.equal(result.displayAllowed,seconds===threshold);
+  }
+}

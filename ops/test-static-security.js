@@ -77,6 +77,7 @@ async function main() {
       "/assets/openmaic-classroom/renderer.js?v=64621ad-016-v1",
       "/assets/openmaic-classroom/renderer.css?v=64621ad-016-v1",
       "/admin/admin.js",
+      "/three-arm-admin",
       "/lib/katex.min.js",
       "/lib/question-math.js",
       "/lib/chart.umd.min.js",
@@ -211,6 +212,8 @@ async function main() {
 
     const flowRouteAnonymous = await fetch(baseUrl + "/api/course/flow-test-route");
     assert.equal(flowRouteAnonymous.status, 403, "flow-test route must require the admin token");
+    const anonymousExport = await fetch(baseUrl + "/api/admin/three-arm/export");
+    assert.equal(anonymousExport.status, 403, "three-arm export must require the admin token");
     const flowRouteAdmin = await fetch(baseUrl + "/api/course/flow-test-route", {
       headers: { Authorization: `Bearer ${adminToken}` }
     });

@@ -8,6 +8,7 @@ const { spawn } = require("node:child_process");
 const { chromium } = require("playwright-core");
 
 const root = path.resolve(__dirname, "..");
+const fixtureChapter = "V14-C3";
 const desktopScreenshot = path.join(root, "tmp", "admin-layout-large-data.png");
 const mobileScreenshot = path.join(root, "tmp", "admin-layout-large-data-mobile.png");
 const browserCandidates = [
@@ -113,7 +114,10 @@ async function seedDatabase(dbPath) {
   );
   const assessmentIndex = courseAssessment.buildAssessmentIndex(route);
   const shortEntry = Array.from(assessmentIndex.values()).find(
-    (entry) => entry.question?.type === "short_answer"
+    (entry) => entry.chapterId === fixtureChapter && entry.question?.type === "short_answer" &&
+      courseAssessment.authoritativeGradingQuestions(assessmentIndex, [{
+        unitId: entry.unitId, questionId: entry.question.id, response: "排版测试回答"
+      }]).length === 1
   );
   assert.ok(shortEntry);
   await db.getDb();
@@ -182,7 +186,7 @@ async function seedDatabase(dbPath) {
         type: "interaction",
         payload: {
           eventType: "time_on_unit",
-          chapterId: "V14-C1",
+          chapterId: fixtureChapter,
           unitId,
           data: {
             seconds,
@@ -200,7 +204,7 @@ async function seedDatabase(dbPath) {
           eventType: unitIndex % 3 === 0
             ? "courseware_formative_check_submitted"
             : "interactive_click",
-          chapterId: "V14-C1",
+          chapterId: fixtureChapter,
           unitId,
           data: {
             label: `互动证据 ${unitIndex + 1}`,
@@ -216,7 +220,7 @@ async function seedDatabase(dbPath) {
       feedback_type: "courseware",
       content: `这是用于检查用户详情反馈长表排版的反馈正文。${"反馈内容需要在容器内换行并保持可滚动。".repeat(12)}`,
       target_scope: "courseware",
-      chapter_id: "V14-C1",
+      chapter_id: fixtureChapter,
       module_id: "GH-01",
       unit_id: "GH-01-K01",
       knowledge_point: "输入、输出和函数规则",
@@ -269,6 +273,8 @@ async function main() {
       env: {
         ...process.env,
         DB_PATH: dbPath,
+        PROACTIVE_EXPERIMENT_CHAPTER_ID: fixtureChapter,
+        PROACTIVE_OUTCOME_INSTRUMENT_VERSION: "v14-c3-outcomes-v3",
         HOST: "127.0.0.1",
         ADMIN_TOKEN: adminToken,
         LLM_PROVIDER: "mock",
@@ -295,6 +301,7 @@ async function main() {
     await page.goto(`${baseUrl}/admin.html`, { waitUntil: "domcontentloaded" });
     await page.locator("#app:not(.hidden)").waitFor({ timeout: 30000 });
     assert.equal(await page.locator("#login-gate:not(.hidden)").count(), 0);
+    await page.locator("#chapter-filter").selectOption(fixtureChapter);
     await page.locator('[data-tab="users"]').click();
     await page.locator('#table-users .select-user[data-user-id="layout-user-0"]').waitFor();
     assert.match(await page.locator("#table-users").innerText(), /layout-email-only@example\.test/);
@@ -475,14 +482,16 @@ async function main() {
     const overviewAccuracyMetric = page.locator("#overview-metrics .metric-card").filter({
       has: page.locator(".label").filter({ hasText: /^总体正确率$/ })
     });
+    // The 28 transport failures start outside the accuracy denominator.
+    // Regrading one restores it alongside the two historical scored rows.
     assert.equal(
       (await overviewAccuracyMetric.locator(".value").innerText()).trim(),
-      "3.3%",
+      "33.3%",
       "the overview must refresh after a successful regrade"
     );
     assert.equal(
       (await userAccuracyMetric.locator(".value").innerText()).trim(),
-      "20%",
+      "100%",
       "an already-open affected user detail must refresh after regrade"
     );
     await page.locator('[data-tab="proactive"]').click();

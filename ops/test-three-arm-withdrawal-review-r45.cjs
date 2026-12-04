@@ -25,6 +25,7 @@ async function main(){
       // Synthetic historical snapshot only. The real protocol remains untouched.
       const protocol=JSON.parse(database.exec("SELECT document FROM three_arm_protocols WHERE id='"+run.studyId+"'")[0].values[0][0]);
       protocol.reviewTimingPolicy=oldPolicy;
+      if(oldPolicy==='structured-review-visible-r45')protocol.reviewMaximumSeconds=180;
       database.run('UPDATE three_arm_protocols SET document=? WHERE id=?',[JSON.stringify(protocol),run.studyId]);
     }
     addStageResults(run);
@@ -46,7 +47,7 @@ async function main(){
     assert.equal(saved.reviewVersion,policy);
     assert.equal(saved.minimumVisibleMet,undefined);
   }
-  const modern=fixture('visible');
+  const modern=fixture('visible','structured-review-visible-r45');
   assert.equal(study.review(modern.id,[]).reviewWindow.timingPolicy,'structured-review-visible-r45');
   pulse(modern,true);advance(4);assert.equal(pulse(modern,true).visibleSeconds,4);
   advance(1);assert.equal(pulse(modern,false).visibleSeconds,5);
@@ -63,6 +64,22 @@ async function main(){
   assert.equal(saved.answers.moment,draft.answers.moment);assert.equal(saved.decision,'keep');
   assert(saved.cutoffBeforeMinimumVisible);assert.equal(saved.visibleSeconds,10);
   assert.equal(saved.elapsedSeconds,180);
+
+  const card=fixture('card','card-review-visible-r46');
+  const cardWindow=study.review(card.id,[]).reviewWindow;
+  assert.equal(cardWindow.minimumSeconds,45);assert.equal(cardWindow.maximumSeconds,300);
+  pulse(card,true,{answers:{},decision:'keep'});
+  advance(5);assert.equal(pulse(card,false,{answers:{},decision:'keep'}).visibleSeconds,5);
+  advance(20);assert.equal(pulse(card,false,{answers:{},decision:'keep'}).visibleSeconds,5,'hidden card reading earns no credit');
+  pulse(card,true,{answers:{},decision:'keep'});
+  for(let i=0;i<8;i++){advance(5);pulse(card,true,{answers:{},decision:'keep'});}
+  assert.equal(study.review(card.id,[]).reviewWindow.remainingSeconds,0);
+  assert.throws(()=>study.completeReview(card.id,{stage:'S1',decision:'bypass'},[]),/请选择/);
+  study.completeReview(card.id,{stage:'S1',decision:'keep'},[]);
+  const cardSaved=study.readRecord(card.id,'review','S1');
+  assert.deepEqual(cardSaved.answers,{point:null,moment:null,response:null,later:null});
+  assert.equal(cardSaved.answersComplete,true);assert.equal(cardSaved.minimumVisibleMet,true);
+  assert.equal(cardSaved.cutoffBeforeMinimumVisible,false);assert.equal(cardSaved.helpRoundsAvailable,0);
 
   // A skipped check or a demonstration does not interrupt consecutive
   // requests for more help. Actual learner attempts do, including archived

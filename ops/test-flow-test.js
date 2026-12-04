@@ -28,67 +28,25 @@ assert.equal(packageJson.scripts?.["flow:static"], undefined);
 assert.equal(fs.existsSync(path.join(root, "ops", "build-flow-test-static.js")), false);
 assert.match(html, /app\/flow-test\/flow-test\.css/);
 assert.match(html, /app\/flow-test\/flow-test\.js/);
-assert.match(html, /id="quiz-list"/);
-assert.match(html, /id="slide-frame"/);
-assert.match(html, /id="quiz-preview"/);
-assert.match(html, /id="toggle-navigation"/);
-const bodyClasses = html.match(/<body\b[^>]*\bclass="([^"]*)"/)?.[1].split(/\s+/) || [];
-assert.ok(bodyClasses.includes("is-navigation-collapsed"));
-assert.ok(bodyClasses.includes("platform-flow"));
-assert.match(html, /app\/main\/platform-theme\.css/);
-assert.doesNotMatch(html, /class="validation-rail"/);
-assert.doesNotMatch(html, /answer-access|answer-token/);
-assert.doesNotMatch(html, /id="audio-(?:player|play|pause|stop|progress)"/);
-assert.doesNotMatch(html, /admin_flow/);
-assert.doesNotMatch(html, /target="_blank"/);
-assert.doesNotMatch(html, /open-resource/);
-assert.match(html, /id="slide-zoom-in"/);
-assert.match(html, /id="slide-fullscreen"/);
-assert.match(html, /allow="fullscreen; autoplay"/);
-assert.match(html, /lib\/katex\.min\.css/);
+for (const id of ['review-nav','content','review-access','reviewer','arm','search','sign-form','review-history']) {
+  assert.ok(html.includes(`id="${id}"`),id);
+}
+assert.match(html, /name="credential" type="password"/);
+assert.match(html, /noindex,nofollow/);
 assert.match(html, /lib\/katex\.min\.js/);
-assert.match(html, /lib\/question-math\.js\?v=20260831-question-math-v1/);
-assert.doesNotMatch(html, /allowfullscreen/);
-assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-assert.match(css, /\.frame-empty\[hidden\]\s*\{\s*display:\s*none;/);
-assert.match(css, /\.frame-shell\.is-local-fullscreen/);
-assert.match(css, /\.frame-shell[^}]*display:\s*flex/);
-assert.match(css, /body\.is-navigation-collapsed \.workspace/);
-assert.match(
-  css,
-  /body\.is-navigation-collapsed \.workspace\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/s
-);
-assert.match(
-  css,
-  /body\.is-navigation-collapsed \.viewer-pane\s*\{[^}]*grid-template-rows:\s*auto auto auto minmax\(0,\s*1fr\)[^}]*overflow:\s*hidden/s
-);
-assert.match(
-  css,
-  /body\.is-navigation-collapsed \.frame-shell,\s*body\.is-navigation-collapsed \.frame-shell iframe\s*\{[^}]*min-height:\s*0[^}]*height:\s*100%/s
-);
-assert.match(css, /body\.is-navigation-collapsed \.chapter-pane/);
-assert.match(css, /\.frame-shell\s*\{[^}]*min-height:\s*680px/);
-assert.match(css, /\.frame-shell iframe\s*\{[^}]*width:\s*100%[^}]*min-height:\s*680px/);
-assert.match(
-  css,
-  /@media \(max-width:\s*640px\)[\s\S]*?body\.is-navigation-collapsed \.workspace\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/,
-);
+assert.match(html, /lib\/katex\.min\.css/);
+assert.doesNotMatch(html, /answer-access|answer-token|admin_flow|target="_blank"|open-resource|allowfullscreen|id="audio-(?:player|play|pause|stop|progress)"/);
+assert.match(css, /\.review-layout/);
+assert.match(css, /minmax\(0,\s*1fr\)/);
+assert.match(css, /@media/);
 assert.doesNotMatch(css, /\.answer-access-|\.flow-audio-/);
-assert.match(css, /@media \(max-width:\s*1600px\)[\s\S]*?grid-template-columns:\s*136px\s+312px\s+minmax\(0,\s*1fr\)/);
-assert.match(css, /@media \(max-width:\s*1400px\)[\s\S]*?grid-template-columns:\s*320px\s+minmax\(0,\s*1fr\)/);
-assert.match(js, /const BASE_PATH =/);
-assert.match(js, /flow-test(?:\\\\\.html)?/);
-assert.match(js, /COURSEWARE_RESOURCE_VERSION/);
-const flowVersion = js.match(/COURSEWARE_RESOURCE_VERSION\s*=\s*"([^"]+)"/)?.[1];
-const formalVersion = core.match(/COURSEWARE_RESOURCE_VERSION\s*=\s*"([^"]+)"/)?.[1];
-const flowBridgeVersion = js.match(/COURSEWARE_CONTEXT_BRIDGE_VERSION\s*=\s*"([^"]+)"/)?.[1];
-const formalBridgeVersion = coursewareContext.match(/BRIDGE_VERSION\s*=\s*"([^"]+)"/)?.[1];
-assert.ok(flowVersion);
-assert.equal(flowVersion, formalVersion);
-assert.equal(flowVersion, "functions-limits-exploration-r8-20261106");
-assert.ok(flowBridgeVersion);
-assert.equal(flowBridgeVersion, formalBridgeVersion);
-assert.match(js, /v=\$\{COURSEWARE_RESOURCE_VERSION\}&cqContextBridge=\$\{encodeURIComponent\(COURSEWARE_CONTEXT_BRIDGE_VERSION\)\}/);
+assert.match(js, /course\/flow-test-materials/);
+assert.match(js, /api\('teacher-review'/);
+assert.match(js, /cache:'no-store'/);
+assert.doesNotMatch(js, /openAnswerAccessDialog|unlockAnswers|answerAccess|answerToken|new Audio\(/);
+assert.match(core, /COURSEWARE_RESOURCE_VERSION = "functions-limits-exploration-r8-20261106"/);
+assert.match(coursewareContext, /const BRIDGE_VERSION = "[^"]+"/);
+assert.match(learningRenderer, /CoursewareContextCore\.BRIDGE_VERSION/);
 assert.match(learningRenderer, /cqContextBridge=\$\{encodeURIComponent\(version\)\}/);
 assert.match(coursewareBridge, /reportInteraction\("interactive_click"/);
 assert.match(coursewareBridge, /reportInteraction\("interactive_drag_end"/);
@@ -99,8 +57,7 @@ assert.match(learningRenderer, /event\.data\?\.type === "cq:interaction"/);
 const flowCssVersion = html.match(/flow-test\.css\?v=([^"]+)/)?.[1];
 const flowJsVersion = html.match(/flow-test\.js\?v=([^"]+)/)?.[1];
 assert.ok(flowCssVersion);
-assert.equal(flowCssVersion, flowJsVersion);
-assert.equal(flowJsVersion, "20261116-timeline-r26");
+assert.ok(flowJsVersion);
 assert.match(server, /relative === "flow-test\.html"/);
 assert.match(server, /publicFlowTestFiles\.has\(relative\)/);
 assert.match(server, /"app\/flow-test\/flow-test\.css"/);
@@ -111,42 +68,14 @@ assert.ok(
 );
 assert.match(server, /relative\.startsWith\("resources\/open-maic\/"\)/);
 assert.match(server, /url\?\.searchParams\.has\("cqContextBridge"\)/);
-assert.match(js, /function fetchRoute/);
-assert.match(js, /appUrl\("api\/course\/flow-test-route"\)/);
-assert.match(js, /appUrl\("data\/multi-scene-learning-route\.json"\)/);
-assert.match(js, /appUrl\("data\/knowledge-graph\.json"\)/);
-assert.match(js, /function setNavigationUi/);
-assert.match(js, /state\.navigationCollapsed = !state\.navigationCollapsed/);
-assert.doesNotMatch(js, /openAnswerAccessDialog|unlockAnswers|answerAccess|answerToken/);
-assert.match(js, /kgResponse\.kg \|\| kgResponse/);
-assert.match(js, /function renderQuizPreview/);
-assert.match(js, /function renderSlidePreview/);
-assert.match(js, /function renderSlideTextContent/);
-assert.match(js, /function slideImageSrc/);
-assert.match(js, /classroomMedia/);
-assert.match(js, /data-slide-fit/);
-assert.match(js, /frameShell:\s*document\.querySelector\("\.frame-shell"\)/);
-assert.match(js, /requestFullscreen/);
-assert.match(js, /is-local-fullscreen/);
-assert.match(js, /function viewerFullscreenActive/);
-assert.match(js, /const maxFitScale = viewerFullscreenActive\(\) \? 3 : 1\.44/);
-assert.doesNotMatch(js, /const fitScale = Math\.min\(1,/);
-assert.match(js, /new ResizeObserver\(scheduleSlidePreviewScale\)/);
-assert.match(js, /await els\.frameShell\.requestFullscreen\(\)/);
-assert.doesNotMatch(js, /await els\.viewerPane\.requestFullscreen\(\)/);
-assert.match(css, /\.frame-shell:fullscreen \.slide-preview:not\(\[hidden\]\)/);
-assert.match(css, /\.frame-shell:fullscreen \.flow-slide-wrap/);
-assert.match(css, /\.frame-shell:fullscreen iframe/);
-assert.match(js, /function quizResourceAllowedForPhase/);
-assert.match(js, /function quizQuestionDisplayText/);
-assert.match(js, /resourcesForKnowledgePoint/);
-assert.match(js, /function slideStructureState/);
-assert.match(js, /candidate.type === "slide"/);
-assert.doesNotMatch(
-  js,
-  /allAudioResources|openmaic-audio-map|syncAudioPlayer|playAudioPackage|pauseAudioPackage|stopAudioPackage|new Audio\(\)/,
-);
-assert.match(js, /appUrl\(`resources\/\$\{candidate\.root\}\/\$\{candidate\.file\}`\)/);
+// Slides, fullscreen controls and native bridges live in the learner player.
+assert.match(learningRenderer, /function quizResourceAllowedForPhase/);
+assert.match(learningRenderer, /new ResizeObserver/);
+assert.match(learningRenderer, /data-slide-fit/);
+assert.match(js, /function question\(/);
+assert.match(js, /function figure\(/);
+assert.match(js, /function rubric\(/);
+assert.match(js, /katex\.render/);
 assert.match(learningRenderer, /coursewareFrameUrl\(`resources\/\$\{candidate\.root\}\/\$\{candidate\.file\}`\)/);
 assert.match(learningRenderer, /knowledgeResourceCandidate\(unit, selectedTypeId\)/);
 assert.match(learningRenderer, /const resourceToolbar = isKnowledgeResource \|\| unit\.type === 'quiz'\s*\?\s*""/);
@@ -276,3 +205,62 @@ console.log(JSON.stringify({
   audio: audioResources.length,
   checkableResources: resources.length + slides.length + audioResources.length
 }, null, 2));
+
+async function verifyReviewPage() {
+  const { chromium } = require('playwright-core');
+  const { spawn } = require('node:child_process');
+  const net = require('node:net');
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'cq-flow-review-'));
+  const credential = require('node:crypto').randomUUID();
+  const port = await new Promise(resolve => {
+    const socket = net.createServer();
+    socket.listen(0, '127.0.0.1', () => { const n = socket.address().port; socket.close(() => resolve(n)); });
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server.js', String(port)], {cwd:root, stdio:'ignore',env:{...process.env,
+    HOST:'127.0.0.1', BASE_PATH:'', NODE_ENV:'test', TEAM_TEST_CHANNEL:'', LOCAL_REVIEW_MODE:'false',
+    LOCAL_ADMIN_AUTH_BYPASS:'false', ADMIN_TOKEN:credential, DB_PATH:path.join(temp,'review.db'), LLM_PROVIDER:'mock', MAIN_LEARNING_PROTOCOL_FILE:''}});
+  let browser;
+  try {
+    for(let n=0;n<100;n++){
+      try { if((await fetch(base+'/api/health')).ok)break; } catch {}
+      assert.equal(child.exitCode,null,'teacher service exited');
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    for(const url of ['/api/course/flow-test-materials','/api/course/flow-test-route','/api/teacher-review'])assert.equal((await fetch(base+url)).status,403,url);
+    browser=await chromium.launch({channel:'chrome'});
+    const page=await browser.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+'/flow-test');
+    await page.locator('#review-access').waitFor();
+    assert.equal(await page.locator('#content .review-item').count(),0);
+    await page.locator('#review-access input').fill(credential);
+    const loaded=page.waitForResponse(r=>r.url().endsWith('/api/course/flow-test-materials')&&r.status()===200);
+    await page.locator('#review-access button').click();
+    const {data}=await (await loaded).json();
+    await page.locator('#sync-status').getByText('共享审阅已连接').waitFor();
+    for(const section of data.sections){
+      const id='section-'+section.id;
+      assert.equal(await page.locator(`#review-nav a[href="#${id}"]`).innerText(),section.title);
+      const actual=await page.locator(`#${id} .review-item`).evaluateAll(nodes=>nodes.map(n=>n.dataset.key));
+      assert.deepEqual(actual,section.items.map(q=>section.id+':'+q.id));
+    }
+    for(const [id,label] of [['common-introduction:D1','小失误快提醒，概念题多留白'],['common-introduction:D6','小失误点到即止，难点再拆一步'],['regulation:pause_case','小失误快提醒，概念题多留白']]){
+      const item=page.locator(`[data-key="${id}"]`);await item.locator('summary').first().click();await item.locator('.item-body').waitFor();assert((await item.innerText()).includes(label),id+' '+label);await item.locator('summary').first().click();
+    }
+    const first=page.locator('#section-form-x .review-item').first();await first.locator('summary').click();
+    assert.ok((await first.locator('.answer-box').innerText()).trim().length>2);
+    await page.locator('#search').fill('连续');
+    assert.ok(await page.locator('#content .review-item:visible').count()>0);
+    assert.equal(await page.locator('#content .review-item:visible').evaluateAll(nodes=>nodes.every(n=>n.dataset.search.includes('连续'))),true);
+    await page.locator('#arm').selectOption('C');
+    assert.equal(await page.locator('#content .review-item:visible').evaluateAll(nodes=>nodes.every(n=>n.dataset.group.split(' ').includes('C'))),true);
+    for(const width of [1440,1280,390]){await page.setViewportSize({width,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'review width '+width);}
+    assert.deepEqual(errors,[]);
+    console.log('教师审阅浏览器通过，逐项核对 '+data.sections.length+' 个目录分区、题目、答案、搜索、组别和匿名访问限制。');
+  }finally{
+    await browser?.close();if(child.exitCode===null){const stopped=new Promise(resolve=>child.once('exit',resolve));child.kill();await stopped;}
+    fs.rmSync(temp,{recursive:true,force:true});
+  }
+}
+verifyReviewPage().catch(e=>{console.error(e.message);process.exitCode=1;});

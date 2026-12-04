@@ -12,7 +12,11 @@ assert.equal(legacy.surveys.find(q=>q.id==='pa_verify_habit').allowNotApplicable
 assert.equal(r26.surveys.length,50);assert.equal(r26.pilotOnlySurveys.length,2);
 assert.equal(r26.onboardingChecks.length,2);
 assert.match(r26.onboardingChecks.find(q=>q.id==='operation_help_entry').text,/怎样找到知点/,'r26 wording remains frozen');
-assert.equal(latest.version,'three-arm-measures-functions-r43-20261129');
+assert.equal(latest.version,'three-arm-measures-functions-r45');
+for(const code of ['B10','B11','B12']){
+  assert.equal(latest.surveys.find(q=>q.code===code).allowNotApplicable,undefined);
+  assert.equal(registry.forVersion('three-arm-measures-functions-r43-20261129').surveys.find(q=>q.code===code).notApplicableValue,'unknown');
+}
 assert.equal(latest.surveys.length,54);assert.equal(latest.pilotOnlySurveys.length,0);
 assert.equal(latest.surveys.filter(q=>q.time==='前测前').length,17);
 for(const [arm,count]of [['A',26],['B',27],['C',27]])assert.equal(latest.surveys.filter(q=>q.time==='即时后测后'&&q.appliesTo.includes(arm)).length,count);

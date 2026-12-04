@@ -307,7 +307,7 @@ function buildFixtures() {
   const fixture = buildFixtures();
   const analysis = analyze(packageOf(fixture.rows, fixture.participants));
   const primary = analysis.primary;
-  assert.equal(primary.fitted, true);
+  assert.equal(primary.fitted, true,JSON.stringify(primary));
   assert.equal(primary.observations, 36);
   assert.equal(primary.students, 6);
   assert.equal(primary.knowledgePoints, 6);

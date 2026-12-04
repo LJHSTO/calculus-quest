@@ -63,7 +63,10 @@
     const label=document.querySelector('[data-original-core-status][data-original-core-unit="'+CSS.escape(unit.id)+'"]')||host?.querySelector('[data-original-core-status]');
     if(host?.dataset.originalCoreTask!==unit.id||!label)return;
     const summary=originalResult(unit),scene=contract.originalScenes[unit.id];
-    if(summary?.completed||isComplete(unit)){label.textContent='本节互动已完成，可以进入检测。';label.dataset.done='true';}
+    if(summary?.completed||isComplete(unit)){
+      label.textContent=summary?.correct===false?'已提交全部必做步骤。可以再试，也可以进入检测。':'本节互动已完成，可以进入检测。';
+      label.dataset.done='true';
+    }
     else if(originalSceneVersion(unit)===contract.originalVersion){
       const total=contract.requiredOriginalStages[unit.id]?.length||1;
       label.textContent='已提交 '+(summary?.stageCount||0)+' / '+total+' 项';

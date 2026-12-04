@@ -137,6 +137,8 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  const calibration = event.target.closest('[data-calibration]');
+  if(calibration){chooseFirstLessonCalibration(calibration);return;}
   const quizPathAction = event.target.closest("[data-quiz-path-action]");
   if (quizPathAction) {
     if(quizPathAction.dataset.quizPathAction==='pilot-next')window.LearnerSetup?.continueAfterPretest?.();

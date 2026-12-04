@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>本次网站全套优化总结（大白话完整版）</title>
+  <style>
+    :root {
+      --bg: #f6f8f7;
+      --card: #ffffff;
+      --ink: #1e293b;
+      --muted: #516075;
+      --accent: #0f766e;
+      --accent-soft: #e6f4f1;
+      --border: #dce5e2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 18px 64px;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    main { max-width: 900px; margin: 0 auto; display: grid; gap: 20px; }
+    .hero, section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 26px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .hero { border-left: 6px solid var(--accent); }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    h2 { margin: 0 0 12px; font-size: 20px; color: var(--accent); }
+    p { margin: 6px 0 10px; }
+    .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+    .link-card {
+      display: block;
+      text-decoration: none;
+      color: var(--ink);
+      background: #f9fbfa;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      transition: border-color .15s, background .15s;
+    }
+    .link-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .link-card strong { display: block; color: var(--accent); font-size: 16px; margin-bottom: 4px; }
+    .link-card span { display: block; font-size: 13px; color: var(--muted); }
+    ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+    li strong { color: #0f172a; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <h1>本次微积分主动助教网站全套优化总结</h1>
+      <p>所有修改都留在你电脑本地，未推送到线上，也完整保护了你原有的研究数据与数据库。本地测试网站已经重启为最新版，如果网页还开着，刷新一下就能直接体验全部最新改动。</p>
+      <div class="badge-row">
+        <span class="badge">216 种配置组合（D1 / D6 精细分化）</span>
+        <span class="badge">讲义久停（75s / 120s）也会主动温和提醒</span>
+        <span class="badge">预设提问秒发秒回 + 面板重新排版</span>
+        <span class="badge">4 阶段调参轨迹 + B 组因果回顾</span>
+        <span class="badge">29 项独立核验测试全通过</span>
+      </div>
+    </header>
+
+    <section>
+      <h2>一、点开就能测的本地入口</h2>
+      <div class="links">
+        <a class="link-card" href="http://127.0.0.1:8786/calculus_quest/team-test" target="_blank">
+          <strong>1. 团队内测总入口（推荐先点）</strong>
+          <span>可生成新测试账号按真实实验顺序从头走通，也可切换自由审阅。</span>
+        </a>
+        <a class="link-card" href="http://127.0.0.1:8787/calculus_quest/?study=B" target="_blank">
+          <strong>2. B 组自由跳关入口</strong>
+          <span>顶部带跳转工具栏，可直达帮助设置、第 1–6 课、中段/终局回顾、后测与三天后任务。</span>
+        </a>
+        <a class="link-card" href="http://127.0.0.1:8786/calculus_quest/flow-test" target="_blank">
+          <strong>3. 老师全流程审阅页</strong>
+          <span>集中查看并搜索 6 节课、小测题、前后测与全部配置和问卷条目。</span>
+        </a>
+        <a class="link-card" href="http://127.0.0.1:8786/calculus_quest/three-arm-admin" target="_blank">
+          <strong>4. 数据管理与导出后台</strong>
+          <span>查看 A / B / C 三组过程记录、设置变更轨迹并导出分析数据。</span>
+        </a>
+      </div>
+    </section>
+
+    <section>
+      <h2>二、6 项设置与主动提醒机制大升级（精准解决论文研究缺口）</h2>
+      <ul>
+        <li><strong>「提醒灵敏度（D1）」与「后续方式（D6）」双双扩成 3 项（共 216 种组合）</strong>：D1 新增“小失误快提醒，概念题多留白”（代入算错或读图漏看立刻温和点醒；概念推理首次先留空间自己想，连续受阻再介入）；D6 新增“小失误点到即止，难点再拆一步”（算错细节提示一次后收住追问按钮、方便回去自改；概念难点继续保留拆步骤/看例子快捷入口）。A 组默认与旧记录 100% 兼容。</li>
+        <li><strong>顺着看讲义停留过久，知点也会主动柔和切入</strong>：正常阅读讲义单页停满 75 秒（谨慎档 120 秒），或者做题受挫后回看讲义 / 前后反复翻页后停满 45 秒（谨慎档 75 秒），且当前没有在滑动页面，知点就会直接在讲义页询问要不要用一个简单例子或小步骤顺一遍，不再要求必须先前做错测验。</li>
+        <li><strong>修掉“越犹豫滚屏改字、越等不到提醒”的盲区</strong>：哪怕学生在互动关里一直滚鼠标或反复涂改数字迟迟没交，只要停在同一步无进展满 90 秒（谨慎档 150 秒）且停手满 6–8 秒不打断输入，知点就会适时出现轻声搭把手。</li>
+        <li><strong>把死板秒表与前端 10 分钟锁死改成“懂学习节律的动态冷却”</strong>：清掉前端残留的 10 分钟硬锁定；做完当前关进入下一小关或切换学习场景时自动解冻冷却；点“我先自己试”后会留足安静期并等新尝试记录才再考虑提醒，连拒两次自动退避；顺畅过关的同学收到拓展反思邀请的窗口也放宽到 60 秒，避免全程零互动。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>三、「知点」交互面板、预设提问与对话体验优化</h2>
+      <ul>
+        <li><strong>点预设问题立刻发出并把回复留在视线内</strong>：修好了以前部分预设问题“点了像没发/回复躲在下方看不见”的问题。现在点击“从一个问题开始”“换一种解释”“出一道小题”或错题/邀请上的选项，马上出现你的问题、等待状态“知点正在回应…”，收到后与问题上下紧挨展示（仅“用一句话复述”保留让你自己改写后再发）。</li>
+        <li><strong>想按步拆解或看例子，当轮立刻照办</strong>：点“拆成小步骤”即刻给出分步指引，点“看个简单数字例子对照”即刻给出另一组简单数字例子再拉回眼前这步，不改掉你平时的偏好默认值。</li>
+        <li><strong>介入面板重新排版、桌面手机都顺眼</strong>：邀请卡让主按钮“请知点点拨一下”独占首行，“我先自己试”和“稍后再看”在次行等宽对齐；帮助面板按“最新提问 → 知点回复 → 追问输入框 → 下一步操作 → 折叠历史”顺序排列，桌面独立检查居中，手机切换栏不遮标题。</li>
+        <li><strong>绝不漏答案、不复读、全站话术人话化</strong>：互动没完成前硬问答案只带看卡点不剧透；接话自然不复读也不误伤大模型好回答；小图标拖完不再弹回；误按 Esc 关闭设置先二次确认；去掉全部防御性免责黑话，后台空记录显示“未作答 / 未记录 / —”不再出现 null。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>四、调参时机升级与 B / C / A 组回顾面板联动</h2>
+      <ul>
+        <li><strong>从 2 个节点升级成 4 个自然的回顾与调参时机</strong>：在“开局初配”和“第 3 课中段回顾重配”之外，新增了第 1 课测完后的<strong>非强制首课体感微调卡</strong>（觉得顺手可直接跳过继续第 2 课，觉得别扭立刻微调）和第 6 课测完的<strong>终局两阶段总回顾与下一章理想设置</strong>，方便留下完整的调节变化轨迹。</li>
+        <li><strong>B 组关联回顾面板全面同步且严格防答案污染</strong>：B 组回顾现在能精准点明新选项与错因类型（计算核对 / 概念难点 / 讲义停留 / 同关停滞）和多轮设置记录，始终聚焦在“设置怎么影响了学习体验”的因果关系上，绝不借机复述微积分标准答案或推导；C 组与 A 组继续保持干净的平铺统计。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>五、6 节微积分互动课件改好了什么</h2>
+      <ul>
+        <li><strong>去掉超纲内容、对齐音画字幕</strong>：清掉硬塞进 6 节课里的 ε-δ 弹窗与多余计分框；精简第 4 课补充讲义并对齐三段中文配音与屏幕文字；清理全部 6 份修订课件的超纲术语。</li>
+        <li><strong>进度清楚、只摆错因事实把对话留给知点</strong>：每关加齐进度提示，第 2 课补齐“空心圈 vs 实心点”三关练习；提交错误时客观指出哪里没对上、不直接透题，让知点顺理成章接住引导。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>六、全套实测结果（放心可用）</h2>
+      <ul>
+        <li>在最终构建版本上，<strong>29 项独立核验测试全部退出码 0 通过</strong>：覆盖 216 种配置契约、大小失误与概念留白分流、讲义 75s/120s 及 45s/75s 停留实测触发、犹豫滚屏检测、动态冷却、预设提问即时回复与多视口排版、A/B/C 三组完整学习流程与 72h 延迟/导出、<code>/flow-test</code> 全览页及管理后台布局检查。</li>
+        <li>原有研究目录、迁移数据与既有数据库零修改，全部临时调试目录已清理完毕。</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

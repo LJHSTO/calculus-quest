@@ -401,7 +401,7 @@
 .core-learning-workspace .lesson-step-card:hover { background: #f5f4fc; }
 @media (max-width: 1180px) {
   #learn-view .core-learning-workspace .player { padding-bottom: 16px; }
-  .core-learning-workspace .workspace-mobile-nav { position: sticky; top: var(--learning-header-height, 64px); z-index: 30; }
+  .core-learning-workspace .workspace-mobile-nav { position: sticky; top: var(--learning-header-block-size, 64px); z-index: 30; }
   .core-learning-workspace .player-actions #workspace-tools-toggle { display: none; }
   .core-learning-workspace .player-top { min-height: 52px; }
   .core-learning-workspace .workspace-canvas-toolbar .multi-scene-scene-option { min-height: 52px !important; height: auto !important; }

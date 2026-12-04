@@ -1320,11 +1320,11 @@ function queueLearningSnapshot(reason = "state_change") {
 }
 
 async function performLearningSnapshotSync(reason = "manual") {
-  if (!isSignedIn() || !learningSnapshotReady || learningSnapshotSyncPaused) return;
+  if (!isSignedIn() || !learningSnapshotReady || learningSnapshotSyncPaused) return false;
   const session = learningSession();
   const snapshot = learningSnapshot();
   const snapshotJson = snapshotContentJson(snapshot);
-  if (reason === "state_change" && snapshotJson === lastSnapshotJson) return;
+  if (reason === "state_change" && snapshotJson === lastSnapshotJson) return true;
   try {
     const payload = await apiRequest("/api/learning/snapshot", {
       token: state.authToken,
@@ -1333,7 +1333,7 @@ async function performLearningSnapshotSync(reason = "manual") {
       reason,
       snapshot
     }, { timeoutMs: 15000 });
-    if (!learningSessionIsCurrent(session)) return;
+    if (!learningSessionIsCurrent(session)) return false;
     setLearningSnapshotVersion(payload);
     for (const [key, draft] of Object.entries(state.quizDraftRecovery || {})) {
       if (JSON.stringify(snapshot.quizDrafts[key]) === JSON.stringify(draft.value)) {
@@ -1349,8 +1349,9 @@ async function performLearningSnapshotSync(reason = "manual") {
     learningSnapshotRetryAttempt = 0;
     learningSnapshotSyncError = "";
     renderLearningSyncStatus();
+    return true;
   } catch (error) {
-    if (!learningSessionIsCurrent(session)) return;
+    if (!learningSessionIsCurrent(session)) return false;
     if (
       error.code === "snapshot_generation_conflict"
       || error.code === "snapshot_revision_conflict"
@@ -1359,7 +1360,7 @@ async function performLearningSnapshotSync(reason = "manual") {
       preserveLearningConflict(error.code);
       try {
         await hydrateLearningState({ replace: true });
-        if (!learningSessionIsCurrent(session)) return;
+        if (!learningSessionIsCurrent(session)) return false;
         learningSnapshotSyncError = "另一页面或学习重置更新了记录。本页未同步内容已保留，请核对后继续。";
       } catch {
         if (!learningSessionIsCurrent(session)) return;
@@ -1371,6 +1372,7 @@ async function performLearningSnapshotSync(reason = "manual") {
     }
     renderLearningSyncStatus();
     console.warn("Learning snapshot sync failed:", error.message);
+    return false;
   }
 }
 

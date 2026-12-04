@@ -1,0 +1,131 @@
+{
+  "reviewDate": "2026-11-16",
+  "version": "three-arm-measures-functions-r26-20261116",
+  "sourceDigest": "402c8f8e1b4152be16e2373e4a6aedc5be5cfc04548adeaf4329b3e73f7c358f",
+  "counts": {
+    "mathematics": 50,
+    "forms": {
+      "X": 12,
+      "Y": 12
+    },
+    "formative": 12,
+    "retention": 8,
+    "nearTransfer": 6,
+    "generalChecks": 48,
+    "targetedChecks": 48,
+    "checkVersions": 96,
+    "regulationBehavior": 2,
+    "regulationScenario": 2,
+    "regulationMathQuestions": 4,
+    "surveyDefinitions": 50,
+    "pilotSurveyDefinitions": 2,
+    "onboardingChecks": 2,
+    "baseline": 18,
+    "finalA": 24,
+    "finalBC": 27,
+    "knowledgePoints": 6,
+    "interactiveCourseware": 24,
+    "uniqueEmbeddedFigureFiles": 34
+  },
+  "documentQA": {
+    "protocol": {
+      "pages": 17,
+      "blankPages": [],
+      "outOfBounds": [],
+      "replacementCharacters": 0,
+      "missingTitles": []
+    },
+    "materials": {
+      "pages": 141,
+      "blankPages": [],
+      "outOfBounds": [],
+      "replacementCharacters": 0,
+      "missingIds": []
+    },
+    "relatedAudits": [
+      {
+        "file": "experiment-task-audit.html",
+        "title": "实验团队任务逐项核查",
+        "available": true,
+        "sha256": "70262897f39c21249a2a5ac96cccebc32187f262ed329c8aca0afd831a0b7dc4"
+      },
+      {
+        "file": "website-task-audit.html",
+        "title": "网站问题逐项核查",
+        "available": true,
+        "sha256": "004d9c03789c57404ea9e4a84f6601e774cbec43bf641081b424d14acbd9eb41"
+      }
+    ]
+  },
+  "visualQA": {
+    "protocol": "17 pages rendered with the bundled LibreOffice renderer and individually inspected at full size. Final timing/check metadata and historical-versus-pilot corrections re-rendered; affected pages 4, 5, 10 and 12 re-inspected.",
+    "materials": "All 141 page images inspected in page overviews; changed questionnaires, common introduction, operational checks and pilot content enlarged. Course-card pagination corrected and pages 125-141 re-rendered and inspected; final pilot scoring clarification inspected on page 140 at 110 dpi."
+  },
+  "browserQA": {
+    "errors": [],
+    "math": 50,
+    "checks": 96,
+    "surveys": 50,
+    "pilotSurveys": 2,
+    "onboardingChecks": 2,
+    "imagesLoaded": true,
+    "reviewPersistence": true,
+    "searchWorks": true
+  },
+  "sourceChecks": [
+    "r26 measurement contract passed: legacy version retained, formal/pilot separation, unchanged need/efficacy items, applicability/NA and frozen-snapshot lookup",
+    "Generator answer-key, rubric-total and resource-existence assertions passed",
+    "Current analysis-r26 schema and manipulationRows contract checked against implementation; R template updated without fabricating results"
+  ],
+  "limits": [
+    "Teacher content approval, adult-novice cognitive interviews, timed pilot, form equivalence and construct-validation evidence remain pending.",
+    "R template was reviewed but not executed; no R runtime or formal scored data were used.",
+    "Technical QA does not establish efficacy or trial readiness.",
+    "Historical r19 day-0 scenario records support independent rating and final-score freezing in admin. The two r26 pilot-only scenarios are review/pilot materials without dedicated online response storage; independently score and preserve pilot responses offline, outside formal data.",
+    "Password-free management does not isolate rater permissions; real independent blinding requires an organized workflow.",
+    "Configuration creditedMs estimates observed visible sessions, not attention. Interrupted/open windows are not complete configuration costs. Onboarding records first/last responses, attempts and completion, but no reliable duration.",
+    "Recruitment, consent signatures, tester training, human rating agreement, sample-size/missing-data preregistration, real pilots and complete paper literature/system-design writing are human execution tasks, not completed by software changes."
+  ],
+  "files": {
+    "experiment-review.docx": {
+      "bytes": 52138,
+      "sha256": "bc22b677adbd73ee7663e434f145345fdb0e5b242c2c56b939090763756d5c54"
+    },
+    "experiment-review.html": {
+      "bytes": 33529,
+      "sha256": "f4002ae52245f842cb1e0ca1fa36704a3046f68aa8597578b642ca3cd0a5546b"
+    },
+    "materials-review.pdf": {
+      "bytes": 2727823,
+      "sha256": "261ee4d0779b966ad6568ec29bf3de88f1d87ddb306c9db483d9939e7b14d7ce"
+    },
+    "materials-review.html": {
+      "bytes": 442424,
+      "sha256": "fbcc637d80e179798569e5db00ffb52c62ea3b6e85cf494f5fa808b722f187f4"
+    },
+    "analysis-template.R": {
+      "bytes": 10942,
+      "sha256": "f2cbc9d83eb6209ea1b781ad2869a8ed4f8803ad20f48286b28a94a2e0355930"
+    },
+    "materials-snapshot.json": {
+      "bytes": 409788,
+      "sha256": "cecf8bf3206665fc59b2dcf0f721698c24bc1f8b6dc4c8d0df2c01f36da0ee69"
+    },
+    "protocol-content.json": {
+      "bytes": 32951,
+      "sha256": "cfe2f3563bec86cccc7a615e118442504589a28601937f83082cd216d27d6b46"
+    },
+    "manifest.json": {
+      "bytes": 6467,
+      "sha256": "5b0e5aa129438097567d70fbfa50d93304007da681ffaa3109b4a4e869d38484"
+    },
+    "experiment-task-audit.html": {
+      "bytes": 10326,
+      "sha256": "70262897f39c21249a2a5ac96cccebc32187f262ed329c8aca0afd831a0b7dc4"
+    },
+    "website-task-audit.html": {
+      "bytes": 72310,
+      "sha256": "004d9c03789c57404ea9e4a84f6601e774cbec43bf641081b424d14acbd9eb41"
+    }
+  }
+}

@@ -2023,7 +2023,7 @@ function agenticGuardNavigation(targetUnitId, { allowPrevious = false, silent = 
   const pendingCheck = globalThis.KnowledgeAssistant?.pendingIndependentCheck?.();
   if (pendingCheck && targetUnitId !== pendingCheck.unitId) {
     if (!silent) {
-      addLog('独立检查中，请先完成或选择“暂不检查”，再切换学习内容。');
+      addLog('提交答案或结束这道检查后，就可以切换学习内容。');
       globalThis.KnowledgeAssistant?.resumeIndependentCheck?.()?.catch?.(() => {});
     }
     return false;

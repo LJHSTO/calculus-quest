@@ -1523,10 +1523,10 @@ body:has(#lossChart):has(#controls-panel):has(#gameCanvas) #lossChart {
     <div class="hud-item">
       <span class="hud-icon">🏆</span>
       <span>得分：</span>
-      <span class="hud-value" id="score-display">0</span>
+      <span class="hud-value" id="score-display" hidden>0</span>
     </div>
     <div class="hud-item">
-      <span class="level-badge" id="level-display">第 1 关</span>
+      <span class="level-badge" id="level-display" data-task-progress>第 1 关</span>
     </div>
     <div class="hud-item">
       <span class="hud-icon">📊</span>
@@ -1805,11 +1805,11 @@ document.addEventListener('DOMContentLoaded', function() {
   ];
 
   const achievements = [
-    { id: "first_solve", name: "初次破解“, desc: ”完成第一关", icon: "🔓" },
-    { id: "speedster", name: "闪电手“, desc: ”在30秒内破解机器", icon: "⚡" },
-    { id: "perfect", name: "完美推理“, desc: ”一次就猜对规则", icon: "🎯" },
-    { id: "evidence_master", name: "证据大师“, desc: ”收集满5条证据", icon: "📋" },
-    { id: "all_clear", name: "全部破解“, desc: ”完成所有关卡", icon: "🏆" }
+    { id: "first_solve", name: "初次破解", desc: "完成第一关", icon: "🔓" },
+    { id: "speedster", name: "闪电手", desc: "在30秒内破解机器", icon: "⚡" },
+    { id: "perfect", name: "完美推理", desc: "一次就猜对规则", icon: "🎯" },
+    { id: "evidence_master", name: "证据大师", desc: "收集满5条证据", icon: "📋" },
+    { id: "all_clear", name: "全部破解", desc: "完成所有关卡", icon: "🏆" }
   ];
 
   // ============ CANVAS SETUP ============
@@ -1971,7 +1971,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function updateHUD() {
     const level = levels[gameState.currentLevel - 1];
     document.getElementById('score-display').textContent = gameState.totalScore;
-    document.getElementById('level-display').textContent = '第 ' + gameState.currentLevel + ' 关';
+    document.getElementById('level-display').textContent = '第 ' + gameState.currentLevel + ' / ' + levels.length + ' 关 · 收集输入输出，拼出规则后提交';
     document.getElementById('evidence-count').textContent = gameState.evidencePairs.length + '/' + gameState.maxEvidence;
     
     const pct = Math.min(100, (gameState.evidencePairs.length / gameState.maxEvidence) * 100);
@@ -2233,6 +2233,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Check against all evidence
     let allCorrect = true;
     let wrongCount = 0;
+    let firstMismatch;
     
     for (const pair of gameState.evidencePairs) {
       let result;
@@ -2246,6 +2247,7 @@ document.addEventListener('DOMContentLoaded', function() {
       if (result !== pair.y) {
         allCorrect = false;
         wrongCount++;
+        firstMismatch ??= pair;
       }
     }
     
@@ -2263,7 +2265,7 @@ document.addEventListener('DOMContentLoaded', function() {
       setFeedback('⚠️ 还没有证据！先收集一些输入输出对吧！', 'error');
     } else {
       // FAILURE
-      setFeedback('❌ 规则不对！用 x=' + gameState.evidencePairs[0].x + ' 试试，结果应该是 ' + gameState.evidencePairs[0].y + '，但你的规则算出来不是这个。再想想！', 'error');
+      setFeedback('在输入 '+firstMismatch.x+' 这一行，你拼出的规则和机器的输出还没对上。先用这一行核对运算。', 'error');
       
       // Shake the rule builder
       const builder = document.getElementById('rule-slots');

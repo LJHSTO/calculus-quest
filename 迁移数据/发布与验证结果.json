@@ -1,0 +1,50 @@
+{
+  "日期": "2026-11-15",
+  "代码提交": "42cc51bf66b436db36b62d883cf391d6f153aea6",
+  "正式网站": "https://edu-foundation.ecnu.edu.cn/calculus_quest/",
+  "版本": "2.0.0-functions-limits-20261115-42cc51b",
+  "既有数据": {
+    "tables": 60,
+    "rows": 83851,
+    "preserved": true
+  },
+  "服务器核验": {
+    "passed": true,
+    "version": "2.0.0-functions-limits-20261115-42cc51b",
+    "commit": "42cc51bf66b436db36b62d883cf391d6f153aea6",
+    "runtimeValid": true,
+    "runtimeFilesVerified": 12,
+    "candidatePortClosed": true,
+    "teacherReview": "pending",
+    "reviewMinimumSeconds": 90,
+    "dailyQuota": 120,
+    "formalTotal": 0,
+    "otherServicesUnchanged": true,
+    "productionDatabasePathUnchanged": true
+  },
+  "最终候选真实模型调用次数": 4,
+  "真实模型": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "降级调用次数": 0,
+  "配置浏览器矩阵": {
+    "组合数": 96,
+    "页面未捕获异常": 0,
+    "类型": "合成工程验证"
+  },
+  "文档": {
+    "pages": 156,
+    "empty_pages": [],
+    "out_of_page": [],
+    "replacement_characters": 0,
+    "questions_exact_match": 146,
+    "survey_items_exact_match": 45,
+    "images_preserved": 36,
+    "changed_pages_since_visual_review": [
+      12,
+      13,
+      14
+    ],
+    "visually_reviewed_pages_unchanged": 153
+  },
+  "正式研究状态": "教师审核待确认；本轮没有真人学习效果验证",
+  "HTML报告检查": "结构与本地链接通过；浏览器安全策略禁止file协议，未作浏览器视觉预览"
+}

@@ -288,7 +288,10 @@
   noticeStatus.className = 'workspace-support-status';
   noticeStatus.setAttribute('role','status');
   noticeStatus.setAttribute('aria-live','polite');
-  $('.classroom-footer').append(noticeStatus,supportNotice);
+  const manualHelp=document.createElement('button');
+  manualHelp.type='button';manualHelp.className='button soft';manualHelp.hidden=true;manualHelp.textContent='向知点求助';
+  manualHelp.addEventListener('click',()=>global.SupportCycleUI?.openManual());
+  $('.classroom-footer').append(noticeStatus,supportNotice,manualHelp);
   let pendingSnapshot = null;
   let announcedHelp="";
   let collapsedHelpId="";
@@ -318,8 +321,13 @@
       if(full&&!full.contains(node))return false;
       const rect=node.getBoundingClientRect();
       if(rect.width<=0||rect.height<=0)return false;
-      const width=Math.max(0,Math.min(innerWidth,rect.right)-Math.max(0,rect.left));
-      const height=Math.max(0,Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top));
+      let left=Math.max(0,rect.left),right=Math.min(innerWidth,rect.right),top=Math.max(0,rect.top),bottom=Math.min(innerHeight,rect.bottom);
+      for(let p=node.parentElement;p&&p!==document.body;p=p.parentElement){
+        const style=getComputedStyle(p),bounds=p.getBoundingClientRect();
+        if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,bounds.left);right=Math.min(right,bounds.right);}
+        if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,bounds.top);bottom=Math.min(bottom,bounds.bottom);}
+      }
+      const width=Math.max(0,right-left),height=Math.max(0,bottom-top);
       return width*height/(rect.width*rect.height)>=.5;
     });
     const nextHidden=!supportNotice.textContent||visible;
@@ -339,6 +347,7 @@
     supportLayoutDeferred=false;
     const eligible=next?.signedIn&&next.active&&!next.locked&&(next.unitType==='knowledge'||next.unitType==='quiz'&&next.quizSubmitted)&&(next.taskReady!==false||next.surfaceReady);
     const cycle=next?.supportCycle;
+    manualHelp.hidden=!global.SupportCycleUI?.canOpenManual(next)||Boolean(global.SupportCycleUI?.manualOpen(next));
     // Research probes have their own compact entry and dialog.
     const checking=eligible&&(next.check||cycle?.status==='awaiting_check');
     const inquiry=eligible&&cycle?.status==='awaiting_confirmation'&&!global.SupportCycleUI?.deferInquiry(cycle);
@@ -352,7 +361,7 @@
       if(!toolsCollapsed)setToolsCollapsed(true,false,false);
       if(compactWorkspace()&&shell.dataset.workspacePane==='assistant')setMobilePane('course');
     }
-    const label=checking?'继续独立检查':inquiry?'知点想帮你':support?'查看知点的帮助':'';
+    const label=checking?'继续独立检查':inquiry?'知点想帮你':support||sidebarHelp?'查看知点的帮助':'';
     if(supportNotice.textContent!==label){supportNotice.textContent=label;noticeStatus.textContent=label;}
     const full=document.fullscreenElement||document.querySelector('.is-local-fullscreen-target');
     if(full&&full!==document.documentElement&&!full.contains(supportNotice)&&label){
@@ -505,7 +514,7 @@
       note.id = 'independent-navigation-note';
       const text = document.createElement('span');
       text.setAttribute('role', 'status');
-      text.textContent = '独立检查中，完成或选择“暂不检查”后可切换学习内容。';
+      text.textContent = '提交答案或结束这道检查后，就可以继续学习。';
       const back = document.createElement('button');
       back.type = 'button';
       back.dataset.resumeIndependent = 'true';
@@ -954,7 +963,7 @@
       records.forEach(([label, value]) => {
         dl.append(textElement("dt", label), textElement("dd", value));
       });
-      panel.append(dl, textElement("p", "完成进度不是掌握程度；当前没有经校准的能力或情绪评估。", "workspace-caption"));
+      panel.append(dl, textElement("p", "这里汇总你当前的课程进度与最近测验情况，方便随时查漏补缺。", "workspace-caption"));
       if(snapshot.learningMemory){
         panel.append(textElement("h3","学习记录与复习"),textElement("p",snapshot.learningMemory.coverage,"workspace-caption"));
         for(const point of snapshot.learningMemory.points||[]){
@@ -1032,7 +1041,10 @@
     });
     // Let the existing canvas and iframe adapters recompute after revealing a pane.
     global.dispatchEvent(new CustomEvent("cq:learning-layout-change"));
-    if (changed) global.dispatchEvent(new CustomEvent("cq:classroom-surface-change", { detail: { surface: mode } }));
+    if (changed) {
+      if (unit?.id && typeof analyticsTrack === 'function') analyticsTrack('classroom_surface_enter', {unitId:unit.id,data:{sceneType:mode==='slide'?'slide':effectiveKnowledgeSceneType(unit)}});
+      global.dispatchEvent(new CustomEvent("cq:classroom-surface-change", { detail: { surface: mode } }));
+    }
     syncPlayback();
     syncFullscreenHint();
     syncKnowledgePrimaryAction();
@@ -1301,11 +1313,19 @@
     syncPlayback();
   });
   let layoutFrame = 0;
+  const appHeader = document.querySelector(".app-header");
+  function syncHeaderInset(){
+    const rect=appHeader?.getBoundingClientRect();
+    const inset=Math.max(0,Math.ceil(rect?.bottom??64))+'px';
+    const style=document.documentElement.style;
+    if(style.getPropertyValue('--learning-header-height')!==inset)style.setProperty('--learning-header-height',inset);
+    const height=Math.ceil(rect?.height??64)+'px';
+    if(style.getPropertyValue('--learning-header-block-size')!==height)style.setProperty('--learning-header-block-size',height);
+  }
   function scheduleClassroomLayout() {
     cancelAnimationFrame(layoutFrame);
     layoutFrame = requestAnimationFrame(() => {
-      const headerHeight = document.querySelector(".app-header")?.getBoundingClientRect().bottom || 64;
-      document.documentElement.style.setProperty("--learning-header-height", `${Math.ceil(Math.max(0,headerHeight))}px`);
+      syncHeaderInset();
       const viewportHeight=global.visualViewport?.height||global.innerHeight;
       document.documentElement.style.setProperty('--learning-viewport-height',`${Math.round(viewportHeight)}px`);
       const nowCompact=compactWorkspace();
@@ -1323,8 +1343,8 @@
     });
   }
   new ResizeObserver(scheduleClassroomLayout).observe($("#lesson-player"));
-  const appHeader = document.querySelector(".app-header");
   if (appHeader) new ResizeObserver(scheduleClassroomLayout).observe(appHeader);
+  global.addEventListener('scroll',syncHeaderInset,{passive:true});
   global.addEventListener('resize',scheduleClassroomLayout);
   global.visualViewport?.addEventListener('resize',scheduleClassroomLayout);
   new MutationObserver(() => {

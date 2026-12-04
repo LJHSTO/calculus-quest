@@ -4,28 +4,30 @@
   else root.LearnerPreferences = api;
 })(typeof window === 'undefined' ? globalThis : window, function () {
   'use strict';
-  const version = 'learner-preferences-20261125-v11';
+  const version = 'learner-preferences-20261203-v12';
   const dimensions = [
-    {id:'D1',title:'知点根据什么判断该出现',short:'判断依据',description:'知点会参考你的作答、实际比较和核验结果，在合适的时机提供学习支持或邀请你进一步探索。',options:[
-      ['standard','有明确线索，就考虑帮助','遇到需要核对的判断、探索中的发现，或顺利完成后的新问题时，知点可以出现。'],
-      ['cautious','等多个线索一致，再考虑帮助','知点会结合多项证据，例如最初预测、比较和核验结果，再考虑出现。']],default:'standard',preview:'一次判断有误时，第一种方式可以考虑帮助；第二种还会等待预测、操作等其他线索。'},
-    {id:'D2',title:'什么时候可以出现帮助',short:'介入时机',description:'输入、拖动和独立测验期间都会保持安静。这里决定其他学习时刻的等待方式。',options:[
-      ['boundary','等我完成当前小步','在一组观察、一次比较或提交判断结束后再出现。'],
-      ['quiet','完成小步后，少来打扰','同一知识点的普通提醒间隔至少 3 分钟。']],default:'boundary',preview:'完成比较或核验后，知点才考虑提醒。交完知识点检测后，如果出现新的错误，也可能收到针对这次作答的帮助。'},
-    {id:'D3',title:'知点先怎样帮我',short:'讲解方式',description:'选择第一次帮助的讲法。你可以只看一个线索，也可以先看步骤或相关例子，再自己完成当前任务。',options:[
-      ['hint','先给一个线索','保留更多自己尝试的空间。'],
-      ['guided','引导我想几个小步骤','用少量问题或步骤帮助我继续。'],
-      ['example','先看一个相关例子','用另一组数演示关键一步，再由我尝试当前题目。']],default:'hint',preview:'遇到极限题：可以先提醒你比较左右趋势，也可以引导你分步比较，或者先用另一组数演示。'},
-    {id:'D4',title:'帮助放在哪里',short:'提示位置',description:'选择阅读和继续当前帮助的位置。是否先征求你的同意，由下一项“帮助授权”决定。',options:[
-      ['inline','当前任务旁','在课件或题目的独立帮助区阅读。'],['compact','任务旁 · 点击展开正文'],
-      ['sidebar','对话侧栏','通过提醒打开侧栏，集中阅读和继续讨论。'],['sidebar_compact','侧栏 · 点击展开正文']],default:'inline',preview:'同一条帮助可以放在任务旁或侧栏。选择位置不会改变帮助内容，也不会代替你同意接受帮助。'},
-    {id:'D5',title:'知点可以直接提示，还是先询问我',short:'帮助授权',description:'决定知点能否直接提供提示。遇到新的辅助操作，如计算一个例子或演示一组变化，你可以逐次授权、收起或拒绝。',options:[
-      ['ask','先问我，再提供帮助','先问你要不要一起看看，点击需要后再开始讲解。演示或计算也由你确认。'],
-      ['cue','允许直接显示知识提示','按设置直接显示知识提示。若要做具体演示或计算，仍请你确认。'],
-      ['request','这次只在我求助时回应','关闭自动询问；你仍能主动向知点提问和授权辅助操作。']],default:'ask',preview:'知点可以先询问你是否需要帮助。若要计算或演示，会说明准备做什么，由你决定是否允许这一次。'},
-    {id:'D6',title:'看过帮助后，还没弄懂怎么办',short:'帮助后怎么继续',description:'选择一次提示之后的安排。无论选哪种方式，你都可以随时在输入框里提问。',options:[
-      ['stop','结束这次帮助，我先自己试','本次帮助后不接着提供第二轮；之后有新线索时，知点再判断是否询问。'],
-      ['followup','我表示仍有困难时，再帮一次','只有你反馈仍有困难并选择继续，才提供一次补充帮助；未选择继续，就不补充第二轮。']],default:'followup',preview:'例如：你看过“比较左右趋势”的提示，仍然不理解。选择再帮一次后，你可以请求一个更具体的提示；选择先自己试，则结束本轮帮助。两者都不会自动发跨天消息。'}
+    {id:'D1',title:'做题卡住或看讲义停顿时，知点在什么情况下提醒你？',short:'提醒灵敏度',description:'决定知点在什么情况下主动提醒你。',options:[
+      ['standard','有明确线索就提醒','一旦某一步提交出错，或在同一页讲义、题目停顿较久，知点就温和提醒你。'],
+      ['selective','小失误快提醒，概念题多留白','代入算错、看漏条件或讲义久停时及时点醒你；遇到概念推理判断时，先留一次机会让你自己想。'],
+      ['cautious','多次受阻再提醒','不管哪类问题，都先留足自己思考和尝试的空间；连续出错或长时间卡住没进展时再提醒你。']],default:'standard',preview:'知点会根据你选择的提醒灵敏度，在遇到困难线索时出现。'},
+    {id:'D2',title:'知点在什么时候出现最不打断你？',short:'出现时机',description:'做题输入、拖动图像和独立测验时都会保持安静，你可以决定平时何时提醒。',options:[
+      ['boundary','做完一小步再提醒','等你点完提交或看完当前这一小步，再在空档处提醒你。'],
+      ['quiet','隔一段时间再提醒','两次主动提醒之间多留一些安静时间，减少连续打扰。']],default:'boundary',preview:'知点会在你完成眼前的小步后提醒你。'},
+    {id:'D3',title:'知点先怎样帮我？',short:'讲解深浅',description:'选择知点第一次帮助你的讲法。',options:[
+      ['hint','给一条关键线索','只点出关键方向，把推理留给你自己完成。'],
+      ['guided','拆成小步骤引导','把难点拆成一两步小问题，带你顺着想清楚。'],
+      ['example','先看一个直观例子','先用另一个简单例子演示一遍，再回到当前题目试一试。']],default:'hint',preview:'你可以选择先看线索、小步骤或直观例子。'},
+    {id:'D4',title:'帮助显示在哪里？',short:'显示位置',description:'选择帮助在当前题目旁还是右侧助教栏显示。',options:[
+      ['inline','任务旁并排','直接显示在当前题目或课件右侧，边看题边对照。'],['compact','任务旁 · 点击展开正文'],
+      ['sidebar','右侧助教栏','收在右侧助教栏里，需要时集中阅读和连续对话。'],['sidebar_compact','侧栏 · 点击展开正文']],default:'inline',preview:'你可以在题目旁或右侧助教栏阅读帮助。'},
+    {id:'D5',title:'知点先问我，还是直接给提示？',short:'帮助授权',description:'决定知点如何开始帮助你。',options:[
+      ['ask','先询问我，同意后再展开讲解','知点先轻轻问一句要不要帮忙，你点头后才展开讲解；演示或计算也会先征求你的同意。'],
+      ['cue','直接显示简短提示','发现卡点时直接显示一条简短提示，你可以接着追问，也可以随时收起。'],
+      ['request','只在我主动求助时出现','知点只在你主动提问时回应。']],default:'ask',preview:'知点会按你的选择开始帮助。'},
+    {id:'D6',title:'看完一次帮助后，怎样继续？',short:'后续方式',description:'选择看完提示后的安排。',options:[
+      ['stop','看一次后先自己试','每次看完一条提示就先收住，留给你独立尝试；有需要随时可以主动再问。'],
+      ['adaptive','小失误点到即止，难点再拆一步','核对计算或读图细节时点醒即止；遇到概念和思路难点还没懂时，保留继续拆解或看例子的快捷追问。'],
+      ['followup','还没懂时再帮我一次','看完一次提示后保留“再拆细一点 / 看个简单例子”快捷跟进，方便把卡点一步步理顺。']],default:'followup',preview:'你可以看完提示后自己试，也可以请知点再讲一步。'}
   ];
   const reasons = [['fit','适合我平时的学习方式'],['independence','想保留自己思考的空间'],['support','希望卡住时更容易得到支持'],['focus','希望减少打断或操作负担'],['try','不确定，先试用这个选择'],['default','先使用默认设置'],['other','其他原因'],['decline','暂不说明理由']];
   const dimensionReasons={
@@ -37,12 +39,12 @@
     D6:[['try_after','看过提示后想先独立尝试'],['continue_help','担心一次提示仍然不够'],['control_end','希望由我决定这次帮助何时结束']]
   };
   const previews={
-    D1:{standard:'知点可以根据明确的错误、预测与观察的差异，或完成任务后自然产生的新问题，考虑是否出现。是否先询问，由“行为授权”设置决定。',cautious:'知点会结合独立的预测、比较或核验等多项证据。例如一次答错时还会参考探索中是否出现其他困难线索。你也可以主动提问。'},
-    D2:{boundary:'完成小步后再提醒，普通提醒至少间隔 1 分钟。新的连续错误或刚提交的检测错题可更早收到帮助。选“我先自己试”后，同一知识点至少 2 分钟内不再询问。',quiet:'完成小步后再提醒，同一知识点的普通提醒至少间隔 3 分钟。刚提交的检测出现错题时，知点仍可根据你的设置提供帮助。选“我先自己试”后，同一知识点至少 3 分钟内不再询问。'},
-    D3:{hint:'先提供一个概念线索，例如“先分别看左右两边趋向哪里”。确认还需要帮助后，可逐步增加到小步骤提示。',guided:'先将当前困难拆成少量小步骤，例如先看左侧，再看右侧。每看完一步，你可以继续讨论或回到题目尝试。',example:'先用一个相关例子演示其中一步，再回到当前任务试一试。'},
-    D4:{inline:'在当前课件或题目旁阅读提示并直接回复。本轮帮助结束后，可以从侧栏发起新的提问。提示不覆盖图形和答题控件。',compact:'出现帮助时先看到可展开的小提示，点击后阅读正文。没有展开时，只记作提示已出现，不记作你已阅读正文。',sidebar:'出现帮助时，通过可见提醒打开侧栏阅读。课件仍留在主区域。'},
-    D5:{ask:'先问你是否需要帮助，确认后再显示提示。若提供额外的计算或演示，先说明具体操作，等你同意再进行。',cue:'直接显示你选择的线索、小步骤或相关例子；额外的计算或演示仍需你授权。你随时可以结束本轮帮助。',request:'普通学习中关闭自动询问，仅在你主动向知点提问时回应。此项不作为本轮实验组的常规选择，实验中仍可暂停帮助或退出。'},
-    D6:{stop:'看完这次提示后，先回到题目自己试。之后出现新的困难线索时，知点再判断是否提醒。',followup:'看完提示仍不理解时，点击“还没弄懂，再讲一步”，可以再获得一次补充帮助。看完后由你决定继续尝试或结束讨论。'}
+    D1:{standard:'一旦提交出错或在同一页讲义、题目停顿较久，知点就温和提醒你。',selective:'算错或读图看漏时及时提醒。概念判断先自己再试一次，看讲义停久了也可以一起梳理。',cautious:'知点会等到连续出错或明显卡住时再提醒你。'},
+    D2:{boundary:'完成当前小步后，知点会在空档处提醒你。',quiet:'两次主动提醒之间会多留一些安静时间。'},
+    D3:{hint:'只点出关键方向，把推理留给你自己完成。',guided:'把难点拆成一两步小问题，带你顺着想清楚。',example:'先用另一个简单例子演示一遍，再回到当前题目试一试。'},
+    D4:{inline:'直接显示在当前题目或课件旁边。',compact:'点开后可在任务旁阅读完整帮助。',sidebar:'收在右侧助教栏里，需要时集中阅读和对话。'},
+    D5:{ask:'知点先问你要不要帮忙，同意后再展开讲解。',cue:'发现卡点时直接显示一条简短提示。',request:'知点只在你主动提问时回应。'},
+    D6:{stop:'看完一条提示就先收住，留给你独立尝试。',adaptive:'小失误先回去核对，遇到难点可以再拆一步或看个例子。',followup:'看完提示还没懂，可以再拆细一点或看个简单例子。'}
   };
   // Retain legacy values for reading historical records; new choices use two locations.
   const optionsFor=(id,experimental=false)=>dimensions.find(d=>d.id===id).options.filter(o=>!(experimental&&id==='D5'&&o[0]==='request')&&!(id==='D4'&&o[0].includes('compact')));
@@ -65,13 +67,13 @@
     return choices;
   };
   const previewFor=(id,value)=>previews[id]?.[value]||dimensions.find(d=>d.id===id).preview;
-  const configurationPolicy={version:'context-edits-20261027-v2',editing:'before_learning_or_after_submitted_formative',rehearsalEditing:'knowledge_units_with_assessment_and_support_protection',experimentalD5:['ask','cue'],defaultRationale:'当前设置：完成一个小步骤后先询问你，在任务旁给一个线索；如果仍有困难，可以再请求一次帮助。你可以按自己的习惯调整。',defaultProvenance:'designer_selected_not_empirically_optimal'};
+  const configurationPolicy={version:'context-edits-20261203-v3',studyWindows:['initial_configuration','first_lesson_calibration','stage_review_configuration','final_review_configuration'],editing:'before_learning_or_after_submitted_formative',rehearsalEditing:'knowledge_units_with_assessment_and_support_protection',experimentalD5:['ask','cue'],defaultRationale:'默认会在小步骤后先询问你，在任务旁给出线索；仍有困难时可以再请知点帮一次。',defaultProvenance:'designer_selected_not_empirically_optimal'};
   const defaults = () => Object.fromEntries(dimensions.map(d=>[d.id,{value:d.default,reason:'',note:''}]));
   function validate(input,context={}) {
     if(!input || typeof input!=='object' || Array.isArray(input) || Object.keys(input).some(k=>!dimensions.some(d=>d.id===k))) throw new Error('请完成六项学习偏好');
     return Object.fromEntries(dimensions.map(d=>{
       const a=input[d.id];
-      if(context.experimental&&d.id==='D5'&&a?.value==='request')throw new Error('本轮实验组须保留主动帮助；仍可拒绝、暂停或退出预试');
+      if(context.experimental&&d.id==='D5'&&a?.value==='request')throw new Error('请选择先询问或直接显示提示');
       if(!a || !d.options.some(o=>o[0]===a.value) || !allReasonsFor(d.id).some(r=>r[0]===a.reason))throw new Error('请选择'+d.short+'及选择理由');
       if(typeof a.note!=='string'||a.note.length>500)throw new Error('补充说明请控制在500字内');
       if(a.reason==='other'&&!a.note.trim())throw new Error('选择其他原因时，请补充说明');
@@ -80,12 +82,17 @@
   }
   function profile(answers,base) {
     const a=validate(answers),p={...base,proactivity:'adaptive',supportGoal:'auto',supportStrategy:'auto',timingMode:'adaptive',ttlSeconds:900,cooldownSeconds:600,representationSwitch:false,reviewAfterHours:24};
-    Object.assign(p,a.D1.value==='cautious'?{helpNeed:.8,minimumEvidenceFamilies:2}:{helpNeed:.7,minimumEvidenceFamilies:1});
+    Object.assign(p, {
+      standard:{helpNeed:.70,minimumEvidenceFamilies:1,interventionFocus:'balanced'},
+      selective:{helpNeed:.72,minimumEvidenceFamilies:1,interventionFocus:'slip_first'},
+      cautious:{helpNeed:.80,minimumEvidenceFamilies:2,interventionFocus:'cautious_all'}
+    }[a.D1.value]);
     p.boundaryOnly=true;p.cooldownSeconds=a.D2.value==='quiet'?180:60;p.interruptibility=.75;p.uncertainty=.3;
     Object.assign(p,({hint:{initialSupportLevel:'L2',maxSupportLevel:'L3',supportDose:'brief'},guided:{initialSupportLevel:'L3',maxSupportLevel:'L5',supportDose:'guided'},example:{initialSupportLevel:'L5',maxSupportLevel:'L5',supportDose:'guided'}})[a.D3.value]);
     const display=displayParts(a.D4.value);p.placement=display.placement;p.presentationFormat=display.format;
     p.authorityLevel=a.D5.value==='cue'?'A2':'A1';p.supportInquiryEnabled=a.D5.value==='ask';if(a.D5.value==='request')p.proactivity='reactive';
-    p.supportFollowups=a.D6.value==='followup'?1:0;p.maxEscalations=a.D6.value==='followup'?1:0;
+    p.followupPolicy=({stop:'none',adaptive:'adaptive',followup:'always'})[a.D6.value];
+    p.supportFollowups=p.maxEscalations=p.followupPolicy==='none'?0:1;
     return p;
   }
   const surveys={
@@ -118,13 +125,19 @@
     const draft=Object.fromEntries(dimensions.map(d=>[d.id,{value:answers?.[d.id]?.value||d.default,reason:'default',note:''}]));
     const p=profile(draft,{});
     return [
-      ['D1',p.minimumEvidenceFamilies===2?'等待至少两类一致的困难线索':'有明确困难线索时考虑帮助'],
-      ['D2',draft.D2.value==='quiet'?'同一知识点的普通提醒至少间隔 3 分钟；刚提交的检测错题可更早收到帮助':'普通提醒至少间隔 1 分钟；新的连续错误或刚提交的检测错题可更早收到帮助'],
-      ['D3',({L2:'先给一个概念线索',L3:'先给少量引导步骤',L5:'先给一个局部示例'})[p.initialSupportLevel]],
-      ['D4',p.placement==='inline'?'在当前任务旁阅读；不覆盖操作区':'通过提醒打开侧栏'],
-      ['D5',p.proactivity==='reactive'?'只回应你的主动求助':p.supportInquiryEnabled?'先确认是否需要帮助；每次演示或计算另行授权':'可直接显示知识提示；每次演示或计算另行授权'],
-      ['D6',p.supportFollowups?'你表示仍有困难并选择继续后，再补充一次':'结束本轮帮助，留给你独立尝试']
+      ['D1',({balanced:'提交出错或在讲义、题目停顿较久时提醒',slip_first:'小失误快提醒，概念判断先留一次机会',cautious_all:'连续出错或长时间没进展时提醒'})[p.interventionFocus]],
+      ['D2',draft.D2.value==='quiet'?'两次主动提醒之间多留安静时间':'完成当前小步后在空档处提醒'],
+      ['D3',({L2:'给一条关键线索',L3:'拆成小步骤引导',L5:'先看一个直观例子'})[p.initialSupportLevel]],
+      ['D4',p.placement==='inline'?'在当前题目或课件旁显示':'收在右侧助教栏里'],
+      ['D5',p.proactivity==='reactive'?'只在你主动求助时出现':p.supportInquiryEnabled?'先询问你，再展开讲解':'直接显示简短提示'],
+      ['D6',({none:'看完提示后先自己试',adaptive:'小失误点到即止，难点可以再拆一步',always:'看完提示可以再拆一步或看个例子'})[p.followupPolicy]]
     ];
   }
-  return {version,dimensions,reasons,defaults,validate,profile,surveys,instrument,scoreSurvey,optionsFor,reasonsFor,reasonLabel,previewFor,behaviorSummary,configurationPolicy,displayParts,displayValue};
+  const windowLabels={rehearsal_configuration:'体验设置',common_baseline:'共同默认设置',initial_configuration:'开局设置',first_lesson_calibration:'首课微调',stage_review_configuration:'中段调整',final_review_configuration:'终局设定'};
+  const focusLabels={slip:'计算或读图细节',concept:'概念推理',dwell:'阅读或操作停顿',review:'检测回顾',enrichment:'拓展与反思'};
+  const reasonLabels={selective_concept_space_reserved:'概念题先留一次尝试机会',slide_dwell_reading_pause:'在同一页讲义停留较久',unproductive_stage_dwell:'反复操作后仍停在同一步',verified_slide_dwell:'讲义停顿已核实',stage_progression_unlocked:'新一步已有新的学习线索',declined_stage_waiting_for_attempt:'学生选择先试，等下一次作答'};
+  function planLabels(plan, choices=dimensions) {
+    return Object.entries(plan||{}).map(([id,value])=>{const d=choices.find(d=>d.id===id);return [d?.short||d?.label||id,d?.options.find(o=>o[0]===value)?.[1]||'未记录'];});
+  }
+  return {version,windowLabels,focusLabels,reasonLabels,planLabels,dimensions,reasons,defaults,validate,profile,surveys,instrument,scoreSurvey,optionsFor,reasonsFor,reasonLabel,previewFor,behaviorSummary,configurationPolicy,displayParts,displayValue};
 });

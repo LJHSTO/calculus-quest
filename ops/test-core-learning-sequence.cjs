@@ -68,9 +68,9 @@ async function main(){
         await pet.click();assert.equal(await pet.getAttribute('aria-expanded'),'true');
         await tour.getByRole('button',{name:'我先自己试',exact:true}).click();
         await tour.getByRole('button',{name:'重新看看演示',exact:true}).click();
-        await tour.getByRole('button',{name:'请知点讲一下',exact:true}).click();
-        await tour.getByRole('button',{name:'回到当前任务',exact:true}).click();
-        await tour.getByRole('button',{name:'独立检验',exact:true}).click();
+        await tour.getByRole('button',{name:'请知点点拨一下',exact:true}).click();
+        await tour.getByRole('button',{name:'回到题目自己试',exact:true}).click();
+        await tour.getByRole('button',{name:'用一道题独立检验',exact:true}).click();
         assert.match(await tour.locator('.guide-help-copy').innerText(),/自己作答/);
       }
       if(step==='confirm'){
