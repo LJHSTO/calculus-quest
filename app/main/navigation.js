@@ -384,7 +384,7 @@ async function completeAndAdvanceCurrentUnit(event) {
     await window.KnowledgeAssistant.resumeIndependentCheck?.();
     return false;
   }
-  if(globalThis.StudyEntry&&(unit.type==='knowledge'||unit.assessmentPhase==='formative')){
+  if((globalThis.StudyEntry&&(unit.type==='knowledge'||unit.assessmentPhase==='formative'))||typeof requiredFormativeAfter==='function'&&requiredFormativeAfter(unit.id)){
     const path=ensureAgenticPath();path.pendingPlan=null;path.pendingAt='';state.pendingKnowledgeTransition=null;
   }
 
@@ -458,6 +458,13 @@ async function completeAndAdvanceCurrentUnit(event) {
       ? agenticCompletionCta(unit)
       : null;
     if (completionCta?.disabled) return false;
+
+    const formative = typeof requiredFormativeAfter === 'function' ? requiredFormativeAfter(unit.id) : null;
+    if (formative) {
+      if (completeCurrentUnit() === false) return false;
+      agenticUnlockUnit(formative.id, 'study_linear_progress');
+      return await agenticOpenUnit(formative.id, {source:'completion'}) === true;
+    }
 
     const wasCompleted = state.completed.includes(unit.id);
     let nextFromCompletion = null;

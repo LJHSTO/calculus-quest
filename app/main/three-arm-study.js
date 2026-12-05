@@ -123,10 +123,11 @@
     if(showWithdrawal())return;
     const window=global.StudyStages.reviewWindow(run,state.submittedQuizzes,typeof currentUnitId==='string'?currentUnitId:'');
     if(global.KnowledgeAssistant?.pendingIndependentCheck?.()){
-      const d=modal('先处理尚未完成的检查');d.append(el('p','这道独立检查还没有提交。可以返回继续，也可以明确选择暂不检查。'),
-        button('返回独立检查',async()=>{d.close();await global.KnowledgeAssistant.resumeIndependentCheck();}),
-        button('暂不检查，查看学习回顾',async()=>{await global.KnowledgeAssistant.skipPendingIndependentCheck();d.close();await openReview();}),
-        button('返回学习',()=>d.close()));await show();return;
+      const d=modal('先处理尚未完成的检查'),actions=el('div');actions.className='guide-paired-actions';
+      const resume=button('先完成这道 30 秒小题（推荐）',async()=>{d.close();await global.KnowledgeAssistant.resumeIndependentCheck();});
+      resume.className='button primary';
+      actions.append(resume,button('明确跳过本次检查，直接看回顾',async()=>{await global.KnowledgeAssistant.skipPendingIndependentCheck();d.close();await openReview();}));
+      d.append(actions,button('返回学习',()=>d.close()));await show();return;
     }
     if(!window.allowed&&!global.LOCAL_REVIEW){syncReview();const d=modal('继续完成本阶段');d.append(el('p',window.message),button('返回学习',()=>d.close()));await show();return;}
     const controller=new AbortController();
@@ -596,11 +597,11 @@
     const answers=history.at(-1)?.answers||{},value=id=>answers[id]?.value;
     const declines=rounds.filter(r=>['declined','postponed'].includes(r.response)).length;
     let insight='回想最近一次提醒，你当时想继续自己试，还是想听知点再讲一步？';
-    if(total>0&&correct<total&&value('D1')==='cautious'&&proactiveCount<=1)insight='小测里还有没弄清的地方，可以试试“有明确线索就提醒”，让知点在下一阶段更早陪你看清卡点。';
+    if(total>0&&correct<total&&value('D1')==='cautious'&&proactiveCount<=1)insight='回想检测里遇到的卡点。下次碰到类似困难时，你希望更早收到提醒，还是继续留时间自己核对？';
     else if(declines>=2&&(value('D2')==='boundary'||value('D5')==='cue'))insight='你有几次选择先自己试。下次可以把两次提醒隔久一点，给自己多留些时间。';
     else if(value('D3')==='hint'&&rounds.some(r=>r.response==='accepted')&&(correct<total||rounds.some(r=>r.check==='incorrect')))insight='关键线索之后还有值得再练的地方，可以试试“拆成小步骤引导”或“先看一个直观例子”。';
-    if(value('D1')==='selective')insight='你选了小失误快提醒、概念先留白。算错或看漏时可以马上核对，概念判断先自己再试一次。';
-    if(value('D6')==='adaptive')insight+=' 小失误点到即止，遇到难点可以再拆一步。';
+    if(value('D1')==='selective')insight='你选了“留步自查”。第一次出错时先自己核对，再错或停留较久时会收到提醒。';
+    if(value('D6')==='adaptive')insight+=' 你选了“按需追问”。想听下一层点拨时，可点“还没懂”。';
     const selectiveRounds=rounds.filter(r=>r.initiator!=='learner' && global.ReviewEvidence.configurationAt(r,history)?.answers?.D1?.value==='selective');
     const seenFocus=['slip','concept','dwell'].map(focus=>[focus,selectiveRounds.filter(r=>r.errorFocus===focus).length]).filter(([,n])=>n);
     if(seenFocus.length)insight+=' 选用这个提醒节奏时，你遇到过'+seenFocus.map(([focus,n])=>`${n} 次${focusLabels[focus]}提醒`).join('、')+'。';

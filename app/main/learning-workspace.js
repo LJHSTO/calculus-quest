@@ -698,7 +698,7 @@
     if(!finishedBefore&&coreLearningTaskEnabled(unit)&&global.CoreLearningActivity?.canContinue(unit)===false){
       return {kind:'settle_core_help',label:'正在整理本次互动记录…',disabled:true};
     }
-    const next = hasCommonTableTask(unit) ? '进入本节检测 · 先读数表' : '完成学习，进入检测';
+    const next = !submitted && !global.LOCAL_REVIEW ? '进入本节检测' : hasCommonTableTask(unit) ? '进入本节检测 · 先读数表' : '完成学习，进入检测';
     return { kind: 'complete', label: finishedBefore ? '继续下一节' : next, disabled: false };
   }
 
@@ -1075,7 +1075,15 @@
     // Let the existing canvas and iframe adapters recompute after revealing a pane.
     global.dispatchEvent(new CustomEvent("cq:learning-layout-change"));
     if (changed) {
-      if (unit?.id && typeof analyticsTrack === 'function') analyticsTrack('classroom_surface_enter', {unitId:unit.id,data:{sceneType:mode==='slide'?'slide':effectiveKnowledgeSceneType(unit)}});
+      if (unit?.id && typeof analyticsTrack === 'function') {
+        const data={sceneType:mode==='slide'?'slide':effectiveKnowledgeSceneType(unit)};
+        if(mode==='slide'){
+          const slides=unit.scene?.content?.knowledgePoint?.slide;
+          data.page=Number($('.multi-scene-slide-panel [data-openmaic-page]')?.dataset.openmaicPage)||1;
+          data.readingMetadata=global.ProactiveTiming?.slideMetadata(slides?.pages?.[data.page-1]||(data.page===1?slides?.canvas:null));
+        }else data.taskReading=true;
+        analyticsTrack('classroom_surface_enter',{unitId:unit.id,data});
+      }
       global.dispatchEvent(new CustomEvent("cq:classroom-surface-change", { detail: { surface: mode } }));
     }
     syncPlayback();

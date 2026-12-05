@@ -1160,7 +1160,8 @@ body[data-core-table-v2] #core-sample-status .sample-slot small{font-size:11px;f
 body[data-core-table-v2] #table-options [data-extra-function]{display:none!important}
 body[data-core-table-v2] #controls{scroll-padding-top:64px}
 body[data-core-table-v2] #table-auto-title{display:none!important}
-</style><script src="../../主动探索证据/native-task-observation.js"></script></head>
+</style><script src="../../主动探索证据/native-task-observation.js"></script><script src="../../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 <script type="application/json" id="widget-config">
 {
@@ -1238,7 +1239,7 @@ body[data-core-table-v2] #table-auto-title{display:none!important}
       <div id="core-sample-status" role="status" hidden></div>
       <div id="core-point-question" hidden>
         <label for="core-point-change">如果只规定目标点的输出等于 −1，附近的规则不变，趋近值会怎样？</label>
-        <select id="core-point-change"><option value="">请选择</option><option value="unchanged">趋近值保持不变</option><option value="new_point">趋近值也变成 −1</option><option value="uncertain">根据现有观察无法判断</option></select>
+        <select id="core-point-change" data-seeded-options="table-point-change"><option value="">请选择</option><option value="unchanged">附近读数仍趋向同一个数</option><option value="new_point">附近读数将改为趋向 −1</option><option value="uncertain">需要重新观察才知道趋势</option></select>
       </div>
       <label for="prediction-input">输出趋近值</label>
       <div class="prediction-input-row"><input type="number" id="prediction-input" step="any" required aria-describedby="prediction-help"><button type="submit">提交判断</button></div>
@@ -1363,6 +1364,18 @@ const state = {
 };
 const deeperTableCore=new URLSearchParams(location.search).get('cqCoreScene')==='openmaic-core-v2';
 const pointChangeInput=document.getElementById('core-point-change');
+let trendSubmitted=false;
+function syncSplitTable(){
+  if(!CQCoursewareOptions.active)return;
+  pointChangeInput.parentElement.hidden=!trendSubmitted;
+  pointChangeInput.parentElement.style.display=trendSubmitted?'':'none';
+  pointChangeInput.required=trendSubmitted;
+  const input=document.getElementById('prediction-input');
+  input.readOnly=trendSubmitted;
+  document.querySelector('#prediction-panel button[type="submit"]').textContent=trendSubmitted?'提交点值判断':'提交趋近值';
+  CQCoursewareOptions.enter(trendSubmitted?'point_change':'trend');
+}
+window.addEventListener('DOMContentLoaded',()=>syncSplitTable());
 if(deeperTableCore){
   document.body.dataset.coreTableV2='true';
   document.getElementById('prediction-help').textContent='拖动 x，从目标点的左侧和右侧分别取一条较远（距离 0.5–1）和一条较近（距离不超过 0.25）的记录，再根据数表判断。';
@@ -1381,7 +1394,7 @@ function syncCoreTableSamples(){
   const samples=coreTableSamples(),labels=['左侧较远','左侧较近','右侧较远','右侧较近'];
   const progress=document.getElementById('table-task-progress');
   progress.hidden=false;
-  progress.textContent=state.predictionChecked?'两步已完成 ✓':samples.every(Boolean)?'当前第 2 / 2 步 · 填趋势，选改点后的判断，再提交':'当前第 1 / 2 步 · 左右各取一个远点和一个近点';
+  progress.textContent=state.predictionChecked?'判断已完成 ✓':trendSubmitted?'判断只改变点值的影响':samples.every(Boolean)?'根据数表提交趋近值':'左右各取一个远点和一个近点';
   const host=document.getElementById('core-sample-status'),code=samples.map(s=>s?`${s.x}:${s.fx}`:'-').join('|');
   if(host.dataset.samples===code)return;host.dataset.samples=code;
   const heading=document.createElement('strong');heading.className='sample-heading';heading.textContent='已记录 '+samples.filter(Boolean).length+'/4 组取样';
@@ -1836,6 +1849,7 @@ function showPrediction(checked, feedback='') {
   if(deeperTableCore)syncCoreTableSamples();
 }
 function addRecord() {
+  if(CQCoursewareOptions.active)CQCoursewareOptions.enter(trendSubmitted?'point_change':'trend');
   const fn = functions[state.funcIndex];
   const fVal = fn.fn(state.xPosition);
   if (isNaN(fVal) || !isFinite(fVal)) return;
@@ -1993,6 +2007,7 @@ function resetSimulation() {
   state.lastFVal = null;
   state.initialPrediction = null;
   state.predictionChecked = false;
+  trendSubmitted=false;syncSplitTable();
   state.evidenceLevel = 0;
 
   if (state.autoStepTimer) {
@@ -2046,6 +2061,7 @@ function selectFunction(index) {
   state.lastFVal = null;
   state.initialPrediction = null;
   state.predictionChecked = false;
+  trendSubmitted=false;syncSplitTable();
   state.ended = false;
   state.running = false;
 
@@ -2095,11 +2111,18 @@ document.getElementById('prediction-panel').addEventListener('submit',event=>{
     showPrediction(false,'从目标点左、右两侧各取一个距离不超过 1 的数，再提交你的判断。');
     return;
   }
-  const correct=Math.abs(value-fn.limit)<(deeperTableCore?1e-6:1e-9)&&(!deeperTableCore||pointChangeInput.value==='unchanged');
-  state.predictionChecked=correct;
+  const split=CQCoursewareOptions.active,checkPart=trendSubmitted?'point_change':'trend';
+  const numericCorrect=Math.abs(value-fn.limit)<(deeperTableCore?1e-6:1e-9);
+  const correct=split?(trendSubmitted?pointChangeInput.value==='unchanged':numericCorrect):numericCorrect&&(!deeperTableCore||pointChangeInput.value==='unchanged');
+  state.predictionChecked=correct&&(!split||trendSubmitted);
   emitPrediction('attempt_submitted',{stage:'after_table_observations',initial_estimate:state.initialPrediction,
     has_initial_estimate:state.initialPrediction!==null,final_estimate:value,observation_count:state.records.length,correct,
-    ...(deeperTableCore?{observations:fourSamples.map(r=>({x:r.x,fx:r.fx})),point_change:pointChangeInput.value}:left&&right?{observations:[{x:left.x,fx:left.fx},{x:right.x,fx:right.fx}]}:{})});
+    ...(deeperTableCore?{observations:fourSamples.map(r=>({x:r.x,fx:r.fx})),point_change:pointChangeInput.value,...(split?{check_part:checkPart}:{})}:left&&right?{observations:[{x:left.x,fx:left.fx},{x:right.x,fx:right.fx}]}:{})});
+  if(split&&!trendSubmitted){
+    trendSubmitted=true;syncSplitTable();
+    showPrediction(false,correct?'趋近值与记录相符。接着判断改变点值的影响。':'趋近值已提交。接着判断改变点值的影响。');
+    pointChangeInput.focus();draw();return;
+  }
   const rule=['x ≠ 2 时，原式等于 x + 2','x 从左右靠近 0 时，sin(x)/x 的值都靠近 1','x ≠ 4 时，原式等于 1/(√x + 2)'][state.funcIndex];
   if(!correct)showPrediction(false,NativeTaskObservation.describe('GH-02-K01',{func_index:state.funcIndex,final_estimate:value,point_change:deeperTableCore?pointChangeInput.value:null})?.feedback||'找出离目标最近的两行，比较它们的输出。');
   else showPrediction(true,(correct?'判断正确。':'你提交的判断是 '+value+'。')+rule+'，极限为 '+fn.limit+'。');
@@ -2246,8 +2269,8 @@ syncCoreTableSamples();
 
 
 CQSimulationState.install('GH-02-K01',{
- get:()=>({funcIndex:state.funcIndex,x:state.xPosition,step:state.stepSize,records:draftTableRecords().map(r=>({x:r.x,fx:r.fx,delta:r.delta,dfx:r.dfx,student_sample:r.student_sample===true})),lastFVal:state.lastFVal,started:state.running||state.paused||state.ended,ended:state.ended,initialPrediction:state.initialPrediction,predictionChecked:state.predictionChecked,pointChange:pointChangeInput.value,predictionInput:document.getElementById('prediction-input').value.slice(0,100),predictionResult:document.getElementById('pred-result').textContent.slice(0,300)}),
- set:s=>{const num=CQSimulationState.number;if(!Number.isInteger(s.funcIndex)||!functions[s.funcIndex])return;if(state.autoStepTimer)clearInterval(state.autoStepTimer);if(state.animFrame)cancelAnimationFrame(state.animFrame);selectFunction(s.funcIndex);const fn=functions[s.funcIndex];state.xPosition=num(s.x,fn.target+1.5,fn.xMin,fn.xMax);state.targetA=fn.target;state.stepSize=num(s.step,.01,.000001,10);state.records=(Array.isArray(s.records)?s.records:[]).slice(-100).filter(r=>Number.isFinite(r.x)&&r.x>=fn.xMin&&r.x<=fn.xMax&&Number.isFinite(fn.fn(r.x))).map(r=>({x:r.x,fx:fn.fn(r.x),delta:Math.abs(r.x-fn.target),dfx:Number.isFinite(r.dfx)&&r.dfx>=0?r.dfx:null,student_sample:r.student_sample===true}));state.lastFVal=typeof s.lastFVal==='number'&&Number.isFinite(s.lastFVal)?s.lastFVal:null;state.running=false;state.paused=s.started===true;state.ended=s.ended===true;state.initialPrediction=Number.isFinite(s.initialPrediction)?s.initialPrediction:null;state.predictionChecked=s.predictionChecked===true;const tbody=document.getElementById('table-body');tbody.replaceChildren();state.records.forEach((r,i)=>{const row=document.createElement('tr');if(i>=2&&r.delta<.01)row.className='highlight-row';for(const v of [i+1,r.x.toFixed(6),r.fx.toFixed(6),r.delta.toFixed(6),r.dfx===null?'—':r.dfx.toFixed(6)]){const cell=document.createElement('td');cell.textContent=v;row.append(cell);}tbody.append(row);});setStepSize(state.stepSize);updateUI();document.getElementById('prediction-input').value=typeof s.predictionInput==='string'?s.predictionInput.slice(0,100):'';pointChangeInput.value=['unchanged','new_point','uncertain'].includes(s.pointChange)?s.pointChange:'';syncCoreTableSamples();showPrediction(state.predictionChecked,typeof s.predictionResult==='string'?s.predictionResult.slice(0,300):'');document.getElementById('main-btn').textContent=state.paused?'继续':'启动';updateStateBadge(state.ended?'reached':'idle');}
+ get:()=>({funcIndex:state.funcIndex,x:state.xPosition,step:state.stepSize,records:draftTableRecords().map(r=>({x:r.x,fx:r.fx,delta:r.delta,dfx:r.dfx,student_sample:r.student_sample===true})),lastFVal:state.lastFVal,started:state.running||state.paused||state.ended,ended:state.ended,initialPrediction:state.initialPrediction,predictionChecked:state.predictionChecked,trendSubmitted,pointChange:pointChangeInput.value,predictionInput:document.getElementById('prediction-input').value.slice(0,100),predictionResult:document.getElementById('pred-result').textContent.slice(0,300)}),
+ set:s=>{const num=CQSimulationState.number;if(!Number.isInteger(s.funcIndex)||!functions[s.funcIndex])return;if(state.autoStepTimer)clearInterval(state.autoStepTimer);if(state.animFrame)cancelAnimationFrame(state.animFrame);selectFunction(s.funcIndex);const fn=functions[s.funcIndex];state.xPosition=num(s.x,fn.target+1.5,fn.xMin,fn.xMax);state.targetA=fn.target;state.stepSize=num(s.step,.01,.000001,10);state.records=(Array.isArray(s.records)?s.records:[]).slice(-100).filter(r=>Number.isFinite(r.x)&&r.x>=fn.xMin&&r.x<=fn.xMax&&Number.isFinite(fn.fn(r.x))).map(r=>({x:r.x,fx:fn.fn(r.x),delta:Math.abs(r.x-fn.target),dfx:Number.isFinite(r.dfx)&&r.dfx>=0?r.dfx:null,student_sample:r.student_sample===true}));state.lastFVal=typeof s.lastFVal==='number'&&Number.isFinite(s.lastFVal)?s.lastFVal:null;state.running=false;state.paused=s.started===true;state.ended=s.ended===true;state.initialPrediction=Number.isFinite(s.initialPrediction)?s.initialPrediction:null;state.predictionChecked=s.predictionChecked===true;const tbody=document.getElementById('table-body');tbody.replaceChildren();state.records.forEach((r,i)=>{const row=document.createElement('tr');if(i>=2&&r.delta<.01)row.className='highlight-row';for(const v of [i+1,r.x.toFixed(6),r.fx.toFixed(6),r.delta.toFixed(6),r.dfx===null?'—':r.dfx.toFixed(6)]){const cell=document.createElement('td');cell.textContent=v;row.append(cell);}tbody.append(row);});setStepSize(state.stepSize);updateUI();document.getElementById('prediction-input').value=typeof s.predictionInput==='string'?s.predictionInput.slice(0,100):'';pointChangeInput.value=['unchanged','new_point','uncertain'].includes(s.pointChange)?s.pointChange:'';trendSubmitted=s.trendSubmitted===true||s.predictionChecked===true;syncSplitTable();syncCoreTableSamples();showPrediction(state.predictionChecked,typeof s.predictionResult==='string'?s.predictionResult.slice(0,300):'');document.getElementById('main-btn').textContent=state.paused?'继续':'启动';updateStateBadge(state.ended?'reached':'idle');}
 });
 </script>
 <script id="openmaic-audit-repair-shim-v5">

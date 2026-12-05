@@ -14,6 +14,28 @@
       cooldownMs: profile.cooldownSeconds === 180 ? 90000 : 30000
     };
   }
+  const stageReadingGraceMs=25000;
+  function slideMetadata(slide){
+    if(!slide)return null;
+    if(Number.isFinite(slide.charCount)&&Number.isFinite(slide.formulaCount))return {charCount:slide.charCount,formulaCount:slide.formulaCount};
+    if(!Array.isArray(slide.elements))return null;
+    let charCount=0,formulaCount=0;
+    for(const element of slide.elements){
+      if(['latex','formula','equation'].includes(element.type)){formulaCount++;continue;}
+      const texts=[element.content,element.text?.content,...(Array.isArray(element.data)?element.data.flatMap(row=>Array.isArray(row)?row.map(cell=>cell?.text):[]):[])];
+      for(const text of texts){
+        if(typeof text!=='string')continue;
+        const plain=text.replace(/<[^>]*>/g,'').replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g,()=>{formulaCount++;return '';});
+        charCount+=Array.from(plain.replace(/\s/g,'')).length;
+      }
+    }
+    return charCount||formulaCount?{charCount,formulaCount}:null;
+  }
+  function readingThresholdMs(config,metadata,shortened=false){
+    if(Number.isFinite(metadata?.charCount)&&metadata.charCount>=0&&Number.isFinite(metadata?.formulaCount)&&metadata.formulaCount>=0)
+      return 1000*Math.max(45,Math.min(150,Math.round((metadata.charCount/3.2+metadata.formulaCount*10)*2)));
+    return shortened?config.backtrackDwellThresholdMs:config.readingDwellThresholdMs;
+  }
   const microEvents = new Set([
     'interactive_input','interactive_click','interactive_change','interactive_submit','interactive_drag_start',
     'interactive_drag_end','interactive_scroll','interactive_wheel','ui_wheel','slide_page_view','answer_select',
@@ -23,11 +45,18 @@
     'knowledge_context_selected','knowledge_question_asked','knowledge_answer_received','assistant_open','assistant_close',
     'resource_fullscreen','support_cycle_closed','support_cycle_check_result'
   ]);
-  function start(at, stageId = '') {
+  function start(at, stageId = '', {taskReading=false,page=1,readingMetadata=null} = {}) {
     return {lastProgressAt:at,lastMicroActivityAt:at,lastSlideActivityAt:at,pageEnteredAt:at,
-      stageId,page:1,flips:[],slideThrashing:false,slideBacktrackFromFailure:false};
+      stageId,stageReadingUntil:at+(taskReading?stageReadingGraceMs:0),page,slideMetadata:readingMetadata,
+      flips:[],slideThrashing:false,slideBacktrackFromFailure:false};
   }
-  function activity(state, type, at, {page,stageId,progress=false} = {}) {
+  function activity(state, type, at, {page,stageId,slide,progress=false} = {}) {
+    if (type==='courseware_stage_enter' && stageId && stageId!==state.stageId) {
+      state.stageId=stageId;
+      state.stageReadingUntil=at+stageReadingGraceMs;
+      progress=true;
+    }
+    if(type==='slide_page_view'&&(slide||page!==state.page))state.slideMetadata=slide||null;
     if (progress) {
       state.lastProgressAt = at;
       if (stageId) state.stageId = stageId;
@@ -48,16 +77,16 @@
   function dwell(state, now, reading, timing) {
     if (reading) {
       const shortened = state.slideBacktrackFromFailure || state.slideThrashing;
-      const threshold = shortened ? timing.backtrackDwellThresholdMs : timing.readingDwellThresholdMs;
+      const threshold = readingThresholdMs(timing,state.slideMetadata,shortened);
       const elapsed = now - state.pageEnteredAt;
       return elapsed >= threshold && now - state.lastSlideActivityAt >= 6000
         ? {dwellSeconds:Math.floor(elapsed/1000),slideDwellTriggered:true} : null;
     }
-    const idle = now - state.lastMicroActivityAt, elapsed = now - state.lastProgressAt;
+    const idle = now - Math.max(state.lastMicroActivityAt,state.stageReadingUntil), elapsed = now - Math.max(state.lastProgressAt,state.stageReadingUntil);
     if (elapsed >= timing.unproductiveThresholdMs && idle >= 8000)
       return {dwellSeconds:Math.floor(elapsed/1000),unproductiveStageDwell:true};
     if (idle >= timing.dwellThresholdMs) return {dwellSeconds:Math.floor(idle/1000)};
     return null;
   }
-  return {thresholds,start,activity,dwell,microEvents};
+  return {thresholds,slideMetadata,readingThresholdMs,start,activity,dwell,microEvents};
 });

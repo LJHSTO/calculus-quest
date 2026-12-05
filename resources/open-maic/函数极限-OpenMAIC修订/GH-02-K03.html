@@ -348,7 +348,8 @@ html,body{overflow-x:clip}</style><style>
 #game-container .repair-hint{padding:0 20px 12px}
 #game-container .repair-hint button{padding:7px 13px;font:inherit;border:1px solid #64748b;border-radius:8px;color:#343858;background:#fff;cursor:pointer}
 #game-container .repair-hint p:empty,#game-container [role=status]:empty{display:none}
-</style><script src="../主动探索证据/native-task-observation.js"></script></head>
+</style><script src="../主动探索证据/native-task-observation.js"></script><script src="../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 
 <div id="game-container">
@@ -368,7 +369,7 @@ html,body{overflow-x:clip}</style><style>
             <label class="input-group" for="jump-left">从左侧靠近 2 时，y 趋向多少？<input id="jump-left" type="number" step="any" required></label>
             <label class="input-group" for="jump-right">从右侧靠近 2 时，y 趋向多少？<input id="jump-right" type="number" step="any" required></label>
             <label class="input-group" for="jump-choice">只改 f(2)，这里能连续吗？
-                <select id="jump-choice" required><option value="">请选择</option><option value="can">能</option><option value="cannot">不能</option></select>
+                <select id="jump-choice" data-seeded-options="repair-decision" required><option value="">请选择</option><option value="can">能</option><option value="cannot">不能</option></select>
             </label>
             <button type="submit" class="btn">提交判断</button>
         </form>
@@ -451,6 +452,8 @@ document.addEventListener('DOMContentLoaded', function() {
     byId('jump-next-case').onclick=()=>{if(!deeperRepairCore||!jumpAttempted)return;CQ.start('第二轮');showScreen('repair-hole');};
 
     function showScreen(id, focus = true) {
+        if(document.getElementById(id)?.contains(document.getElementById('jump-choice')))CQCoursewareOptions.enter('repair_decision');
+        if(id==='repair-hole')CQCoursewareOptions.enter('repair_value');
         document.querySelectorAll('.screen').forEach(node => node.classList.toggle('active', node.id === id));
         byId('repair-hint').hidden = id === 'result-screen' || id === 'start-screen';
         byId('hint-display').textContent = '';

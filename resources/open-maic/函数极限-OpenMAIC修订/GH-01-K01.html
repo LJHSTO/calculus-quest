@@ -421,7 +421,8 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task-observation.js"></script></head>
+html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task-observation.js"></script><script src="../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 
 <div id="game-container">
@@ -548,9 +549,9 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
       ],
       "inputs": [-2, -1, 2, 3],
       "options": [
-        {"text": "两个点无法确定唯一规则，因为存在两条不同规则都通过它们而在这点给出不同输出", "correct": true},
-        {"text": "两条规则其实相同，只是写法不同", "correct": false},
-        {"text": "只要代入的点足够多，就能证明规则唯一", "correct": false}
+        {"text": "两条规则符合旧样本，在新输入处给出不同输出", "correct": true},
+        {"text": "两条规则符合旧样本，只是公式的写法不同", "correct": false},
+        {"text": "再检查几个新输入，就能证明规则完全相同", "correct": false}
       ]
     },
     {
@@ -562,9 +563,9 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
       ],
       "inputs": [-1, 0, 3],
       "options": [
-        {"text": "两个点无法确定唯一规则，因为存在两条不同规则都通过它们而在这点给出不同输出", "correct": true},
-        {"text": "两条规则其实相同，只是写法不同", "correct": false},
-        {"text": "只要代入的点足够多，就能证明规则唯一", "correct": false}
+        {"text": "两条规则符合旧样本，在新输入处给出不同输出", "correct": true},
+        {"text": "两条规则符合旧样本，只是公式的写法不同", "correct": false},
+        {"text": "再检查几个新输入，就能证明规则完全相同", "correct": false}
       ]
     }
   ]
@@ -625,6 +626,11 @@ document.addEventListener('DOMContentLoaded', function() {
       {text:'(x − 1)(x − 2)',correct:false},
       {text:'(x − 2)(x + 1)',correct:false}
     ];
+    for(const level of config.levels){
+        const ids=level.id===2&&deeperCore?['double_product','single_product','wrong_root']:['counterexample','same_rule','more_samples'];
+        level.options=level.options.map((option,index)=>({...option,id:ids[index],historicValue:index}));
+    }
+    if(deeperCore)config.levels[1].options.push(config.levels[1].options.shift());
     function syncContinue(){outputContinue.hidden=!deeperCore||!outputAttempted;reasonContinue.hidden=!deeperCore||!reasonAttempted;outputContinue.style.display=outputContinue.hidden?'none':'';reasonContinue.style.display=reasonContinue.hidden?'none':'';}
     outputContinue.onclick=()=>{if(outputAttempted&&selectedInput!==null)showConclusion();};
     reasonContinue.onclick=()=>{if(!reasonAttempted||!gameActive)return;gameActive=false;currentLevelIdx++;if(currentLevelIdx<config.levels.length)initLevel();else showResult();};
@@ -661,6 +667,7 @@ document.addEventListener('DOMContentLoaded', function() {
         gameActive=true;
         selectedInput = null; CQ.start(currentLevelIdx===0?"第一轮":"第二轮：新规则");
         outputAttempted=false;reasonAttempted=false;syncContinue();
+        CQCoursewareOptions.enter('outputs:'+currentLevelIdx);
         
         // Update UI
         document.getElementById('level-title').textContent = `第 ${currentLevelIdx + 1} 关：寻找反例`;
@@ -709,6 +716,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function selectInput(val, btn) {
         if(selectedInput!==val){
             outputAttempted=false;syncContinue();
+            CQCoursewareOptions.enter('outputs:'+currentLevelIdx);
             document.getElementById('feedback').style.display='none';
             const mirror=document.getElementById('cq-visible-feedback');
             if(mirror)mirror.hidden=true;
@@ -771,6 +779,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('input-section').style.display = 'none';
         document.getElementById('conclusion-section').style.display = 'block';
         outputAttempted=false;syncContinue();
+        CQCoursewareOptions.enter('reason:'+currentLevelIdx);
         document.getElementById('reason-question').textContent=deeperCore&&currentLevelIdx===1
           ?'2. 在丙的规则 3x − 1 上加一项，让新规则仍通过 (1, 2) 和 (2, 5)，但在 x = 0 时与丙、丁的输出都不同。应该加哪一项？':'2. 判断这组证据说明了什么：';
         
@@ -792,7 +801,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Options
         const optionsContainer = document.getElementById('options-container');
         optionsContainer.innerHTML = '';
-        level.options.forEach(opt => {
+        CQCoursewareOptions.order(level.options,'reason:'+currentLevelIdx,opt=>opt.id).forEach(opt => {
             const btn = document.createElement('button');
             btn.className = 'option-btn';
             btn.textContent = opt.text;
@@ -804,7 +813,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function selectOption(opt) {
         if(!gameActive) return;
         const feedback = document.getElementById('feedback');
-        CQ.attempt(opt.correct,"反例解释",{task:"reason",round:currentLevelIdx,values:[config.levels[currentLevelIdx].options.indexOf(opt)]});
+        CQ.attempt(opt.correct,"反例解释",{task:"reason",round:currentLevelIdx,values:[CQCoursewareOptions.active?opt.id:opt.historicValue]});
         if (opt.correct) {
             if(!gameActive) return; gameActive=false; CQ.complete();
             reasonAttempted=false;syncContinue();
@@ -813,7 +822,7 @@ document.addEventListener('DOMContentLoaded', function() {
             nextLevel();
         } else {
             if(deeperCore){reasonAttempted=true;syncContinue();}
-            const observation=NativeTaskObservation.describe('GH-01-K01',{task:'reason',round:deeperCore?currentLevelIdx:0,values:[config.levels[currentLevelIdx].options.indexOf(opt)]});
+            const observation=NativeTaskObservation.describe('GH-01-K01',{task:'reason',round:deeperCore?currentLevelIdx:0,values:[opt.historicValue]});
             showFeedback(observation?.feedback||'对照新输入的两栏读数，看看这个理由能解释哪一行。','error');
         }
     }

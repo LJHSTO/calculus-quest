@@ -31,8 +31,8 @@ async function main(){
   assert.equal(summary.length,6);assert.equal(new Set(summary.map(([id])=>id)).size,6);
   assert.equal(p.minimumEvidenceFamilies,a.D1.value==='cautious'?2:1);
   assert.equal(p.helpNeed,({standard:.70,selective:.72,cautious:.8})[a.D1.value]);
-  assert.equal(p.interventionFocus,({standard:'balanced',selective:'slip_first',cautious:'cautious_all'})[a.D1.value]);
-  assert.equal(p.followupPolicy,({stop:'none',adaptive:'adaptive',followup:'always'})[a.D6.value]);
+  assert.equal(p.interventionFocus,({standard:'balanced',selective:'retry_first',cautious:'cautious_all'})[a.D1.value]);
+  assert.equal(p.followupPolicy,({stop:'none',adaptive:'on_request',followup:'always'})[a.D6.value]);
   for(const key of ['interventionFocus','followupPolicy'])assert.equal(controls.effectiveConfig(config,record)[key],p[key]);
   for(const id of ['D1','D6'])assert.equal(new Set(C.optionsFor(id,true).map(([value])=>C.behaviorSummary({...a,[id]:{value}}).find(([dim])=>dim===id)[1])).size,3);
   assert.equal(p.cooldownSeconds,a.D2.value==='quiet'?180:60);

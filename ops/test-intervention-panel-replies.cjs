@@ -57,7 +57,7 @@ async function coreIntervention(page,authority,placement,submissions=['4','6']) 
     await frame.locator('#out-a').fill('5');await frame.locator('#out-b').fill(wrong);
     await frame.locator('button[onclick="submitComparison()"]').click();
   }
-  if(submissions.at(-1)==='7')await frame.locator('#options-container button').nth(1).click();
+  if(submissions.at(-1)==='7')await frame.locator('#options-container button').filter({hasText:'只是公式的写法不同'}).click();
   await page.waitForFunction(kind=>{const s=KnowledgeAssistant.designSpaceSnapshot();return kind==='ask'?s.supportCycle?.status==='awaiting_confirmation':s.offer?.authority.level==='A2';},authority,{timeout:30000}).catch(async error=>{
     const info=await page.evaluate(()=>{const s=KnowledgeAssistant.designSpaceSnapshot();return {scene:s.sceneType,profile:s.researchControls?.profile?.authorityLevel,cycle:s.supportCycle?.status,offer:s.offer?.kind,phase:s.policyState?.lifecycle?.phase,reasons:s.observation?.d2?.reasons};});
     throw Error(`${error.message} ${JSON.stringify(info)}`);
@@ -202,10 +202,10 @@ async function stopCase(browser,authority,followup='stop'){
       await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
       await turn(page,host,button(host,'这道题怎么入手'),'这道题怎么入手','report','L2');
     }
-    assert.equal(await button(host,'这步还是不太懂，再拆细一点').count(),0);
-    const question='看个简单数字例子对照';await host.locator('.task-response-form textarea').fill(question);
+    assert.equal(await button(host,'再拆细一点').count(),0);
+    const question='看同类例子';await host.locator('.task-response-form textarea').fill(question);
     await turn(page,host,host.locator('.task-response-form [type=submit]'),question,'ask','L5');
-    assert.equal(await button(host,'看个简单数字例子对照').count(),0);
+    assert.equal(await button(host,'看同类例子').count(),0);
   }finally{await page.close();}
 }
 async function cueCase(browser,placement){
@@ -213,7 +213,7 @@ async function cueCase(browser,placement){
   try{
     const host=await coreIntervention(page,'cue',placement);await geometry(page,host,false);
     await page.setViewportSize(placement==='inline'?{width:390,height:844}:{width:1280,height:800});await host.waitFor();
-    const label=placement==='inline'?'这步还是不太懂，再拆细一点':'看个简单数字例子对照';
+    const label=placement==='inline'?'再拆细一点':'看同类例子';
     const {reply}=await turn(page,host,button(host,label),label,'ask',placement==='inline'?'L3':'L5');
     if(placement==='sidebar'){
       // The learner already tried input 2. Repeating the expression for that input is not a separate example.
@@ -394,7 +394,7 @@ async function cueActivityReceipt(browser, restoredActivity=false){
 if(require.main===module)(async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
-    const cases={manual:()=>manualCase(browser),opening:()=>askCase(browser,'inline','opening','这步还是不太懂，再拆细一点',true),hint:()=>askCase(browser,'sidebar','这道题怎么入手','看个简单数字例子对照',true),steps:()=>askCase(browser,'inline','帮我拆成小步骤','看个简单数字例子对照',false),example:()=>askCase(browser,'sidebar','看个简单例子对照','这步还是不太懂，再拆细一点',false),cueInline:()=>cueCase(browser,'inline'),cueSidebar:()=>cueCase(browser,'sidebar')};
+    const cases={manual:()=>manualCase(browser),opening:()=>askCase(browser,'inline','opening','再拆细一点',true),hint:()=>askCase(browser,'sidebar','这道题怎么入手','看同类例子',true),steps:()=>askCase(browser,'inline','帮我拆成小步骤','看同类例子',false),example:()=>askCase(browser,'sidebar','看个简单例子对照','再拆细一点',false),cueInline:()=>cueCase(browser,'inline'),cueSidebar:()=>cueCase(browser,'sidebar')};
     cases.invitationControls=()=>invitationControls(browser);
     cases.quizAsk=()=>quizCase(browser,'inline','ask');
     cases.quizCue=()=>quizCase(browser,'sidebar','cue',true);

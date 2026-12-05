@@ -52,19 +52,24 @@
     if(!host||host.closest('[hidden]')||root.OperationGuide?.active)return false;
     const draft=draftFor(unit);
     if(!draft?.open)return false;
-    const existing=host.querySelector('[data-core-advanced-challenge]');
-    host.classList.add('has-advanced-challenge');
-    if(existing){if(focus){host.classList.remove('advanced-show-original');existing.dispatchEvent(new Event('cq:challenge-shown'));host.scrollTop=0;existing.focus({preventScroll:true});}return true;}
+    let existing=host.querySelector('[data-core-advanced-challenge]');
+    const mastery=draft.challengeMode==='mastery_no_hint';
+    if(existing&&existing.dataset.challengeMode!==String(draft.challengeMode||'')){existing.remove();existing=null;}
+    host.classList.add('has-advanced-challenge');host.classList.toggle('has-mastery-challenge',mastery);
+    if(mastery)host.classList.add('advanced-show-original');
+    if(existing){if(focus){if(!mastery)host.classList.remove('advanced-show-original');existing.dispatchEvent(new Event('cq:challenge-shown'));host.scrollTop=0;existing.focus({preventScroll:true});}return true;}
     const section=el('section',null,'core-advanced-challenge');section.dataset.coreAdvancedChallenge=unit.id;section.tabIndex=-1;
-    section.setAttribute('aria-label','延伸挑战');
-    const title=el('header');title.append(el('h3',task.title));
+    section.dataset.challengeMode=draft.challengeMode||'';section.setAttribute('aria-label',mastery?'高阶误解修复与规则重构挑战':'延伸挑战');
+    const title=el('header');title.append(el('h3',mastery?'高阶误解修复与规则重构挑战':task.title));
     const actions=el('div',null,'core-advanced-actions');
     const original=el('button','查看核心互动','core-advanced-original');original.type='button';original.setAttribute('aria-expanded','false');
     const syncOriginal=()=>{const show=host.classList.contains('advanced-show-original');original.textContent=show?'收起核心互动':'查看核心互动';original.setAttribute('aria-expanded',String(show));};
     original.onclick=()=>{host.classList.toggle('advanced-show-original');syncOriginal();};
     section.addEventListener('cq:challenge-shown',syncOriginal);
-    const close=el('button','收起挑战','core-advanced-close');close.type='button';close.onclick=()=>{draft.open=false;persist(unit,draft);section.remove();host.classList.remove('has-advanced-challenge','advanced-show-original');};actions.append(original,close);title.append(actions);
-    section.append(title,el('p',task.prompt));
+    const close=el('button','收起挑战','core-advanced-close');close.type='button';close.onclick=()=>{draft.open=false;persist(unit,draft);section.remove();host.classList.remove('has-advanced-challenge','advanced-show-original','has-mastery-challenge');};if(!mastery)actions.append(original);actions.append(close);title.append(actions);
+    section.append(title);
+    if(mastery)section.append(el('p','独立挑战模式（纯正误反馈 · 无前置提示）'));
+    section.append(el('p',task.prompt));
     if(task.table){const table=el('table');task.table.forEach((row,i)=>{const tr=el('tr');row.forEach(value=>tr.append(el(i?'td':'th',value)));table.append(tr);});section.append(table);}
     const graph=el('div',null,'core-advanced-graph');if(task.graph){drawGraph(graph,task,draft.answer);section.append(graph);}
     const form=el('form',null,'core-advanced-fields');
@@ -72,7 +77,8 @@
       const label=el('label',field.label);let input;
       if(field.type==='choice'){
         input=el('select');const placeholder=el('option','请选择');placeholder.value='';input.append(placeholder);
-        for(const [value,text] of field.options){const option=el('option',text);option.value=value;input.append(option);}
+        const options=root.SeededOptionOrder.shuffle(field.options,[state.participant?.participantId,root.ThreeArmStudyUI?.run?.id||state.participant?.study?.id,unit.id,field.id],o=>o[0]);
+        for(const [value,text] of options){const option=el('option',text);option.value=value;input.append(option);}
       }else{input=el('input');input.type='number';input.min=String(field.min);input.max=String(field.max);input.step='any';input.inputMode='decimal';}
       input.name=field.id;input.required=true;input.value=String(draft.answer[field.id]??'');
       input.addEventListener('input',()=>{draft.answer[field.id]=input.value;drawGraph(graph,task,draft.answer);persist(unit,draft);});
@@ -81,7 +87,7 @@
     const result=el('p',null,'core-advanced-result');result.setAttribute('role','status');
     const last=draft.attempts.at(-1);
     function showResult(attempt){
-      result.textContent=attempt.correct?'挑战完成。 '+task.feedback:task.retry?.(attempt.answer)||'再核对一次题目的各项条件，看看哪一项还没满足。';
+      result.textContent=mastery?(attempt.correct?'正。':'误。')+' '+task.keyFact:attempt.correct?'挑战完成。 '+task.feedback:task.retry?.(attempt.answer)||'再核对一次题目的各项条件，看看哪一项还没满足。';
       result.dataset.correct=String(attempt.correct);
     }
     if(last&&task.fields.every(field=>String(last.answer[field.id])===String(draft.answer[field.id])))showResult(last);
@@ -95,7 +101,7 @@
       if(draft.attempts.at(-1)?.signature!==signature){
         const attempt={attemptId:root.crypto.randomUUID(),at:new Date().toISOString(),signature,...verified};
         draft.attempts.push(attempt);draft.attempts=draft.attempts.slice(-20);persist(unit,draft);
-        analyticsTrack('core_extension_submitted',{unitId:unit.id,eventId:'original-extension:'+attempt.attemptId,data:{scope:unit.id,extension_version:content.version,attempt_id:attempt.attemptId,response:verified.answer,is_correct:verified.correct,measured_outcome:false,source:'optional_extension',...(draft.originContext?{origin_context:draft.originContext}:{})}});
+        analyticsTrack('core_extension_submitted',{unitId:unit.id,eventId:'original-extension:'+attempt.attemptId,data:{scope:unit.id,extension_version:content.version,attempt_id:attempt.attemptId,response:verified.answer,is_correct:verified.correct,measured_outcome:false,source:'optional_extension',...(mastery?{challengeMode:draft.challengeMode}:{}),...(draft.originContext?{origin_context:draft.originContext}:{})}});
       }
       showResult(verified);
     };
@@ -108,7 +114,16 @@
     if(!content.tasks[unit?.id]||unit.id!==currentUnitId)return false;
     const draft=draftFor(unit,true);draft.open=true;if(origin&&typeof origin==='object')draft.originContext=origin;persist(unit,draft);return mount(unit,true);
   }
+  function unlock(unit){
+    if(!content.tasks[unit?.id]||unit.id!==currentUnitId)return false;
+    const draft=draftFor(unit,true);
+    if(draft.challengeMode==='mastery_no_hint')return true;
+    draft.challengeMode='mastery_no_hint';draft.open=true;persist(unit,draft);
+    analyticsTrack('dynamic_challenge_unlocked',{unitId:unit.id,eventId:'dynamic-challenge:'+draft.key,
+      data:{challengeMode:draft.challengeMode,reason:'two_consecutive_independent_correct'}});
+    return mount(unit);
+  }
   root.addEventListener('cq:lesson-rendered',()=>{const unit=typeof getUnit==='function'?getUnit():null;if(content.tasks[unit?.id])mount(unit);});
   root.addEventListener('cq:classroom-surface-change',()=>{const unit=typeof getUnit==='function'?getUnit():null;if(content.tasks[unit?.id])mount(unit);});
-  root.CoreAdvancedChallenge=Object.freeze({open});
+  root.CoreAdvancedChallenge=Object.freeze({open,unlock});
 })(window);

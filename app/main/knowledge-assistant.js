@@ -5712,12 +5712,13 @@ const proactiveJustificationDrafts = new Map();
     const actions=document.createElement('div');actions.className='task-help-choices';
     const actionStatus=document.createElement('p');actionStatus.className='task-response-status';actionStatus.setAttribute('role','status');
     const add=(text,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.disabled=disabled;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(error){actionStatus.textContent=error.message||'暂未完成，请重试。';}finally{b.disabled=disabled;}};actions.append(b);return b;};
-    const further='这步还是不太懂，再拆细一点',example='看个简单数字例子对照';
+    const onRequest=s.researchControls?.profile?.followupPolicy==='on_request';
+    const further=onRequest?'还没懂':'再拆细一点',example='看同类例子';
     const bound=s.offer?.interventionId||s.prompt?.interventionId||life.activeInterventionId;
     const used=s.taskMessages.filter(m=>m.role==='assistant'&&(!bound||m.contextRef?.proactiveInterventionId===bound)
       &&(!questionId||m.contextRef?.questionId===questionId)&&[further,example].includes(m.contextRef?.inputActionLabel)).length;
     if(used<turnFollowups(s.offer||s.prompt||message)){
-      for(const label of [further,example]){const chip=add(label,()=>global.KnowledgeAssistant.askInTask(label,questionId,{inputOrigin:'action_button',inputActionLabel:label}));chip.dataset.zhidiFollowup='';}
+      for(const label of onRequest?[further]:[further,example]){const chip=add(label,()=>global.KnowledgeAssistant.askInTask(label,questionId,{inputOrigin:'action_button',inputActionLabel:label}));chip.dataset.zhidiFollowup='';}
     }else if(!sticky&&!s.offer){
       add('回到题目自己试',()=>global.TaskSupport?.returnToTask());
     }

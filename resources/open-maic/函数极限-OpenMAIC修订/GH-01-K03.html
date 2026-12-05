@@ -360,7 +360,8 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task-observation.js"></script></head>
+html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task-observation.js"></script><script src="../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 
 <div id="game-container">
@@ -391,11 +392,11 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
 
         <div id="feedback" class="feedback"></div>
 
-        <div id="explanation" class="explanation-options">
+        <div id="explanation" class="explanation-options" data-seeded-options="segment-reason" data-seeded-selector=".option-btn">
             <p style="margin-top:0; font-weight:bold;">解释：为什么位置（在轴上方/下方）不决定方向（上升/下降）？</p>
-            <button class="option-btn" onclick="checkExplanation('A')">A. 只要输出都是负数，折线就上升</button>
-            <button class="option-btn" onclick="checkExplanation('B')">B. 输出都是负数只说明折线在横轴下方，上升下降要看输出随输入增大是变大还是变小</button>
-            <button class="option-btn" onclick="checkExplanation('C')">C. 是否上升取决于横坐标是否都是正数</button>
+            <button class="option-btn" onclick="checkExplanation('A')">输出都是负数，所以从左到右会上升</button>
+            <button class="option-btn" onclick="checkExplanation('B')">比较从左到右的高度，输出变大就是上升</button>
+            <button class="option-btn" onclick="checkExplanation('C')">横坐标都是正数，所以从左到右会上升</button>
         </div>
     </div>
 
@@ -529,6 +530,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const inputContainer = document.getElementById('input-controls');
         inputContainer.innerHTML = '';
         const reasoningOnly=deeperCore&&idx===2;
+        CQCoursewareOptions.enter(reasoningOnly?'reason:2':'construction:'+idx);
         canvas.parentElement.style.display=reasoningOnly?'none':'';
         inputContainer.style.display=reasoningOnly?'none':'';
         document.querySelector('.action-bar').style.display=reasoningOnly?'none':'';

@@ -349,7 +349,8 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-html,body{overflow-x:clip}</style></head>
+html,body{overflow-x:clip}</style><script src="../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 
 <div id="game-container">
@@ -406,8 +407,8 @@ html,body{overflow-x:clip}</style></head>
         </div>
 
         <div class="prediction-toggle">
-            <button class="prediction-btn" id="pred-yes" onclick="setPrediction(true)">预计输出不同</button>
-            <button class="prediction-btn" id="pred-no" onclick="setPrediction(false)">预计输出相同</button>
+            <button class="prediction-btn" data-option="different" id="pred-yes" onclick="setPrediction(true)">预计输出不同</button>
+            <button class="prediction-btn" data-option="same" id="pred-no" onclick="setPrediction(false)">预计输出相同</button>
         </div>
 
         <button class="btn" id="submit-point-btn" onclick="submitPoint()" disabled>提交观测点</button>
@@ -594,8 +595,11 @@ document.addEventListener('DOMContentLoaded', function() {
         const conclusion=document.getElementById('conclusion-screen');
         conclusion.querySelector('h2').textContent=state.currentLevel===0?'第一轮：样本能说明什么？':'第二轮：规则不同，趋近趋势也一定不同吗？';
         conclusion.querySelector('p').textContent=state.currentLevel===0?'最初两行读数都接近3，但更靠近0时出现了差异。结合两条完整规则，哪项判断成立？':'规则甲为 x + 2；规则乙在 x < 0 时为 x + 2，在 x ≥ 0 时为 3x + 2。当 x 从两侧靠近 0，哪项判断正确？';
-        const choices=state.currentLevel===0?['A. 初始数表不足以证明共同极限；根据规则，甲趋近3、乙趋近5','B. 只要列出足够多的有限样本，就能证明极限相同','C. 两条规则在0的取值都是3，所以两者的极限都是3']:['A. 两条规则不同，所以在 0 附近一定趋向不同的数','B. 两条规则不同，但从两侧靠近 0 时，输出都趋近 2','C. 在 x = 0 时输出相同，所以两条规则完全相同'];
-        conclusion.querySelectorAll('button').forEach((b,i)=>b.textContent=choices[i]);
+        const choices=state.currentLevel===0?['A. 按附近的规则，甲与乙分别趋近 3 和 5','B. 按最初的样本，甲与乙一定都趋近 3','C. 按零点的读数，甲与乙一定都趋近 3']:['A. 两条规则不同，所以在 0 附近一定趋向不同的数','B. 两条规则不同，但从两侧靠近 0 时，输出都趋近 2','C. 在 x = 0 时输出相同，所以两条规则完全相同'];
+        for(const [i,id] of ['A','B','C'].entries())conclusion.querySelector(`button[onclick="checkConclusion('${id}')"]`).textContent=choices[i].slice(3);
+        CQCoursewareOptions.shuffleNodes(conclusion.querySelector('button').parentElement,'table-reason:'+state.currentLevel,'button');
+        const prediction=document.getElementById('pred-yes').parentElement;
+        CQCoursewareOptions.shuffleNodes(prediction,'table-prediction:'+state.currentLevel,'[data-option]');
         document.getElementById('conclusion-feedback').style.display='none';
         state.samples = level.initialSamples.map(x => {
             let outA, outB;

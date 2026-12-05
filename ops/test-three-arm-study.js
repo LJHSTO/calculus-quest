@@ -145,7 +145,7 @@ async function main(){
    else if(regulation.phase==='reflect'){await regulate('update',{reflectionDecision:regulation.task.decisions[0].value});await regulate('next',{reflectionReason:'合成测试：依据新记录更新决定'});}
    else assert.fail('未预期的调节任务阶段：'+regulation.phase);
   }
-  assert.equal(regulation.configurationReview.length,2);const regulationFinish=await regulate('finish');assert.match(JSON.stringify(regulation.configurationReview),/小失误快提醒/);assert.equal(regulation.status,'submitted');assert.equal((await api('/api/study/regulation',regulationFinish,'B')).data.status,'submitted');
+  assert.equal(regulation.configurationReview.length,2);const regulationFinish=await regulate('finish');assert.match(JSON.stringify(regulation.configurationReview),/留步自查/);assert.equal(regulation.status,'submitted');assert.equal((await api('/api/study/regulation',regulationFinish,'B')).data.status,'submitted');
   assert.equal((await api('/api/study/final-feedback',null,'B')).status,409,'随访问卷提交前不能读取答案');
   const beforeFollowup=(await api(outcomes+'?chapterId='+course.id,null,'B')).data;
   assert.equal(beforeFollowup.answerReviewReleased,false);

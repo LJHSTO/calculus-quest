@@ -52,6 +52,40 @@
     bucket.coreOriginal=result;
     return result;
   }
+  function masteryState(unit){
+    const bucket=analyticsEvidenceBucket(unit.id,{chapterId:unit.chapterId,unitType:unit.type,moduleRole:'knowledge_point'});
+    const key=storageId(unit)+':mastery';
+    if(bucket.coreStageMastery?.key===key)return bucket.coreStageMastery;
+    const saved=readLocalOriginal(key);
+    return bucket.coreStageMastery=saved?.key===key?saved:{key,stageId:'',assisted:{}};
+  }
+  function persistMastery(mastery){try{localStorage.setItem(mastery.key,JSON.stringify(mastery));}catch{}}
+  function enterStage(unit,stageId){
+    if(!contract.validStage(unit?.id,stageId)||root.OperationGuide?.active)return false;
+    const mastery=masteryState(unit);
+    if(mastery.stageId===stageId)return false;
+    mastery.stageId=stageId;persistMastery(mastery);return true;
+  }
+  function markStageHelp(unit){
+    if(!contract.originalScenes?.[unit?.id]||unit.id!==currentUnitId||root.OperationGuide?.active)return;
+    const mastery=masteryState(unit);
+    if(mastery.stageId&&!mastery.assisted[mastery.stageId]){
+      mastery.assisted[mastery.stageId]=true;persistMastery(mastery);
+      if(typeof saveState==='function')saveState();
+    }
+  }
+  function observeSupport(event){
+    const unit=typeof getUnit==='function'?getUnit():null,snapshot=event.detail;
+    if(snapshot?.unitId!==unit?.id||snapshot.sceneType==='slide'||!snapshot.signedIn)return;
+    const cycle=snapshot.supportCycle;
+    const evidence=snapshot.prompt?.interventionId||snapshot.reply?.id||(['offered','engaged'].includes(cycle?.status)&&cycle.content?cycle.id+':'+cycle.rounds:'');
+    if(!evidence||!contract.originalScenes?.[unit?.id])return;
+    const mastery=masteryState(unit);
+    if(mastery.lastHelp===evidence)return;
+    mastery.lastHelp=evidence;
+    markStageHelp(unit);persistMastery(mastery);
+  }
+  root.addEventListener('cq:proactive-state',observeSupport);
   function originalResult(unit){const o=originalProgress(unit);return o&&contract.summarizeOriginal(unit.id,o.events);}
   function usingLegacy(unit){
     const prior=progress(unit);
@@ -68,7 +102,7 @@
       label.dataset.done='true';
     }
     else if(originalSceneVersion(unit)===contract.originalVersion){
-      const total=contract.requiredOriginalStages[unit.id]?.length||1;
+      const total=summary?.requiredCount||(unit.id==='GH-02-K01'?2:contract.requiredOriginalStages[unit.id]?.length||1);
       label.textContent='已提交 '+(summary?.stageCount||0)+' / '+total+' 项';
       delete label.dataset.done;
     }else if(unit.id==='GH-02-K02'&&summary){
@@ -78,14 +112,18 @@
     }else label.textContent=scene.completion;
   }
   function acceptOriginalEvent(unit,eventType,data,eventId){
-    if(root.OperationGuide?.active||unit?.id!==currentUnitId||!contract.verifyOriginalEvent(unit.id,data,eventType))return false;
+    const attempt=contract.verifyOriginalEvent(unit?.id,data,eventType);
+    if(root.OperationGuide?.active||unit?.id!==currentUnitId||!attempt)return false;
     const before=originalResult(unit),o=originalProgress(unit);
     if(!o||o.version!==data.core_scene_version||o.events.some(e=>e.eventId===eventId))return false;
-    o.events.push({eventId,eventType,data,at:new Date().toISOString()});
+    const mastery=masteryState(unit),stage=attempt.completionStage;
+    const independent=attempt.kind==='attempt'&&mastery.stageId===stage&&!mastery.assisted[stage];
+    o.events.push({eventId,eventType,data,independent,at:new Date().toISOString()});
     o.events=o.events.slice(-160);
     try{localStorage.setItem(o.owner,JSON.stringify(o));}catch{}
     const next=contract.summarizeOriginal(unit.id,o.events);
-    if(next?.completed&&!before?.completed)holdForDecision(unit,{attemptId:next.attemptId});
+    if(next?.independentMastery)root.CoreAdvancedChallenge?.unlock(unit);
+    if(next?.completed&&!before?.completed&&!next.independentMastery)holdForDecision(unit,{attemptId:next.attemptId});
     if(typeof saveState==='function')saveState();
     updateOriginalStatus(unit);
     root.LearningWorkspace?.refreshCoreTaskGate?.();
@@ -414,9 +452,11 @@
     else box.append(element('figcaption',['paired','continuity'].includes(task.focus)?'选择左侧操作，显示图形和读数。':'点击图形或左侧操作，查看实际读数。'));
     return box;
   }
-  function radioGroup(options,current,onChange,disabled){
+  function radioGroup(options,current,onChange,disabled,question){
     const wrap=element('div',undefined,'core-task-choices');
-    for(const option of options){
+    const run=root.ThreeArmStudyUI?.run?.id||state.participant?.study?.id||'';
+    const ordered=root.SeededOptionOrder.shuffle(options,[state.participant?.participantId,run,question]);
+    for(const option of ordered){
       const b=element('button',option.label,'core-task-choice');
       b.type='button';b.dataset.choice=option.id;b.disabled=disabled;b.setAttribute('aria-pressed',String(current===option.id));
       b.addEventListener('click',()=>onChange(option.id));wrap.append(b);
@@ -449,7 +489,7 @@
         current.prediction=id;persist(unit,current);emit(unit,task,current,'courseware_prediction_made',contract.observationScope);draw();
         focusCurrentStep(unit,{step:'exploration',animate:false});
         host.querySelector('[data-core-condition]')?.focus({preventScroll:true});
-      },Boolean(p.prediction));
+      },Boolean(p.prediction),task.id+':prediction');
       first.append(predict);host.append(first);
 
       const second=element('section',undefined,'core-task-section');
@@ -494,7 +534,7 @@
       third.append(element('h4','3. 根据观察作判断'));
       if(haveCompare){
         third.append(element('p',task.verification));
-        third.append(radioGroup(task.answers,p.verification,id=>{const current=progress(unit);if(!comparisonComplete(task,current)||(current.complete&&!current.retrying))return;current.verification=id;persist(unit,current);draw();host.querySelector('[data-core-submit]')?.focus({preventScroll:true});},completed));
+        third.append(radioGroup(task.answers,p.verification,id=>{const current=progress(unit);if(!comparisonComplete(task,current)||(current.complete&&!current.retrying))return;current.verification=id;persist(unit,current);draw();host.querySelector('[data-core-submit]')?.focus({preventScroll:true});},completed,task.id+':verification:'+p.attempts.length));
       }else{
         third.append(element('p','完成上面的取证后，再根据实际观察作出判断。','core-task-placeholder'));
       }
@@ -532,7 +572,7 @@
           harder.append(radioGroup(extension.choices,p.extensionChoice,id=>{
             const current=progress(unit);if(current.extensionResult)return;
             current.extensionChoice=id;current.extensionOpen=true;persist(unit,current);draw();
-          },locked));
+          },locked,task.id+':extension'));
           if(locked){
             const resultCard=element('p',(p.extensionResult.correct?'挑战完成。':'尝试完成。')+extension.feedback,'core-extension-feedback');
             resultCard.setAttribute('role','status');harder.append(resultCard);
@@ -590,5 +630,5 @@
     }
     return true;
   }
-  root.CoreLearningActivity=Object.freeze({mount,progress,isComplete,result,canContinue,ensureReceipt,authorizeAlternate,alternateAllowed,wasAccelerated,accelerate,openExtension,currentStep,focusCurrentStep,usingLegacy,acceptOriginalEvent,originalResult,originalSceneVersion,updateOriginalStatus});
+  root.CoreLearningActivity=Object.freeze({mount,enterStage,markStageHelp,progress,isComplete,result,canContinue,ensureReceipt,authorizeAlternate,alternateAllowed,wasAccelerated,accelerate,openExtension,currentStep,focusCurrentStep,usingLegacy,acceptOriginalEvent,originalResult,originalSceneVersion,updateOriginalStatus});
 })(window);

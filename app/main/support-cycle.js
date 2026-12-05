@@ -397,14 +397,14 @@
       &&['cognitive','metacognitive'].includes(c.plan?.primaryGoal||'cognitive')&&c.need?.need!=='enrichment';
     const chips=el('div');chips.className='zhidi-footer-chips';
     if(followups){
-      for(const [choice,label] of [['followup','这步还是不太懂，再拆细一点'],['example','看个简单数字例子对照']]){
+      for(const [choice,label] of c.profile?.followupPolicy==='on_request'?[['followup','还没懂']]:[['followup','再拆细一点'],['example','看同类例子']]){
         const chip=button(label,()=>request({action:'feedback',id:c.id,result:'not_helped',requestMore:true,note:label}));chip.dataset.supportChoice=choice;chips.append(chip);
       }
-    }else{
+    }else if(c.profile?.followupPolicy==='always'){
       const predicted=global.KnowledgeAssistant.createPredictedQuestions(next,{compact:true});
       if(predicted)chips.append(predicted);
     }
-    const probe=counterexampleProbe(next,c,latest,body);if(probe)chips.append(probe);
+    if(c.profile?.followupPolicy==='always'){const probe=counterexampleProbe(next,c,latest,body);if(probe)chips.append(probe);}
     if(chips.childElementCount)footer.prepend(chips);
     const actions=el('div');actions.className='zhidi-footer-actions';
     const back=button('← 回到题目自己试',async()=>{

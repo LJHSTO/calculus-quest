@@ -115,6 +115,9 @@
     });
     fallback.append(fallbackStatus, retry);
     host.append(fallback);
+    const recordPage=index=>analyticsTrack('slide_page_view',{data:{unitId:unit.id,page:index+1,pageCount:pages.length,
+      lectureVersion,readingMetadata:global.ProactiveTiming?.slideMetadata(pages[index])}});
+    requestAnimationFrame(()=>{if(host.isConnected&&pageIndex===0)recordPage(0);});
     if(pages.length>1){
       document.querySelectorAll('.openmaic-page-nav').forEach(node=>node.remove());
       const nav=document.createElement('nav');nav.className='openmaic-page-nav';nav.dataset.lectureUnit=unit.id;nav.setAttribute('aria-label','本知识点讲解页');
@@ -128,7 +131,7 @@
         if (fallbackDeck && typeof showSlideDeckPage === 'function') showSlideDeckPage(fallbackDeck, index);
         entry.slide=prepare(pages[index]);entry.elementRefs=Object.fromEntries(entry.slide.elements.map((e,i)=>[e.id,'slide:'+slideSvgId(entry.slide.id)+':'+slideSvgId(e.id||String(i))]));frame.dataset.openmaicSlide=entry.slide.id;
         reloadFrame();
-        update();global.LearningWorkspace?.syncPlayback?.();analyticsTrack('slide_page_view',{data:{unitId:unit.id,page:index+1,pageCount:pages.length,lectureVersion:unit?.scene?.content?.knowledgePoint?.slide?.lectureVersion||'functions-limits-lessons-r10-v1'}});
+        update();global.LearningWorkspace?.syncPlayback?.();recordPage(index);
         if(typeof rememberLearningUiCursor==='function')rememberLearningUiCursor({lecturePage:index,pageId:String(pages[index].id||''),lectureVersion});
       }
       entry.restorePage=()=>{

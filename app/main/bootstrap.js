@@ -48,7 +48,8 @@ function renderBottomNextButton() {
     return;
   }
 
-  const knowledgeTransition = typeof agenticPendingKnowledgeTransitionFor === "function"
+  const formativeGate=typeof requiredFormativeAfter==="function"&&requiredFormativeAfter(unit.id);
+  const knowledgeTransition = !formativeGate&&typeof agenticPendingKnowledgeTransitionFor === "function"
     ? agenticPendingKnowledgeTransitionFor(unit.id)
     : null;
   const outcomeAction = window.KnowledgeAssistant?.outcomeNavigationAction?.(unit) || null;
@@ -99,7 +100,7 @@ function renderBottomNextButton() {
     ? "先选择一个互动场景"
     : needsQuizSubmit
       ? "先提交测验"
-    : pending
+    : pending && !formativeGate
         ? "先选择下一步"
         : cta.label);
   if (outcomeAction) {

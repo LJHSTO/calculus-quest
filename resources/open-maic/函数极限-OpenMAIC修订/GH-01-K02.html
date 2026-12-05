@@ -420,7 +420,8 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-html,body{overflow-x:clip}</style></head>
+html,body{overflow-x:clip}</style><script src="../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 
 <div id="game-container">
@@ -466,11 +467,19 @@ html,body{overflow-x:clip}</style></head>
     <div id="reasoning-screen" class="screen">
         <h2 data-task-progress>当前第 3 / 3 步 · 选择理由后确认</h2>
         <p>你如何判断一个点是否在函数图像上？</p>
-        <div class="reasoning-options">
-            <div class="reasoning-opt" onclick="selectReasoning('A', event)">A. 判断依据是纵坐标是否等于规则在该横坐标处算出的输出</div>
-            <div class="reasoning-opt" onclick="selectReasoning('B', event)">B. 只要横纵坐标都是整数就属于图像</div>
-            <div class="reasoning-opt" onclick="selectReasoning('C', event)">C. 点画在坐标轴上就属于图像</div>
+        <div class="reasoning-options" data-seeded-options="graph-membership" data-seeded-selector=".reasoning-opt">
+            <div class="reasoning-opt" onclick="selectReasoning('B', event)">横纵坐标都落在整格的刻度上</div>
+            <div class="reasoning-opt" onclick="selectReasoning('C', event)">点位于横轴或纵轴的任意位置</div>
+            <div class="reasoning-opt" onclick="selectReasoning('A', event)">纵坐标等于该横坐标对应的输出</div>
         </div>
+        <fieldset id="rule-point-audit"><legend>规则与点值</legend>
+          <p>x=1 时，2x+1 与 x²+2 都得到 3。试 x=2，分别算出两个输出。</p>
+          <label>2x+1 <input id="rule-a-output" type="number" step="any"></label>
+          <label>x²+2 <input id="rule-b-output" type="number" step="any"></label>
+          <p>另一幅图按 x+2 画线，在 (2,4) 画空心圈，在 (2,1) 画实心点。</p>
+          <label>附近折线靠近的空心圈高度 <input id="audit-hole" type="number"></label>
+          <label>该横坐标真正定义的函数值 f(2) <input id="audit-value" type="number"></label>
+        </fieldset>
         <p id="reason-feedback" role="status"></p>
         <button class="btn-main" onclick="finishGame()">确认选择</button>
     </div>
@@ -646,6 +655,12 @@ document.addEventListener('DOMContentLoaded', function() {
     window.finishGame = function() {
         const feedback=document.getElementById('reason-feedback');
         if(!state.reasoningChoice){feedback.textContent='先点选一个理由，再确认。';return;}
+        const fields=['rule-a-output','rule-b-output','audit-hole','audit-value'].map(id=>document.getElementById(id).valueAsNumber);
+        if(!fields.every(Number.isFinite)){feedback.textContent='请填完规则输出和两个高度。';return;}
+        const [a,b,nearby,point]=fields,decoupled=a===5&&b===6&&nearby===4&&point===1;
+        CQ.attempt(decoupled,'规则与点值',{task:'rule_point',round:state.currentLevel,values:fields,
+            ...(point===4?{error_focus:'concept',misconception_code:'hollow_circle_as_value'}:{})});
+        if(!decoupled){feedback.textContent=point===4?'两个标记共用一个横坐标。试着区分点值和附近折线的读数。':'核对两条规则在新输入处的输出，再比较两个标记。';return;}
         CQ.attempt(state.reasoningChoice==='A','图像归属理由',{task:'reason',round:state.currentLevel,values:[state.reasoningChoice]});
         if (state.reasoningChoice === 'A') {
             updateScore(20);
@@ -763,7 +778,7 @@ document.addEventListener('DOMContentLoaded', function() {
         state.score=Number.isFinite(s.score)?Math.max(0,Math.min(100,s.score)):0;document.getElementById('score').textContent=state.score;state.hintUsed=s.hintUsed===true;state.transitioning=s.transitioning===true;
         state.reasoningChoice=['A','B','C'].includes(s.reasoningChoice)?s.reasoningChoice:null;
         (Array.isArray(s.points)?s.points:[]).slice(0,state.points.length).forEach((p,i)=>{document.getElementById('calc-'+i).value=typeof p.value==='string'?p.value.slice(0,20):'';togglePoint(i,typeof p.choice==='boolean'?p.choice:null);});
-        if(state.reasoningChoice){const options=[...document.querySelectorAll('.reasoning-opt')],b=options[['A','B','C'].indexOf(state.reasoningChoice)];if(b)window.selectReasoning(state.reasoningChoice,{currentTarget:b});}
+        if(state.reasoningChoice){const b=document.querySelector(`.reasoning-opt[onclick*="'${state.reasoningChoice}'"]`);if(b)window.selectReasoning(state.reasoningChoice,{currentTarget:b});}
       },after:(s,saved)=>{if(saved.pending)window.R7Continue(()=>{if(state.currentLevel===0)initLevel(1);else{state.transitioning=false;showScreen('reasoning-screen');}});}
     },['feedback','result-text']);
 });

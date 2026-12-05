@@ -30,11 +30,11 @@ function checkPolicy() {
       const result=policy.evaluate({config:controls.effectiveConfig(config,{profile}),assignment:{condition:'treatment'},
         context:{chapterId:chapter,unitId:point,sceneType:'game'},signal:{kind:'task_difficulty'},budget:{remaining:5},
         evidence:{families:['process','task'],naturalBoundary:true,classroomOpportunity:opportunity,confirmedGapCount:gap}});
-      const expected=failures>=2 || gap>0 || d1==='standard' || (d1==='selective' && focus==='slip');
+      const expected=failures>=2 || d1==='standard' || (d1==='cautious' && gap>0);
       assert.equal(result.displayAllowed,expected,[d1,d6,focus,failures,gap,result.reasonCodes].join('/'));
       assert.equal(result.errorFocus,focus);
-      assert.equal(result.supportFollowups,Number(d6==='followup' || d6==='adaptive' && (focus==='concept'||failures>=2)));
-      if(!expected && d1==='selective')assert(result.reasonCodes.includes('selective_concept_space_reserved'));
+      assert.equal(result.supportFollowups,Number(d6!=='stop'));
+      if(!expected && d1==='selective')assert(result.reasonCodes.includes('selective_retry_space_reserved'));
     }
     for(const kind of ['quiet_dwell','formative_outcome']){
       const focus=rules.turnFocus(kind,{});assert.equal(rules.turnProfile(profile,focus).supportFollowups,d6==='stop'?0:1);
@@ -147,12 +147,12 @@ async function checkPanels(base) {
   const {learner,coreIntervention,stopCase}=require('./test-intervention-panel-replies.cjs');
   const browser=await require('playwright-core').chromium.launch({channel:'chrome'});
   try {
-    for(const authority of ['ask','cue'])await stopCase(browser,authority,'adaptive');
+    for(const authority of ['ask','cue'])await stopCase(browser,authority,'stop');
     const page=await learner(browser,'inline','ask',point,'adaptive');
     const host=await coreIntervention(page,'ask','inline',['7']);
     await host.getByRole('button',{name:'请知点点拨一下',exact:true}).click();
-    await host.getByRole('button',{name:'这步还是不太懂，再拆细一点',exact:true}).waitFor();
-    assert.equal(await host.getByRole('button',{name:'看个简单数字例子对照',exact:true}).count(),1);
+    await host.getByRole('button',{name:'还没懂',exact:true}).waitFor();
+    assert.equal(await host.getByRole('button',{name:'看同类例子',exact:true}).count(),0);
     assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.errorFocus),'concept');
     await page.close();
     // Keep the first lecture open and let the production timer, analytics flush,
@@ -161,10 +161,10 @@ async function checkPanels(base) {
     const observed=[];reading.on('response',async r=>{if(r.url().endsWith('/assistant/intervention')){
       const data=await r.json().catch(()=>({}));observed.push([r.status(),data.study?.observation?.d2?.reasons||data.code]);}});
     await reading.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().sceneType==='slide');
-    await reading.locator('.support-inquiry:visible').waitFor({timeout:110000}).catch(error=>{throw Error(error.message+' '+JSON.stringify(observed));});
+    await reading.locator('.support-inquiry:visible').waitFor({timeout:160000}).catch(error=>{throw Error(error.message+' '+JSON.stringify(observed));});
     assert.equal(await reading.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.inquiry.basis),'verified_slide_dwell');
     const panel=reading.locator('.support-inquiry:visible');await panel.getByRole('button',{name:'请知点点拨一下',exact:true}).click();
-    await reading.getByRole('button',{name:'这步还是不太懂，再拆细一点',exact:true}).filter({visible:true}).first().waitFor();
+    await reading.getByRole('button',{name:'还没懂',exact:true}).filter({visible:true}).first().waitFor();
     await reading.close();
     const admin=await browser.newPage();await admin.goto(base+'admin.html');
     await admin.evaluate(()=>{
@@ -179,7 +179,7 @@ async function checkPanels(base) {
     for(const label of ['学习时间线','延迟调节任务作答','配置、回顾及其他实验记录']){
       const section=record.locator('summary').filter({hasText:label}).first();if(await section.count())await section.click();
     }
-    const text=await record.innerText();assert.match(text,/小失误快提醒/);assert.match(text,/难点再拆一步/);assert.match(text,/首课微调/);assert.match(text,/未作答/);assert.doesNotMatch(text,/\b(?:null|undefined|NaN)\b/);
+    const text=await record.innerText();assert.match(text,/留步自查/);assert.match(text,/按需追问/);assert.match(text,/首课微调/);assert.match(text,/未作答/);assert.doesNotMatch(text,/\b(?:null|undefined|NaN)\b/);
   } finally {await browser.close();}
 }
 async function checkHttp() {
@@ -218,11 +218,12 @@ async function checkHttp() {
     const rejected=await fetch(base+'learning/learner-preferences',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Study-Arm':'B','Content-Type':'application/json'},body:JSON.stringify({answers:locked.record.answers,expectedRevision:locked.record.revision})});assert.equal(rejected.status,403);
     const record=async (task,values)=>api(token,'learning/event',{type:'interaction',payload:{unitId:point,chapterId:chapter,sceneType:'game',eventType:'courseware_challenge_result',data:{core_scene_version:'openmaic-core-v2',resource_id:point+':game',knowledge_point_id:point,scene_type:'game',independent:false,attempt_id:randomUUID(),evidence_scope:'openmaic_game_attempt',feedback_version:'openmaic-games-20261102-v1',parameters:{task,round:0,values}}}});
     const decision=()=>api(token,'learning/assistant/intervention',{unitId:point,chapterId:chapter,sceneType:'game',signal:{kind:'task_difficulty'}});
-    await record('outputs',[2,5,6]);const slip=await decision();assert.equal(slip.decision.errorFocus,'slip');assert.equal(slip.decision.supportFollowups,0);
+    await record('outputs',[2,5,6]);assert((await decision()).study.observation.d2.reasons.includes('selective_retry_space_reserved'));
+    await record('outputs',[2,5,8]);const slip=await decision();assert.equal(slip.decision.errorFocus,'slip');assert.equal(slip.decision.supportFollowups,1);
     await api(token,`learning/proactive/${slip.decisionId}/resolution`,{resolution:'shown',exposureSource:'explicit_interaction',qualifiedVisible:false,fraction:0,visibleDurationMs:0,minimumFraction:0,minimumDurationMs:0});
     await api(token,`learning/proactive/${slip.decisionId}/resolution`,{resolution:'cue_closed'});
     await record('outputs',[2,5,7]);await record('reason',[1]);
-    assert((await decision()).study.observation.d2.reasons.includes('selective_concept_space_reserved'));
+    assert((await decision()).study.observation.d2.reasons.includes('selective_retry_space_reserved'));
     await record('reason',[2]);const concept=await decision();assert.equal(concept.decision.errorFocus,'concept');assert.equal(concept.decision.supportFollowups,1);assert(concept.study.observation.d2.reasons.includes('stage_progression_unlocked'));
     const reflectionToken=await student('standard','ask'),task=require('../app/shared/core-learning-task'),t=task.definitions[point];
     const comparison=t.groups.map(group=>{const option=t.conditions.find(o=>o.group===group);return {condition:option.id,values:option.values};});

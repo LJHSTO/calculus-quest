@@ -320,7 +320,10 @@ function trackCoursewareLearningEvent(frame, message = {}) {
     const id=String(payload.event_id||payload.attempt_id||'');
     data.core_scene_version=frame.dataset.coreSceneVersion||window.CoreLearningTask.legacyOriginalVersion;
     data.counts_as_student_evidence=true;
+    const verified=window.CoreLearningTask.verifyOriginalEvent(unitId,data,eventType);
+    if(verified?.misconceptionCode){data.misconception_code=verified.misconceptionCode;data.error_focus='concept';}
     const eventId=id?'original-core:'+unitId+':'+id:undefined;
+    if(eventType==='courseware_hint_used')window.CoreLearningActivity?.markStageHelp(unit);
     if(eventId)window.CoreLearningActivity?.acceptOriginalEvent(unit,eventType,data,eventId);
     analyticsTrack(eventType,{source:'courseware_semantic',unitId,eventId,data});
   }else trackInteraction(eventType,data);
@@ -362,6 +365,13 @@ function setupLearningCanvasLayoutSync() {
       player.querySelectorAll("iframe.embed-frame, iframe[data-courseware-frame]")
     ).find((candidate) => candidate.contentWindow === event.source);
     if (!frame) return;
+    if(event.data?.type==='cq:core-stage-enter'){
+      const unit=getUnit(),stageId=event.data.stageId;
+      if(frame.dataset.coreScene==='true'&&frame.getClientRects().length&&window.CoreLearningActivity?.enterStage(unit,stageId)){
+        analyticsTrack('courseware_stage_enter',{unitId:unit.id,source:'courseware_semantic',data:{stageId,sceneType:frame.dataset.contextSceneType}});
+      }
+      return;
+    }
     if (event.data?.type === "cq:open-courseware-assistant") {
       if (frame.dataset.studySupport === "agent" && frame.dataset.contextSceneType === "game"
           && frame.getClientRects().length && getUnit()?.id === frame.dataset.studyPoint) {
@@ -952,6 +962,8 @@ function renderKnowledgeUnit(unit) {
       iframeEl.dataset.studyPoint = unit.id;
       frameUrl.searchParams.set("cqStudySupport", "agent");
     }
+    const learnerSeed=window.SeededOptionOrder?.hash(JSON.stringify([state.participant?.participantId||'',window.ThreeArmStudyUI?.run?.id||state.participant?.study?.id||'']));
+    if(learnerSeed!==undefined)frameUrl.searchParams.set('cqOptions',String(learnerSeed));
     if(originalCore){iframeEl.dataset.coreSceneVersion=candidate.coreSceneVersion;frameUrl.searchParams.set('cqCoreScene',candidate.coreSceneVersion);}
     iframeEl.src = frameUrl.href;
   }

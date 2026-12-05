@@ -136,7 +136,7 @@ const researchControlStore = {
   save:(...args)=>engineeringControlStore.save(...args)
 };
 const supportGoals = require("./lib/support-goals");
-const supportCycles = require("./lib/support-cycle").createStore({db,experimentId:proactiveStudyConfig.experimentId,presentCheck:(user,check)=>optionOrder.project(threeArmStudy.get(user),check)});
+const supportCycles = require("./lib/support-cycle").createStore({db,experimentId:proactiveStudyConfig.experimentId,presentCheck:presentVerificationCheck});
 const pilotStudy = require("./lib/pilot-study").createStore({db,implementation:Object.fromEntries(
   ["server.js","lib/pilot-study.js","lib/support-cycle.js","lib/support-goals.js","lib/research-controls.js",
     "lib/proactive-policy/index.js","lib/proactive-policy/timing-gate.js","lib/proactive-policy/evidence-package.js",
@@ -290,6 +290,12 @@ function verificationAdapter(chapter,user){
     ? studyChecksR37 : proactivePolicy.adapterForChapter(chapter);
 }
 const assessmentFigureDigests=mathInstruments.verifyFigureAssets(root);
+function presentVerificationCheck(user,check,point,attempt,adapter){
+  if(!check?.options?.length)return check;
+  const correctValue=check.options.find(option=>adapter.gradeVerificationCheck({knowledgePointId:point,supportLevel:check.supportLevel,checkId:check.id,response:option.value})?.correct)?.value;
+  const options=optionOrder.verification(check.options,{learner:threeArmStudy.get(user)?.id||user,itemId:check.id,point,level:check.supportLevel,attempt,correctValue});
+  return {...check,options,presentedOptionOrder:options.map(option=>option.value)};
+}
 function mathVersionFor(user){
   const run=user?threeArmStudy.get(user):null;
   if(run){const version=mathInstruments.versionForRun(run);if(!version)throw Object.assign(new Error('本轮数学测量版本不可用，原记录保留。'),{status:409});return version;}
@@ -2952,9 +2958,11 @@ function proactiveEvidenceForRequest({
       if (visit) {
         const {slideBacktrackFromFailure,slideThrashing,lastSlideActivityAt,lastMicroActivityAt,lastProgressAt}=visit;
         Object.assign(evidence,{slideBacktrackFromFailure,slideThrashing,lastSlideActivityAt,lastProgressEventAt:lastProgressAt,lastMicroEventAt:lastMicroActivityAt});
-        evidence.minimumDwellSeconds=assistantMinimumDwellSeconds(resolved,activeScene,{cautious,shortened:slideBacktrackFromFailure||slideThrashing});
-        const stall=!reading && signal.unproductiveStageDwell===true && now-lastProgressAt>=(cautious?150000:90000) && now-lastMicroActivityAt>=6000;
-        evidence.dwellSeconds=Math.floor((now-(reading?visit.pageEnteredAt:stall?lastProgressAt:lastMicroActivityAt))/1000);
+        const timing=require('./app/shared/proactive-timing');
+        const thresholds=timing.thresholds({minimumEvidenceFamilies:cautious?2:1});
+        evidence.minimumDwellSeconds=reading?timing.readingThresholdMs(thresholds,visit.slideMetadata&&resolved.unit.slideReadingMetadata?.[visit.page-1],slideBacktrackFromFailure||slideThrashing)/1000:thresholds.dwellThresholdMs/1000;
+        const stall=!reading && signal.unproductiveStageDwell===true && now-Math.max(lastProgressAt,visit.stageReadingUntil)>=thresholds.unproductiveThresholdMs && now-lastMicroActivityAt>=6000;
+        evidence.dwellSeconds=Math.floor((now-(reading?visit.pageEnteredAt:Math.max(visit.stageReadingUntil,stall?lastProgressAt:lastMicroActivityAt)))/1000);
         evidence.slideDwellTriggered=reading && evidence.dwellSeconds>=evidence.minimumDwellSeconds && now-lastSlideActivityAt>=6000;
         evidence.unproductiveStageDwell=stall;
         if (evidence.slideDwellTriggered || stall) {
@@ -3341,10 +3349,15 @@ function publicProactivePolicyState(row = {}, options = {}) {
   const contextActive = pendingCheck || lifecycleState.phase === "accepted_pending_response";
   // Read-only projections replay a bound item; new items are chosen only by start.
   const legacyCheckId = `${scopeKeyForCheck}-probe-${String(checkLevel).toLowerCase()}-v1`;
-  const verificationCheck = pendingCheck
+  let verificationCheck = pendingCheck
     ? adapter?.publicVerificationCheck?.(scopeKeyForCheck, checkLevel, issuedCheckId || legacyCheckId)
       || (!issuedCheckId ? adapter?.publicVerificationCheck?.(scopeKeyForCheck,checkLevel) : null)
     : null;
+  const boundOrder=lifecycleState.activeVerificationOptionOrder;
+  if(verificationCheck?.options?.length&&boundOrder?.length===verificationCheck.options.length){
+    const options=boundOrder.map(value=>verificationCheck.options.find(option=>option.value===value));
+    if(options.every(Boolean))verificationCheck={...verificationCheck,options,presentedOptionOrder:boundOrder};
+  }
   const decision = contextActive && row.user_id
     ? db.getProactiveDecisionForUser(row.user_id,lifecycleState.activeDecisionId) : null;
   const intervention = decision ? db.getProactiveIntervention(lifecycleState.activeInterventionId) : null;
@@ -5054,7 +5067,7 @@ async function handleManagedProactiveIntervention({
     }
     Object.assign(renderedDecision,{errorFocus:evidence.errorFocus,stageId:evidence.stageId,distinctFailures:evidence.distinctFailures,
       supportFollowups:agentProfile.supportFollowups,followupPolicy:agentProfile.followupPolicy});
-    if(agentProfile.supportFollowups===0)renderedDecision.replyOptions=[];
+    if(agentProfile.supportFollowups===0||agentProfile.followupPolicy==='on_request')renderedDecision.replyOptions=[];
     renderedDecision.presentationFormat=agentProfile.presentationFormat;
     renderedDecision.followupConfirmationRequired=followupConfirmationRequired;
     renderedDecision.authority={level:authorityLevel,autoExpanded:Boolean(receipt),
@@ -6434,7 +6447,7 @@ async function handleApi(req, res, url) {
           const feedback=studyFinalFeedback(user);
           sendJson(res,feedback.available?200:409,{ok:feedback.available,...(feedback.available?{data:feedback}:{code:'study_feedback_locked',message:feedback.reason})});return;
         }
-        if(url.pathname==='/api/study/orientation'&&req.method==='POST'){
+        if(req.method==='POST'&&(url.pathname==='/api/study/orientation'||url.pathname==='/api/study/action'&&body.action==='orientation')){
           if(!['orientation','configuration','ready'].includes(ordinaryPreparation(user).stage))throw Object.assign(new Error('请先完成基线问卷和数学前测'),{status:409});
           const orientation=threeArmStudy.completeOrientation(user,body);
           sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.get(user)),orientation,preparation:ordinaryPreparation(user)}});return;
@@ -8430,9 +8443,13 @@ async function handleApi(req, res, url) {
         }
         const at=nowIso(),next=proactivePolicy.lifecycle.afterStudentResponse({lifecycle:life,interventionId:life.activeInterventionId,respondedAt:at});
         const presentation=parseStoredJson(intervention.presentation||'{}',{});
-        const check=verificationAdapter(chapterId,auth.participant.id)?.nextVerificationCheck?.(scopeKey,next.supportLevel,life.lastVerificationCheckId,supportCycles.issuedChecks(auth.participant.id,scopeKey,db.currentLearningGeneration(auth.participant.id)),presentation.questionId||presentation.questionContext?.questionId||'');
+        const checkAdapter=verificationAdapter(chapterId,auth.participant.id);
+        const seen=supportCycles.issuedChecks(auth.participant.id,scopeKey,db.currentLearningGeneration(auth.participant.id));
+        const check=presentVerificationCheck(auth.participant.id,checkAdapter?.nextVerificationCheck?.(scopeKey,next.supportLevel,life.lastVerificationCheckId,seen,presentation.questionId||presentation.questionContext?.questionId||''),scopeKey,seen.length,checkAdapter);
         if(!check){sendJson(res,409,{ok:false,message:'当前没有可用的独立检查。'});return;}
         next.activeVerificationCheckId=check.id;
+        next.issuedVerificationCheckIds=[...(life.issuedVerificationCheckIds||[]),check.id];
+        next.activeVerificationOptionOrder=check.presentedOptionOrder;
         db.upsertProactivePolicyState(proactivePolicyStateRecord(policyState,{userId:auth.participant.id,scopeKey,updatedAt:at,lastReasonCode:'student_requested_check',lifecycle:next}));
         db.insertEvent({id:crypto.randomUUID(),user_id:auth.participant.id,type:'interaction',payload:{eventType:'proactive_independent_check_requested',unitId,scopeKey,interventionId:life.activeInterventionId,checkId:check.id},created_at:at});
         db.saveNow();
@@ -11031,7 +11048,7 @@ async function handleApi(req, res, url) {
 // 网关复用空闲连接两分钟；后端提前关闭会使思考后的提交偶发 502。
 const batchedAdmissionPaths = new Set([
   '/api/auth/register', '/api/auth/login', '/api/study/state',
-  '/api/study/confirm-defaults', '/api/study/calibrate', '/api/study/survey', '/api/study/orientation', '/api/study/configuration-time',
+  '/api/study/confirm-defaults', '/api/study/calibrate', '/api/study/survey', '/api/study/action', '/api/study/orientation', '/api/study/configuration-time',
   '/api/learning/learner-preferences', '/api/learning/quiz/submit',
   '/api/learning/snapshot', '/api/learning/events', '/api/learning/assistant/intervention'
 ]);

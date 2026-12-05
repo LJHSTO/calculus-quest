@@ -3,7 +3,6 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net'),crypto=require('node:crypto');
 const {spawn}=require('node:child_process'),{chromium}=require('playwright-core');
 const root=path.resolve(__dirname,'..');
-const measures=require('../lib/assessments/three-arm-measures-registry').current();
 const points=Object.keys(require('../app/shared/core-learning-task').originalScenes);
 const bank=require('../lib/assessments/functions-limits-registry').forVersion();
 const primary=page=>page.locator('#learning-action-dock .primary:visible').last();
@@ -37,19 +36,19 @@ async function quiz(page,id,questions){
 }
 async function guidance(page,arm){
   const tour=page.locator('#workspace-operation-tour'),setup=page.locator('#learner-setup[open]');
-  const orientation=page.locator('#learner-setup[open][data-mode=orientation]');await orientation.or(tour).first().waitFor();
-  if(await orientation.isVisible()){
-    for(const q of measures.onboardingChecks)await orientation.locator(`input[name="orientation-${q.id}"][value="${q.correctValue}"]`).check();
-    await button(orientation,'确认操作方法，继续').click();
-  }
-  await tour.waitFor();for(const step of ['learn','help','confirm']){
-    assert.equal(await tour.getAttribute('data-step'),step);const next=tour.locator('[data-guide-next]');
-    if(step==='confirm'){assert.equal(await next.isEnabled(),false);for(const q of measures.onboardingChecks)await tour.locator(`input[name="guide-${q.id}"][value="${q.correctValue}"]`).check();}
-    await next.click();
-  }
+  await tour.waitFor();
+  assert.equal(await tour.getAttribute('data-step'),'learn');
+  const next=tour.locator('[data-guide-next]');await next.click();
+  assert.equal(await tour.getAttribute('data-step'),'sandbox');
+  assert.equal(await next.isEnabled(),false);
+  await button(tour,'我先自己试').click();
+  await button(tour,'先不演示，我自己算').click();
+  await button(tour,'← 回到题目自己试').click();
+  await button(tour,'用一道题独立检验').click();
+  await next.click();
   await setup.waitFor();await checkCopy(page);await page.keyboard.press('Escape');assert.ok(await setup.isVisible());
   if(arm==='A'){assert.equal(await setup.locator('input,select').count(),0);await button(setup,'我已了解，开始学习').click();}
-  else {await button(setup,'先使用全部默认设置').click();assert.equal(await setup.locator('[data-dimension]').count(),6);await button(setup,'保存并开始学习').click();}
+  else {await button(setup,'先使用全部默认设置').click();assert.equal(await setup.locator('[data-dimension]').count(),6);await setup.locator('.learner-priorities input[value=try_default]').check();await button(setup,'保存并开始学习').click();}
   await setup.waitFor({state:'hidden'});
 }
 async function nativeLesson(page,id,arm,{openQuiz=true}={}){
@@ -70,21 +69,21 @@ async function nativeLesson(page,id,arm,{openQuiz=true}={}){
       for(const wrong of [4,6]){await fill('#out-b',wrong);await click('button[onclick="submitComparison()"]');}
       const invite=page.locator('.support-inquiry:visible');await invite.waitFor({timeout:35000});await button(invite,'请知点点拨一下').click();
       const help=page.locator('.support-goal-message:not(.support-inquiry):visible');await help.locator('[data-support-body]').waitFor();
-      await button(help,'结束本轮帮助').click();await help.waitFor({state:'hidden'});
+      await button(page.locator('.task-support-panel:visible'),'结束本轮帮助').click();await help.waitFor({state:'hidden'});
     }
-    await fill('#out-b',7);await click('button[onclick="submitComparison()"]');await click(frame.locator('#options-container button').first());await click('.r7-continue:visible');
-    await click(frame.locator('#input-grid button').filter({hasText:/^0$/}));await fill('#out-a',-1);await fill('#out-b',1);await click('button[onclick="submitComparison()"]');await click(frame.locator('#options-container button').first());
+    await fill('#out-b',7);await click('button[onclick="submitComparison()"]');await click(button(frame,'两条规则符合旧样本，在新输入处给出不同输出'));await click('.r7-continue:visible');
+    await click(frame.locator('#input-grid button').filter({hasText:/^0$/}));await fill('#out-a',-1);await fill('#out-b',1);await click('button[onclick="submitComparison()"]');await click(button(frame,'2(x − 1)(x − 2)'));
   }else if(id===points[1]){
-    for(const [i,value]of [5,4,1].entries()){if(i)await click('#height-next-case');await fill('#height-answer',value);await click('#height-task button[type=submit]');}
+    for(const [i,value]of [5,4,1].entries()){if(i)await click('#height-next-case');if(i===0){await fill('#coordinate-rule-a',5);await fill('#coordinate-rule-b',6);}if(i===2)await fill('#coordinate-hole',4);await fill('#height-answer',value);await click('#height-task button[type=submit]');}
   }else if(id===points[2]){
     for(const values of [[-5,-2,-3],[4,1,3]]){for(const [i,n]of values.entries())await frame.locator('#input-controls input').nth(i).fill(String(n));await click('button[onclick="checkConstruction()"]');await click('.r7-continue:visible');}
     await click('button[onclick*="checkExplanation(\'B\')"]');
   }else if(id===points[3]){
     await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button');for(const x of [1.2,2.8,2.1])await fill('#x-position-slider',x);
-    await frame.locator('#core-point-change').selectOption('unchanged');await click('#prediction-panel button');
+    await click('#prediction-panel button');await frame.locator('#core-point-change').selectOption('unchanged');await click('#prediction-panel button');
   }else if(id===points[4]){
     await click('#core-side-options summary');await fill('#approach_speed-slider',3);await click('#core-side-options summary');
-    for(const [i,value]of ['same','different','unbounded'].entries()){if(i)await click(frame.locator('.preset-btn').nth(i));await click('#mainBtn');await frame.waitForFunction(()=>document.getElementById('statusBadge').textContent==='观察完成');await frame.locator('#core-side-judgment').selectOption(value);await click('#core-side-classification button');}
+    for(const [i,value]of ['same','different','unbounded'].entries()){if(i)await click(frame.locator('.preset-btn').nth(i));await click('#mainBtn');await frame.waitForFunction(()=>document.getElementById('statusBadge').textContent==='观察完成');await frame.locator('#core-side-judgment').selectOption(value);await frame.locator('#side-basis').selectOption('each');await click('#core-side-classification button');}
   }else{
     await fill('#jump-left',-1);await fill('#jump-right',4);await frame.locator('#jump-choice').selectOption('cannot');await click(button(frame,'提交判断'));await click('#jump-next-case');
     for(const selector of ['#hole-left','#hole-right','#hole-fix'])await fill(selector,5);await click(button(frame,'提交修复方案'));
@@ -181,9 +180,9 @@ async function main(){
                   await choice.scrollIntoViewIfNeeded();assert(await choice.evaluate(n=>n.scrollWidth<=n.clientWidth+1 && [...n.querySelectorAll('small,strong')].every(t=>t.getBoundingClientRect().right<=n.getBoundingClientRect().right+1)));
                 }
               }
-              await page.setViewportSize({width:1440,height:900});await settings.locator(`input[value="${value}"]`).check();await settings.locator('select[name=preference-reason]').selectOption('try');
+              await page.setViewportSize({width:1440,height:900});await settings.locator(`input[value="${value}"]`).check();
             }
-            await button(settings,'核对选择').click();await button(settings,'保存修改并返回学习').click();await settings.waitFor({state:'hidden'});
+            await button(settings,'核对选择').click();const priority=settings.locator('.learner-priorities input[value=try_default]');await priority.uncheck();await settings.locator('.learner-priorities input[value=independent_space]').check();await button(settings,'保存修改并返回学习').click();await settings.waitFor({state:'hidden'});
           }else await button(calibration,'挺合适，继续第 2 课').click();
           await page.waitForFunction(()=>getUnit()?.id==='GH-01-K02');assert.ok((await api('/api/study/state',null,token)).run.firstLessonCalibratedAt);
         }else {if(i===0)assert.equal(await page.locator('.first-lesson-calibration').count(),0);await primary(page).click();}

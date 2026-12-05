@@ -200,7 +200,7 @@
 
     function enterUnit(event, at) {
       const next = unitFromEvent(event);
-      if (currentUnit?.unitId === next.unitId) return enterScene(next, at);
+      if (currentUnit?.unitId === next.unitId) return enterScene(event, at);
       practiceFailures.clear();
       recentQuestionSignals = [];
       if (currentUnit?.unitId !== next.unitId) {
@@ -208,7 +208,7 @@
       }
       currentUnit = next;
       enteredAt = at;
-      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
+      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:'+(event.data?.page||1) : '', event.data||{}); nextDwellAt=0;
       activeSuggestion = null;
       commits.clear();
       struggle.clear();
@@ -228,7 +228,7 @@
       if (snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
       currentUnit = { ...currentUnit, sceneType };
       enteredAt = at;
-      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
+      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:'+(event.data?.page||1) : '', event.data||{}); nextDwellAt=0;
       activity.slideBacktrackFromFailure = sceneType === 'slide' && lastFailureAt !== null && at-lastFailureAt<=300000;
       if (activity.slideBacktrackFromFailure && at-lastFailureAt<=120000) recordQuestionSignal('slideBacktrackFromFailure', at);
       commits.clear();
@@ -477,7 +477,7 @@
       }
 
       const priorStage = activity.stageId;
-      timing.activity(activity,eventType,at,{page:event.data?.page});
+      timing.activity(activity,eventType,at,{page:event.data?.page,slide:event.data?.readingMetadata,stageId:event.data?.stageId});
       if (priorStage !== activity.stageId && snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
       if (['interactive_submit','courseware_interaction_complete','support_cycle_closed','support_cycle_check_result'].includes(eventType)) advanceStage(event.data?.stageId,at);
       if (MEANINGFUL_EVENTS.has(eventType)) {
@@ -497,7 +497,7 @@
       const original=globalThis.CoreLearningTask?.verifyOriginalEvent?.(currentUnit.unitId,event.data,eventType);
       if(original){
         const errorFocus=coreTasks.originalErrorFocus(currentUnit.unitId,original.completionStage,original.observed);
-        const collision=()=>coreTasks.perspectiveCollision(currentUnit.unitId,errorFocus,{...original.observed,stageId:original.completionStage});
+        const collision=()=>coreTasks.perspectiveCollision(currentUnit.unitId,errorFocus,{...original.observed,misconceptionCode:original.misconceptionCode,stageId:original.completionStage});
         if(original.kind==='attempt'){advanceStage(original.completionStage,at);lastFailureAt=original.correct===false?at:null;noteAttempt(original.correct,errorFocus,at);}
         const unit=typeof getUnit==='function'?getUnit(currentUnit.unitId):null;
         const summary=globalThis.CoreLearningActivity?.originalResult?.(unit);
@@ -512,7 +512,7 @@
           if(summary?.verifiedAttempt&&summary.attemptId===original.attemptId){
             if(summary.latestCorrect===false)return createSuggestion('task_difficulty',at,{...content,
               title:'要一起检查这一步吗？',body:collision(),errorFocus},{bypassCooldown:true});
-            if(summary.completed&&summary.correct===true)return createSuggestion('mastery_enrichment',at,{...content,
+            if(summary.completed&&summary.correct===true&&!summary.independentMastery)return createSuggestion('mastery_enrichment',at,{...content,
               title:'想试试一个新情形吗？',body:'把刚才的经验用到新的问题。'},{bypassCooldown:true});
           }
           return null;
@@ -618,6 +618,10 @@
       const readingScene = currentUnit.unitType === "slide" || currentUnit.sceneType === "slide";
       if (at < nextDwellAt) return null;
       if (activity.slideBacktrackFromFailure && at-lastFailureAt>300000) activity.slideBacktrackFromFailure=false;
+      if(readingScene&&!activity.slideMetadata&&typeof getUnit==='function'){
+        const slide=getUnit(currentUnit.unitId)?.scene?.content?.knowledgePoint?.slide;
+        activity.slideMetadata=timing.slideMetadata(slide?.pages?.[activity.page-1]||(activity.page===1?slide?.canvas:null));
+      }
       const dwell = timing.dwell(activity,at,readingScene,config);
       return dwell ? quietDwellSuggestion(at,dwell) : null;
     }
@@ -644,7 +648,7 @@
       if (!noClientCooldown) {advanceStage(activity.stageId,at);activity.pageEnteredAt=at;}
       if(resolved.kind==='quiet_dwell') {
         nextDwellAt=at+config.dwellThresholdMs;
-        const stallDue=activity.lastProgressAt+config.unproductiveThresholdMs;
+        const stallDue=Math.max(activity.lastProgressAt,activity.stageReadingUntil)+config.unproductiveThresholdMs;
         if(noClientCooldown && !resolved.slideDwellTriggered && !resolved.unproductiveStageDwell && stallDue>at)
           nextDwellAt=Math.min(nextDwellAt,stallDue);
       }

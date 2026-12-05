@@ -1410,6 +1410,7 @@ function agenticCompletionCta(unit) {
   if (typeof quizResourceReviewContext === "function" && quizResourceReviewContext(unit.id)) {
     return { label: "返回测验", disabled: false };
   }
+  if (requiredFormativeAfter(unit.id)) return {label:"进入本节检测",disabled:false};
   if (agenticPendingKnowledgeTransitionFor(unit.id)) {
     return { label: "请选择下一步", disabled: false, knowledgeTransitionPending: true };
   }
@@ -1575,7 +1576,15 @@ function agenticLinearUnitsForUnit(unitId = "") {
     .flatMap((candidate) => candidate.units || []);
 }
 
+function requiredFormativeAfter(unitId) {
+  if (globalThis.LOCAL_REVIEW || !globalThis.StudyStages?.order.includes(unitId)) return null;
+  const id = unitId + '-formative';
+  return (state.submittedQuizzes || []).includes(id) ? null : agenticKnowledgeCheckUnit(id);
+}
+
 function agenticNextMainUnitAfter(unitId, { includeSkipped = false } = {}) {
+  const required = requiredFormativeAfter(unitId);
+  if (required) return required;
   const units = agenticLinearUnitsForUnit(unitId);
   const idx = units.findIndex((unit) => unit.id === unitId);
   if (idx >= 0) {
@@ -1707,6 +1716,8 @@ function agenticActiveExtensionTargetFromSource(path, unitId) {
 }
 
 function agenticNextUnlockedUnitAfter(unitId) {
+  const required = requiredFormativeAfter(unitId);
+  if (required) return required;
   if (agenticPendingAppliesToUnit(unitId)) return null;
   if (agenticPendingKnowledgeTransitionFor(unitId)) return null;
   const reviewNext = agenticReviewQueueTargetAfter(unitId);
@@ -2045,6 +2056,13 @@ function agenticGuardNavigation(targetUnitId, { allowPrevious = false, silent = 
     return false;
   }
   const current = getUnit(currentUnitId);
+  const currentPoint=String(current?.id||'').replace(/-formative$/,'');
+  const formative=requiredFormativeAfter(currentPoint);
+  const targetPoint=String(target.id).replace(/-formative$/,'');
+  if(formative&&(target.assessmentPhase==='post'||stages.order.indexOf(targetPoint)>stages.order.indexOf(currentPoint))){
+    if(!silent)addLog('进入本节检测并提交后，再继续下一节。');
+    return false;
+  }
   const path = ensureAgenticPath();
 
   if (
@@ -3186,7 +3204,7 @@ function agenticOnUnitCompleted(unit) {
   if(globalThis.StudyEntry&&unit.chapterId==='V14-C1'&&(unit.type==='knowledge'||unit.assessmentPhase==='formative')){
     path.pendingPlan=null;path.pendingAt='';state.pendingKnowledgeTransition=null;path.reviewQueue=null;path.reviewResume=null;
     const formative=unit.type==='knowledge'?agenticKnowledgeCheckUnit(unit.id+'-formative'):null;
-    const target=formative&&!(state.submittedQuizzes||[]).includes(formative.id)?formative:agenticNextMainUnitAfter(formative?.id||unit.id);
+    const target=requiredFormativeAfter(unit.id)||agenticNextMainUnitAfter(formative?.id||unit.id);
     if(target?.id)agenticUnlockUnit(target.id,'study_linear_progress');saveState();return target;
   }
   if (path.pendingPlan?.unitId === unit.id) return;

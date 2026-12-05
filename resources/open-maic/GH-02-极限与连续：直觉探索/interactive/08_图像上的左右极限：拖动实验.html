@@ -1055,7 +1055,8 @@ html body:has(#simCanvas) #cq-limit-simulation .controls-panel { width: 100% !im
 #messageBanner.info { background: #EEF2FF; color: #4338CA; }
 @media (min-width: 720px) { .plot-and-readings { grid-template-columns: minmax(0, 1fr) minmax(190px, 22%); } }
 @media (max-width: 500px) { .hud-overlay { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-</style></head>
+</style><script src="../../../../app/shared/seeded-option-order.js?v=batch3"></script><script src="../../../../app/shared/courseware-option-order.js?v=batch3"></script>
+</head>
 <body>
 
 <script type="application/json" id="widget-config">
@@ -1260,7 +1261,7 @@ html body:has(#simCanvas) #cq-limit-simulation .controls-panel { width: 100% !im
       <form id="core-side-classification" class="control-group full-width" hidden style="display:none">
         <h3>根据刚才的图像，判断两侧趋势</h3>
         <label for="core-side-judgment">选择你看到的情形</label>
-        <select id="core-side-judgment" required>
+        <select id="core-side-judgment" data-seeded-options="side-classification" required>
           <option value="">请选择</option>
           <option value="same">两侧趋向同一个有限数</option>
           <option value="different">两侧趋向不同的有限数</option>
@@ -1382,7 +1383,17 @@ syncSideCaseProgress();
 function syncSideChallenge(){
   const show=deeperSideCore&&Boolean(latestSideObservation)&&state.ended;
   sideForm.hidden=!show;sideForm.style.display=show?'block':'none';
+  if(show){
+    CQCoursewareOptions.shuffleNodes(sideInput,'side-class:'+state.functionType);
+    CQCoursewareOptions.shuffleNodes(document.getElementById('side-basis'),'side-basis:'+state.functionType);
+  }
   syncSideCaseProgress();
+}
+const sideBasis=document.getElementById('side-basis');
+if(CQCoursewareOptions.active){
+  sideBasis.required=true;
+  sideBasis.previousElementSibling.textContent='哪项证据能支持刚才的判断？';
+  for(const [value,label] of [['','请选择'],['each','分别追踪两侧读数的走向'],['average','取左右两侧读数的平均值就是极限'],['point','双侧极限等于实心点高度']])sideBasis.querySelector(`option[value="${value}"]`).textContent=label;
 }
 sideForm.addEventListener('submit',event=>{
   event.preventDefault();
@@ -1390,16 +1401,19 @@ sideForm.addEventListener('submit',event=>{
   const observation=latestSideObservation,expected=[0,3].includes(observation.mode)?'same':observation.mode===1?'different':'unbounded';
   sideVerdict=sideInput.value===expected;
   const basis=document.getElementById('side-basis').value;
-  const parameters={...observation,judgment:sideInput.value,...(basis?{basis}:{})};
+  if(CQCoursewareOptions.active)sideVerdict=sideVerdict&&basis==='each';
+  const parameters={...observation,judgment:sideInput.value,...(basis?{basis}:{}),...(CQCoursewareOptions.active?{verification:'limit_point_v1'}:{})};
+  if(CQCoursewareOptions.active&&basis!=='each'){parameters.error_focus='concept';parameters.misconception_code=basis==='point'?'point_equals_limit_trap':'average_equals_limit_trap';}
   window.OpenMaicLearningEvidence?.recordChallenge({evidence_scope:'native_left_right_classification_v2',
     challenge_id:'GH-02-K02-classification-'+observation.mode,independent:false,emission_source:'student',is_correct:sideVerdict,
     parameters});
   submittedSideCases.add(observation.mode);syncSideCaseProgress();
-  document.getElementById('core-side-result').textContent=sideVerdict?'判断与图像趋势相符。可以切换另一种情形。':NativeTaskObservation.describe('GH-02-K02',parameters).feedback;
+  document.getElementById('core-side-result').textContent=sideVerdict?'判断与图像趋势相符。可以切换另一种情形。':parameters.misconception_code==='point_equals_limit_trap'?'暂时遮住实心点，沿左右两条曲线各走一次。':parameters.misconception_code==='average_equals_limit_trap'?'先把两个读数分开，分别看每一侧在靠近哪里。':NativeTaskObservation.describe('GH-02-K02',parameters)?.feedback||'重新比较左右两侧的趋近趋势。';
   updateReadingPanel();
 });
 let studentStartedCoreObservation=false;
 document.getElementById('mainBtn').addEventListener('click',event=>{
+  if(event.isTrusted&&state.running)CQCoursewareOptions.enter('class:'+(['same','different','unbounded','same'][state.functionType]));
   if(originalCoreScene&&event.isTrusted&&state.running&&!window.__cqRestoringProgress&&!window.__cqAuthoredPlayback)
     studentStartedCoreObservation=true;
 });
@@ -1430,9 +1444,9 @@ function f_right(x, a, type) {
 }
 
 function f_at_a(a, type) {
-  if (type === 0) return null; // undefined at a
+  if (type === 0) return CQCoursewareOptions.active?2*a+1:null;
   if (type === 1) return a - 1; // defined as right branch
-  if (type === 2) return null; // undefined
+  if (type === 2) return CQCoursewareOptions.active?1:null;
   if (type === 3) return a + 1; // defined
   return null;
 }

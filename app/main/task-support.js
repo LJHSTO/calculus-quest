@@ -598,7 +598,7 @@
     const activeChannel=channel,started=performance.now();exposureTimer=setTimeout(()=>{exposureTimer=null;if(channel!==activeChannel||document.hidden||document.querySelector('dialog:modal')||snapshot?.check)return;
       if(cycleOffer){if(snapshot.supportCycle?.id!==cycle.id)return;exposed.add(id);global.SupportCycleUI.expose(cycle);}
       else if(prompt){if(snapshot.prompt?.id!==prompt.id||visibility?.supportBodyId!==prompt.interventionId)return;exposed.add(id);global.KnowledgeAssistant.confirmTaskPromptExposure(prompt,{fraction,visibleDurationMs:Math.max(1000,performance.now()-started)});}
-      else {if(snapshot?.offer?.id!==s.offer.id)return;exposed.add(id);global.KnowledgeAssistant.confirmTaskExposure(s.offer);}},1000);
+      else {if(snapshot?.offer?.id!==s.offer.id)return;exposed.add(id);if(directCue(s))global.CoreLearningActivity?.markStageHelp(getUnit());global.KnowledgeAssistant.confirmTaskExposure(s.offer);}},1000);
   }
   window.addEventListener("message",event=>{
     if(!frame||event.source!==frame.contentWindow)return;const m=event.data;

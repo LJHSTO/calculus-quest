@@ -245,7 +245,7 @@ async function verifyReviewPage() {
       const actual=await page.locator(`#${id} .review-item`).evaluateAll(nodes=>nodes.map(n=>n.dataset.key));
       assert.deepEqual(actual,section.items.map(q=>section.id+':'+q.id));
     }
-    for(const [id,label] of [['common-introduction:D1','小失误快提醒，概念题多留白'],['common-introduction:D6','小失误点到即止，难点再拆一步'],['regulation:pause_case','小失误快提醒，概念题多留白']]){
+    for(const [id,label] of [['common-introduction:D1','留步自查'],['common-introduction:D6','按需追问'],['regulation:pause_case','留步自查']]){
       const item=page.locator(`[data-key="${id}"]`);await item.locator('summary').first().click();await item.locator('.item-body').waitFor();assert((await item.innerText()).includes(label),id+' '+label);await item.locator('summary').first().click();
     }
     const first=page.locator('#section-form-x .review-item').first();await first.locator('summary').click();
