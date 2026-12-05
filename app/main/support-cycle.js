@@ -98,10 +98,9 @@
   }
   function cycleReasoning(next,c,surface){
     const inquiry=c.inquiry,agent=c.initiation==='agent_initiated_confirmation';
-    const evidence=agent&&inquiry?.text?`依据：${inquiry.text}${inquiry.sources?.length?`（参考了 ${inquiry.sources.length} 条学习记录）`:''}`:c.need?.need?`依据：你选择了“${needs[c.need.need]||c.need.need}”。`:null;
+    const evidence=agent&&inquiry?.sources?.length?`参考了这一步的 ${inquiry.sources.length} 条学习记录。`:c.need?.need?`依据：你选择了“${needs[c.need.need]||c.need.need}”。`:null;
     const lines=[evidence,agent&&inquiry?.boundary?'这条提醒出现在你提交或切换任务之后。':null];
-    if(surface==='support_inquiry')lines.push('你可以随时看看提示，或先自己试一试。');
-    else{
+    if(surface!=='support_inquiry'){
       if(c.plan)lines.push(`这次帮助：${goalNames[c.plan.primaryGoal]||'学习支持'}${strategyNames[c.plan.strategy]?'，采用“'+strategyNames[c.plan.strategy]+'”':''}。`);
       lines.push(c.content?.audit?.fallback?'课程提示':'');
     }
@@ -131,7 +130,8 @@
     const submit=el('button','发送问题');submit.type='submit';submit.disabled=busy;
     form.onsubmit=event=>{event.preventDefault();if(field.value.trim())report('concept','');else field.focus();};
     const custom=el('div');custom.className='support-custom-question-row';custom.append(field,submit);
-    form.append(list,custom,other);
+    form.append(list,custom);
+    if(!inquiryId)form.append(other);
     details.append(form);return details;
   }
   const normalizedInstruction=text=>String(text||'').normalize('NFKC').replace(/^[1-9][.、]\s+/,'').replace(/[\s，。！？；、：,.;?!:"“”]/g,'');
@@ -291,25 +291,12 @@
     else if(next.view.format==="steps") {const parts=(challengeCue||c.content.message).split(/(?<=[。！？])\s*/).filter(Boolean),reading=draft(`${owner}:${c.id}:${c.rounds}:reading`);let index=Math.min(reading.index||0,Math.max(0,parts.length-1));const p=el("p",parts.slice(0,index+1).join("")||challengeCue||c.content.message);p.dataset.supportBody=c.id;const more=button("继续阅读",()=>{index++;reading.index=index;persistDrafts();p.textContent=parts.slice(0,index+1).join("");if(index>=parts.length-1){more.hidden=true;reveal();}});const reveal=()=>{if(hasDistinctNext)more.after(nextAction);if(extra)(nextAction.parentElement===section?nextAction:more).after(extra);};section.append(p,more);if(index>=parts.length-1){more.hidden=true;reveal();}}
     else{if(next.view.format==="bubble")body.setAttribute("role","note");section.append(body);}
     const assistance=enrichment?null:assistanceActions(next,c),alternate=cognitive&&!enrichment?alternative(next,c):null;
-    const nextSteps=el('section');nextSteps.className='support-next-step';
-    const actions=el("div");actions.className='support-message-actions support-main-actions';
-    const back=button(c.errorFocus==='slip'&&c.profile?.followupPolicy==='adaptive'&&c.profile.supportFollowups===0?'回课件核对这一步':'回到题目自己试',async()=>{if(c.status==='offered'&&!await request({action:'accept',id:c.id}))return;global.TaskSupport?.returnToTask();});back.className='support-primary-action';
+    const actions=el('div');actions.className='support-message-actions';
     if(enrichment&&global.LearningWorkspace?.openCoreExtension){
-      const challenge=button('试试延伸挑战',async()=>{
-        await openChallenge(next,c);
-      });challenge.className='support-primary-action';back.className='';actions.append(challenge);
+      const challenge=button('试试延伸挑战',()=>openChallenge(next,c));challenge.className='support-primary-action';actions.append(challenge);
     }
-    const followup=c.rounds<=Number(c.profile?.supportFollowups||0);
-    if(followup&&cognitive&&!enrichment){
-      for(const [choice,label] of [['followup','这步还是不太懂，再拆细一点'],['example','看个简单数字例子对照']]){
-        const chip=button(label,()=>request({action:'feedback',id:c.id,result:'not_helped',requestMore:true,note:label}));chip.dataset.supportChoice=choice;actions.append(chip);
-      }
-    }else if(!enrichment||!global.LearningWorkspace?.openCoreExtension)actions.append(back);
-    if(cognitive&&!enrichment){const check=button("用一道题独立检验",()=>request({action:"start_check",id:c.id}));check.dataset.taskCheckAction='';actions.append(check);}
-    nextSteps.append(actions);
-    const more=el('div');more.className='support-message-actions support-secondary-actions';
-    const close=button("结束本轮帮助",()=>request({action:"close",id:c.id}));close.className='support-quiet-action';if(!busy)close.disabled=false;more.append(close);nextSteps.append(more);
-    section.append(nextSteps);
+    if(cognitive&&!enrichment){const check=button('用一道题独立检验',()=>request({action:'start_check',id:c.id}));check.dataset.taskCheckAction='';actions.append(check);}
+    section.append(actions);
     if(assistance||alternate){
       const options=el('details');options.className='support-optional-tools';
       const optionsKey=`${owner}:${c.id}:${c.rounds}:optional-tools`;
@@ -322,36 +309,127 @@
     }
     section.append(cycleReasoning(next,c,'support_content'));
     if(c.earlierTurns?.length){
-      const earlier=el('details');earlier.className='support-earlier-rounds';earlier.append(el('summary','回看之前的点拨'));
+      const earlier=el('details');earlier.className='support-earlier-rounds';earlier.append(el('summary',`查看前 ${c.earlierTurns.length} 轮对话`));
       for(const turn of c.earlierTurns){
         if(turn.question){const asked=el('p',turn.question);asked.className='task-student-message';earlier.append(asked);}
         earlier.append(el('p',turn.message));
         if(turn.nextStep&&!turn.message.includes(turn.nextStep))earlier.append(el('p',turn.nextStep));
       }
-      section.append(earlier);
+      section.prepend(earlier);
     }
     return section;
+  }
+  const counterexamples = {
+    'GH-01-K01': {
+      prompt: '两台机器分别按 x+12 和 2x 运算。输入 12 时都输出 24。改用 13，两台机器还会输出同一个数吗？',
+      options: ['还相同', '不同'], answer: 1,
+      confirmation: '13+12 得 25，2×13 得 26。一次不同的输出就能区分这两条规则。'
+    },
+    'GH-01-K02': {
+      prompt: '换一张图。x = 7 处，折线在高度 24 留了空心圈，高度 16 画了实心点。哪个数记作 f(7)？',
+      options: ['24', '16'], answer: 1,
+      confirmation: 'f(7) = 16。实心点记录输入恰好为 7 时取到的值。'
+    },
+    'GH-01-K03': {
+      prompt: '一辆车从左到右，海拔从 −23 米变到 −17 米。它正在上坡还是下坡？',
+      options: ['上坡', '下坡'], answer: 0,
+      confirmation: '−17 比 −23 高。两点都在零线下，从左往右走仍然是上坡。'
+    },
+    'GH-02-K01': {
+      prompt: '一张新表里，左侧读数 8.9、8.99，右侧读数 9.1、9.01。正中间写着 25。附近的读数靠近哪个数？',
+      options: ['9', '25'], answer: 0,
+      confirmation: '两侧都靠近 9。25 是正中间那一行的点值。'
+    },
+    'GH-02-K02': {
+      prompt: '一段轨道的左侧靠近 16 米，右侧靠近 22 米。把中央的点移到 19 米，两侧会靠近同一个高度吗？',
+      options: ['会', '两侧仍不同'], answer: 1,
+      confirmation: '左侧仍靠近 16，右侧仍靠近 22。单独移动一点，两条轨道的走向保持原样。'
+    },
+    'GH-02-K03': {
+      prompt: '两段新轨道都靠近 31 米，正中间是一个空点。只补这一个点，能把轨道接起来吗？',
+      options: ['能', '需要同时改两侧'], answer: 0,
+      confirmation: '在 31 米补上实点，左侧、右侧和点上的值就会对齐。'
+    }
+  };
+  const coordinateSlipProbe = {
+    prompt: '换一条路线 y = x² + 2。把横坐标 −7 代入，点应该落在 51 还是 −47 的高度？',
+    options: ['51', '−47'], answer: 0,
+    confirmation: '把 −7 整体放进括号，(−7)² + 2 = 51。'
+  };
+  function counterexampleProbe(next, c, latest, body) {
+    const unit=typeof getUnit==='function'?getUnit():null;
+    const result=global.CoreLearningActivity?.originalResult?.(unit);
+    const probe=next.scopeKey==='GH-01-K02'&&c.errorFocus==='slip'?coordinateSlipProbe:counterexamples[next.scopeKey];
+    if (!probe || !c.content || latest?.streaming || result?.completed && result.correct || typeof state!=='undefined' && state.completed?.includes(next.unitId)) return null;
+    const key=`${owner}:${c.id}:${c.rounds}:counterexample`;
+    const record=draft(key);
+    const context={unitId:next.unitId,sceneType:next.sceneType,cycleId:c.id,round:c.rounds,kind:'counterexample_probe'};
+    const card=el('section');card.className='zhidi-counterexample';card.dataset.counterexampleProbe='';
+    card.hidden=!record.open;card.append(el('strong','反例自验'),el('p',probe.prompt));
+    const options=el('div');options.className='zhidi-probe-options';
+    const feedback=el('p');feedback.setAttribute('role','status');feedback.className='zhidi-probe-feedback';
+    function showResult(){
+      for(const [index,option] of [...options.children].entries()){
+        option.setAttribute('aria-pressed',String(index===record.answer));option.disabled=true;
+      }
+      feedback.textContent=(record.answer===probe.answer?'答对了。':'再对照一次。')+probe.confirmation;
+    }
+    for(const [index,label] of probe.options.entries())options.append(button(label,()=>{
+      if(record.answer!==undefined)return;
+      record.answer=index;persistDrafts();showResult();
+      logReasoning('counterexample_probe_completed',{...context,index,correct:index===probe.answer});
+    }));
+    card.append(options,feedback);if(record.answer!==undefined)showResult();
+    const anchor=body.querySelector('.task-conversation-scroll,.support-goal-message:not(.support-inquiry)');
+    if(anchor)anchor.after(card);else body.append(card);
+    const chip=button('听懂了，换个输入这规律还对吗？',()=>{
+      record.open=!record.open;card.hidden=!record.open;chip.setAttribute('aria-expanded',String(record.open));persistDrafts();
+      if(record.open){
+        if(!record.triggered){record.triggered=true;persistDrafts();logReasoning('counterexample_probe_triggered',context);}
+        global.TaskSupport?.revealInPanel(card);
+      }
+    });
+    chip.className='zhidi-counterexample-chip';chip.setAttribute('aria-expanded',String(Boolean(record.open)));
+    return chip;
+  }
+  function cycleFooter(next, c, latest, body, footer) {
+    const followups=c.rounds<=Number(c.profile?.supportFollowups||0)
+      &&['cognitive','metacognitive'].includes(c.plan?.primaryGoal||'cognitive')&&c.need?.need!=='enrichment';
+    const chips=el('div');chips.className='zhidi-footer-chips';
+    if(followups){
+      for(const [choice,label] of [['followup','这步还是不太懂，再拆细一点'],['example','看个简单数字例子对照']]){
+        const chip=button(label,()=>request({action:'feedback',id:c.id,result:'not_helped',requestMore:true,note:label}));chip.dataset.supportChoice=choice;chips.append(chip);
+      }
+    }else{
+      const predicted=global.KnowledgeAssistant.createPredictedQuestions(next,{compact:true});
+      if(predicted)chips.append(predicted);
+    }
+    const probe=counterexampleProbe(next,c,latest,body);if(probe)chips.append(probe);
+    if(chips.childElementCount)footer.prepend(chips);
+    const actions=el('div');actions.className='zhidi-footer-actions';
+    const back=button('← 回到题目自己试',async()=>{
+      if(c.status==='offered'&&!await request({action:'accept',id:c.id}))return;
+      global.TaskSupport?.returnToTask();
+    });
+    const close=button('结束本轮帮助',()=>request({action:'close',id:c.id}));
+    close.className='support-quiet-action';if(!busy)close.disabled=false;
+    actions.append(back,close);footer.append(actions);
   }
   function render(next){
     sync(next);const root=el("section");root.className="support-cycle";
     if(!next.researchControls?.enabled||next.unitType!=="knowledge"||next.locked||next.check||next.taskReady===false&&!next.surfaceReady)return root;
     const c=next.supportCycle;
-    if(active(c)&&c.sceneType&&c.sceneType!==(next.sceneType||'slide')&&c.status!=='awaiting_check'){
-      const origin=c.sceneType==='slide'?'讲解':knowledgeSceneDisplayLabel(c.sceneType);
-      const source=el('small',`这轮帮助来自刚才的${origin}。`);
-      source.className='support-action-hint';root.append(source);
-    }
     if(c?.status==="awaiting_confirmation"){
       if(deferInquiry(c))return root;
       presentedInquiries.add(c.id);
       const card=el("section");card.className="support-goal-message support-inquiry";
       const reflection=c.inquiry.purpose==='reflection_opportunity'||c.inquiry.basis==='exploration_comparison';
       const enrichment=c.inquiry.purpose==='enrichment_opportunity'||c.inquiry.basis==='mastery_enrichment';
-      const heading=el('header');heading.className='support-message-heading';heading.append(el('strong',enrichment?'想挑战下一步吗？':reflection?'整理刚才的发现':'要不要一起看看这一步？'));
       const body=el("div");body.dataset.supportBody=c.id;
       const focuses={'GH-01-K01':'输入与输出的对应关系','GH-01-K02':'横坐标和纵坐标的位置','GH-01-K03':'从左到右的上升、下降方向','GH-02-K01':'输入靠近时输出的趋势','GH-02-K02':'左边和右边分别趋向哪里','GH-02-K03':'函数值与极限是否相等'};
       const focus=focuses[next.scopeKey]||'这一步的解法';
-      body.append(el('p',c.inquiry.text||(enrichment?`你已经完成了这里的探索。想试试${focus}还能解释什么现象吗？`:reflection?`你已经比较了几个不同状态。我可以带你整理${focus}。`:c.inquiry.basis==='repeated_task_failures'?`刚才连续两次尝试还没成功。我可以带你检查${focus}。`:`前面的检测里还有需要巩固的地方。我可以带你看懂${focus}。`)));
+      const collision=c.inquiry.basis==='core_task_error'&&global.CoreLearningTask?.perspectiveCollision(next.scopeKey,c.errorFocus,{...c.inquiry.observed,stageId:c.inquiry.stage?.stageId||c.inquiry.observed?.stageId});
+      body.append(el('p',collision||c.inquiry.text||(enrichment?`你已经完成了这里的探索。想试试${focus}还能解释什么现象吗？`:reflection?`你已经比较了几个不同状态。我可以带你整理${focus}。`:c.inquiry.basis==='repeated_task_failures'?`刚才连续两次尝试还没成功。我可以带你检查${focus}。`:`前面的检测里还有需要巩固的地方。我可以带你看懂${focus}。`)));
       const actions=el('footer'),start=button(enrichment?'想挑战一下':reflection?'请知点带我整理':'请知点点拨一下',async()=>{
         const delivered=await request({action:'report',confirmed:true,need:enrichment?'enrichment':reflection?'reflection':'concept',inquiryId:c.id});
         const current=global.KnowledgeAssistant.designSpaceSnapshot().supportCycle;
@@ -360,10 +438,13 @@
       actions.setAttribute('role','group');actions.setAttribute('aria-label','回应知点邀请');
       start.className='support-primary-action';
       actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('5 分钟后再看',()=>request({action:'postpone',id:c.id})));
-      const more=checkin(next,false,c.id);more.querySelector('summary').textContent='我需要其他帮助';
-      card.append(heading,body,actions,more);
-      const opening=global.KnowledgeAssistant.createOpeningQuestions?.();if(opening)card.append(opening);
-      card.append(cycleReasoning(next,c,'support_inquiry'));root.append(card);
+      const more=cycleReasoning(next,c,'support_inquiry');
+      more.querySelector('summary').textContent='为什么现在提醒？ · 换个问题问';
+      more.classList.add('support-invitation-disclosure');
+      const opening=global.KnowledgeAssistant.createPredictedQuestions(next,{ fallback: true });
+      const choices=checkin(next,false,c.id).querySelector('form');
+      more.append(opening,choices);
+      card.append(body,actions,more);root.append(card);
     }else if(c?.status==="awaiting_check"){
       root.dataset.independentCheck='true';
       root.append(el("p","请独立完成下面这道小题。"),el("p",c.check.prompt));
@@ -422,7 +503,7 @@
     if(!n){stop();return;}
     exposureMonitor.watch(n,{key:`${c.id}:${c.rounds}`,valid:()=>!busy&&snapshot?.active&&!snapshot.locked&&!snapshot.check&&snapshot.supportCycle?.id===c.id&&snapshot.supportCycle.rounds===c.rounds&&!n.closest('details:not([open])')});
   }
-  global.SupportCycleUI=Object.freeze({render,sync,active,deferInquiry,goalNames,strategyNames,needs,statuses,expose,reasoningDetails,
+  global.SupportCycleUI=Object.freeze({render,sync,active,deferInquiry,cycleFooter,goalNames,strategyNames,needs,statuses,expose,reasoningDetails,
     confirmQuestion:(cycle,question)=>request({action:'report',confirmed:true,need:'concept',note:question,inquiryId:cycle.id}),
     deferCue:offer=>offer?.serverIssued&&!presentedCues.has(offer.decisionId)&&interactionBusy(),
     markCuePresented:offer=>{if(offer?.serverIssued)presentedCues.add(offer.decisionId);},

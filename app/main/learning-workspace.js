@@ -280,6 +280,18 @@
   global.addEventListener('cq:proactive-state',tickHelpEntry);
 
   // This is a locator, not a help exposure receipt. Content stays beside the task.
+  const ongoingSupport = document.createElement('button');
+  ongoingSupport.type = 'button';
+  ongoingSupport.id = 'workspace-support-capsule';
+  ongoingSupport.textContent = '知点 · 本轮点拨进行中 · 点此继续';
+  ongoingSupport.hidden = true;
+  ongoingSupport.onclick = () => global.TaskSupport?.reopen();
+  const assistantTab = shell.querySelector('.workspace-mobile-nav [data-workspace-pane="assistant"]');
+  const assistantBadge = document.createElement('span');
+  assistantBadge.className = 'zhidi-unread-badge';
+  assistantBadge.textContent = ' · 1';
+  assistantBadge.hidden = true;
+  assistantTab?.append(assistantBadge);
   const supportNotice = document.createElement('button');
   supportNotice.id = 'workspace-support-notice';
   supportNotice.type = 'button';
@@ -343,7 +355,7 @@
       const width=Math.max(0,right-left),height=Math.max(0,bottom-top);
       return width*height/(rect.width*rect.height)>=.5;
     });
-    const nextHidden=!supportNotice.textContent||visible;
+    const nextHidden=!supportNotice.textContent||visible||!ongoingSupport.hidden;
     if(!noticePointerHeld||!nextHidden||!supportNotice.textContent)supportNotice.hidden=nextHidden;
     if(visible&&fullscreenSupportNotice)fullscreenSupportNotice.remove();
   }
@@ -360,6 +372,13 @@
     supportLayoutDeferred=false;
     const eligible=next?.signedIn&&next.active&&!next.locked&&(next.unitType==='knowledge'||next.unitType==='quiz'&&next.quizSubmitted)&&(next.taskReady!==false||next.surfaceReady);
     const cycle=next?.supportCycle;
+    const folded=Boolean(global.TaskSupport?.folded(next));
+    if(global.innerWidth<=760){
+      const nav=$('.workspace-mobile-nav');
+      if(nav?.nextElementSibling!==ongoingSupport)nav?.after(ongoingSupport);
+    }else if(ongoingSupport.parentElement!==$('.player-top'))$('.player-top')?.append(ongoingSupport);
+    ongoingSupport.hidden=!eligible||!folded;
+    assistantBadge.hidden=!(eligible&&!next.check&&(next.offer||global.SupportCycleUI?.active(cycle)));
     manualHelp.hidden=!global.SupportCycleUI?.canOpenManual(next)||Boolean(global.SupportCycleUI?.manualOpen(next));
     // Research probes have their own compact entry and dialog.
     const checking=eligible&&(next.check||cycle?.status==='awaiting_check');
@@ -387,7 +406,7 @@
     if(helpId&&helpId!==announcedHelp&&!global.SupportCycleUI?.interactionBusy){
       announcedHelp=helpId;
       collapsedHelpId="";
-      if(next.view.placement==='sidebar'&&!compactWorkspace()){setToolsCollapsed(false,false,false);selectTab('chat');}
+      if(next.view.placement==='sidebar'&&!folded&&!compactWorkspace()){setToolsCollapsed(false,false,false);selectTab('chat');}
     }else if(!activeHelpId){collapsedHelpId="";}
     // Do not briefly insert the footer notice before measuring the visible help.
     // That relayout can cover the pressed send button before pointerup.
@@ -397,6 +416,7 @@
   global.addEventListener('cq:support-layout-settled',()=>{if(supportLayoutDeferred)syncSupportNotice(pendingSnapshot);else updateSupportLocator();});
   supportNotice.addEventListener('click',async()=>{
     const s=pendingSnapshot;if(!s||s.locked)return;
+    if(global.TaskSupport?.reopen(s))return;
     collapsedHelpId="";
     setCoachVisible(false);
     if(s.view.placement==='inline'){
@@ -1162,6 +1182,10 @@
       if (sceneChoice) toolbar.append(sceneChoice);
       player.prepend(toolbar);
     }
+    const canvasToolbar=player?.querySelector('.workspace-canvas-toolbar');
+    const canvasTabs=shell.querySelector('.workspace-canvas-tabs');
+    const tabsHost=global.innerWidth<=760?canvasToolbar:titleBar?.querySelector('.workspace-header-controls');
+    if(canvasTabs&&tabsHost&&canvasTabs.parentElement!==tabsHost)tabsHost.prepend(canvasTabs);
     if (resetPanels) {
       hideFullscreenHint();
       focusRestore = null;
@@ -1359,6 +1383,7 @@
   if (appHeader) new ResizeObserver(scheduleClassroomLayout).observe(appHeader);
   global.addEventListener('scroll',syncHeaderInset,{passive:true});
   global.addEventListener('resize',scheduleClassroomLayout);
+  global.matchMedia('(max-width: 760px)').addEventListener('change',sync);
   global.visualViewport?.addEventListener('resize',scheduleClassroomLayout);
   new MutationObserver(() => {
     scheduleClassroomLayout();

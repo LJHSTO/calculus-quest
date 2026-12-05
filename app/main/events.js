@@ -45,11 +45,12 @@ document.addEventListener("click", (event) => {
       if (typeof renderAgenticCoachPanel === "function") renderAgenticCoachPanel();
       return;
     }
+    if (sourceUnit?.type === 'quiz' && quizResourceLink.closest('.task-support-panel,.learning-support-surface') && window.TaskSupport?.returnToTask()) return;
     if(window.TaskSupport&&!window.TaskSupport.canLeaveUnit(targetUnitId))return;
     if (sourceUnit?.type === "quiz") {
       state.returnToQuiz = {
         unitId: sourceUnit.id,
-        questionId: questionCard?.dataset.question || "",
+        questionId: window.TaskSupport?.captureQuizReturn(questionCard?.dataset.question) || questionCard?.dataset.question || "",
         targetUnitId: targetUnit?.id || targetUnitId,
         createdAt: beijingNow()
       };

@@ -234,6 +234,7 @@
     }
     const eligible = next.signedIn && next.active && (next.unitType === "knowledge" || next.unitType === "quiz"&&next.quizSubmitted) && !next.locked && (next.taskReady !== false||next.surfaceReady);
     if (!eligible) {shellPointerHeld = false; shellClickGraceUntil = 0; shellDeferredSync = null; clearTimeout(shellReleaseTimer); hideShell(next);if(toolbar)toolbar.hidden=true;return;}
+    if(global.TaskSupport?.folded(next)){hideShell(next);return;}
     const hasHelp=Boolean(next.offer||next.prompt||next.returnScene||next.check||next.feedback||next.muted||global.SupportCycleUI?.active(next.supportCycle)||global.SupportCycleUI?.manualOpen(next)||global.TaskSupport?.hasConversation(next));
     const sameTask=!ownerChanged&&prevSnapshot?.unitId===next.unitId&&prevSnapshot?.sceneType===next.sceneType&&prevSnapshot?.learningSurface===next.learningSurface&&prevSnapshot?.view.placement===next.view.placement;
     // Delay first mounting as well as existing content replacement, or a new
@@ -254,8 +255,8 @@
     const moved = shell.parentNode !== host;
     if (moved) host.prepend(shell);
     shell.hidden = false; shell.dataset.placement = next.view.placement; shell.dataset.modality = next.view.modality;
-    const key = JSON.stringify([next.scopeKey,next.sceneType,next.reply,next.taskError,next.preparingQuestion,global.TaskSupport?.conversationRevision, next.view, next.offer, next.returnScene, next.check, next.checkSelection, next.prompt, next.feedback, next.busy, next.muted, next.policyState?.lifecycle,next.supportCycle,next.supportBusy,next.pilotRevision,global.SupportCycleUI?.deferInquiry(next.supportCycle),global.SupportCycleUI?.manualOpen(next)]);
-    if (key === renderKey && !moved) {observeOffer(next); return;}
+    const key = JSON.stringify([next.scopeKey,next.sceneType,next.loadingTaskHistory,next.prediction,global.TaskSupport?.selectedQuestion,next.reply,next.taskError,next.preparingQuestion,global.TaskSupport?.conversationRevision, next.view, next.offer, next.returnScene, next.check, next.checkSelection, next.prompt, next.feedback, next.busy, next.muted, next.policyState?.lifecycle,next.supportCycle,next.supportBusy,next.pilotRevision,global.SupportCycleUI?.deferInquiry(next.supportCycle),global.SupportCycleUI?.manualOpen(next)]);
+    if (key === renderKey && !moved) {observeOffer(next);global.KnowledgeAssistant.hideCompanionForPanel?.(shell); return;}
     if (!next.check && !moved && prevSnapshot?.unitId === next.unitId && shell.isConnected && deferringShellRender()) { shellDeferredSync = next; return; }
     shellDeferredSync = null;
     if (busy) return;
@@ -265,6 +266,7 @@
     if (previousDraft) drafts.set(shell.dataset.scopeKey || next.scopeKey, previousDraft.value);
     const draft = drafts.get(next.scopeKey) || "";
     const sameScope = shell.dataset.scopeKey === next.scopeKey;
+    const bodyTop=sameScope?shell.querySelector('.zhidi-panel-body')?.scrollTop||0:0;
     const previousHistory=shell.querySelector('.task-conversation-scroll');
     const historyTop=previousHistory?.scrollTop||0,replyId=`${next.reply?.id||''}:${next.busy?'streaming':'complete'}`,newReply=previousHistory?.dataset.replyId!==replyId;
     const activeField = shell.contains(document.activeElement) && document.activeElement.matches('textarea,input:not([type=radio]):not([type=checkbox])') ? document.activeElement : null;
@@ -275,34 +277,25 @@
     const focusOnSelection = shell.contains(document.activeElement) && document.activeElement?.getAttribute("role") === "radio";
     const restoreScroll=sameScope?global.TaskSupport?.captureScroll(shell):null,supportChoice=shell.contains(document.activeElement)?document.activeElement.dataset.supportChoice:null;
     shell.replaceChildren();
-    const header = node("header", "support-surface-header");
+    const header = global.TaskSupport.createPanelHeader(next,"support-surface-header");
     const cycleActive=global.SupportCycleUI?.active(next.supportCycle);
     shell.dataset.cycle=String(Boolean(cycleActive));
-    header.append(node("strong", "", "知点"));
     if(ownerChanged || !sameScope || next.check)shell.classList.remove('is-collapsed');
-    const close = node('button', 'support-surface-collapse'); close.type = 'button';
-    close.title = "暂时收起这条帮助，可以重新展开";
-    function syncFoldControl(){
-      const folded=shell.classList.contains('is-collapsed');
-      close.textContent=folded?'展开帮助':'先收起 ▾';
-      close.setAttribute('aria-expanded',String(!folded));
-    }
-    syncFoldControl();
-    close.addEventListener('click', () => {shell.classList.toggle('is-collapsed');syncFoldControl();});
-    if(!next.check)header.append(close); shell.append(header);
-    const content = node("div", "support-surface-content");
-    content.append(global.KnowledgeAssistant.createSupportContent()); shell.append(content);
-    global.TaskSupport?.appendConversation(content,next);
+    shell.append(header);
+    const content = node('div', 'support-surface-content zhidi-panel-body');
+    const footer = node('footer', 'zhidi-panel-footer');
+    content.append(global.KnowledgeAssistant.createSupportContent()); shell.append(content,footer);
+    global.TaskSupport.appendConversation(content,next,footer);
     const history=content.querySelector('.task-conversation-scroll');if(history){history.dataset.replyId=replyId;requestAnimationFrame(()=>{if(!history.isConnected)return;history.scrollTop=newReply?0:historyTop;});}
     if (!next.offer && !next.prompt && !next.returnScene && !next.check && !next.feedback && !global.TaskSupport?.hasConversation(next) && !global.SupportCycleUI?.active(next.supportCycle) && !global.SupportCycleUI?.manualOpen(next) && next.view.modality === "tip") {
-      shell.append(node("p", "support-quiet-state", "你可以继续做题，需要时在这里提问。"));
+      content.append(node("p", "support-quiet-state", "你可以继续做题，需要时在这里提问。"));
     }
     // Supplements are explicitly learner-requested, never claimed to be the
     // same D3 manipulation as the policy-issued, unchanged support above.
     if (!next.check && !global.PilotStudyUI?.active(next) && ["example", "interactive"].includes(next.view.modality)) {
-      const practice = practiceExample(next.view.modality === "interactive"); if(practice) shell.append(practice);
+      const practice = practiceExample(next.view.modality === "interactive"); if(practice) content.append(practice);
     }
-    if (next.check) shell.append(node("p", "support-independent-note", "独立检查可以帮助你了解是否掌握，也可以结束本轮帮助。"));
+    if (next.check) content.append(node("p", "support-independent-note", "独立检查可以帮助你了解是否掌握，也可以结束本轮帮助。"));
     record("rendered", { content: next.check ? "independent_check" : next.offer ? "policy_offer" : "learner_opened", supportLevel: next.offer?.supportLevel || next.policyState?.currentLevel || "L0" });
     if (focusOnSelection) shell.querySelector('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
     if(fieldState){const fields=[...shell.querySelectorAll(fieldState.tag)],field=fields.find(n=>fieldState.label&&n.getAttribute('aria-label')===fieldState.label)||fields.find(n=>fieldState.name&&n.name===fieldState.name)||fields[fieldState.index];
@@ -311,10 +304,13 @@
     if(restoreScroll)requestAnimationFrame(restoreScroll);
     const lastPosition=shell.dataset.replyPosition;
     shell.dataset.replyPosition=global.TaskSupport?.replyPosition?.(content)?.key||'';
-    global.TaskSupport?.revealReply?.(content,{key:lastPosition});
+    const restored=global.TaskSupport.restorePanelScroll(content,next);
+    if(!restored){content.scrollTop=bodyTop;global.TaskSupport.revealReply(content,{key:lastPosition});}
+    if(!restored&&content.getClientRects().length&&(cycleActive||next.offer||next.prompt||global.TaskSupport.hasConversation(next)))global.TaskSupport.saveSupportView(next);
     // Use the same candidate-level 50% / 1 s exposure definition as the native
     // sidebar. Merely rendering or changing modality does not count as shown.
     observeOffer(next);
+    global.KnowledgeAssistant.hideCompanionForPanel?.(shell);
   }
   global.ProactiveSurface = Object.freeze({ sync });
   global.addEventListener("cq:learning-layout-change", () => {

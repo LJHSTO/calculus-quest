@@ -237,7 +237,7 @@
     const surfaceReady=meta.taskReady!==false||boundHelp;
     const eligible = isSignedInNow() && meta.supported && surfaceReady && !locked && learningViewActive();
     const offer = eligible && !global.FirstSessionBudget?.closed && proactiveDecision?.unitId === meta.unitId
-      && (!proactiveDecision.sceneType || proactiveDecision.sceneType === (meta.sceneType||'slide'))
+      && (meta.unitType==='knowledge' || !proactiveDecision.sceneType || proactiveDecision.sceneType === (meta.sceneType||'slide'))
       && !global.SupportCycleUI?.deferCue?.(proactiveDecision)
       && (!proactiveStudyManaged(meta) || proactiveDecision.serverIssued === true)
       ? proactiveDecision : null;
@@ -275,7 +275,9 @@
       pilotRevision: global.PilotStudyUI?.revision || 0,
       policyState: proactiveScopeState(meta), observation,
       offer: offer ? { ...offer } : null,
-      returnScene,
+      returnScene:offer?'':returnScene,
+      conversationId:activeConversationId, loadingTaskHistory:loadingConversations||loadingHistory,
+      prediction:eligible?learnerQuestionPrediction(meta,savedCycle,offer):null,
       check: eligible && !global.FirstSessionBudget?.closed ? proactiveVerificationCheck(meta) : null,
       checkSelection: eligible ? proactiveCheckSelection : "",
       prompt: eligible && usableProactivePrompt(pendingProactivePrompt, meta)
@@ -827,14 +829,10 @@ const proactiveJustificationDrafts = new Map();
   const FLOAT_STORAGE_KEY='calculus-quest-zhidi-pet-v2';
   const FLOAT_OWNER_KEY='calculus-quest-zhidi-pet-v2-owner';
   const FLOAT_OWNER_PREFIX='calculus-quest-zhidi-pet-v2:owner:';
-  const EDGE_DOCK_TRIGGER_PX=10, EDGE_UNDOCK_DRAG_PX=16;
-  let freeCompanionPlacement=null, preDockPlacement=null, activeFloatOwner='', floatingPlacementFrame=0, lastFloatStamp='', lastFloatPoint=null;
+  let freeCompanionPlacement=null, activeFloatOwner='', floatingPlacementFrame=0;
   function normalizeFloatPlacement(saved) {
     if(!saved||!Number.isFinite(saved.x)||!Number.isFinite(saved.y))return null;
-    const dock=saved.dock==='left'||saved.dock==='right'?saved.dock:null;
-    const x=Math.max(0,Math.min(1,saved.x)),y=Math.max(0,Math.min(1,saved.y));
-    const size=['compact','minimal'].includes(saved.size)?{size:saved.size}:{};
-    return dock?{x:dock==='left'?0:1,y,dock,...size}:{x,y,...size};
+    return { x:1, y:Math.max(0,Math.min(1,saved.y)), ...(['left','right'].includes(saved.dock)?{dock:'right'}:{}) };
   }
   function persistFloatingPlacement(value) {
     try{
@@ -858,13 +856,12 @@ const proactiveJustificationDrafts = new Map();
     const next=String(ownerKey||'');
     if(!next){
       if(activeFloatOwner){
-        activeFloatOwner='';freeCompanionPlacement=null;preDockPlacement=null;lastFloatStamp='';lastFloatPoint=null;
+        activeFloatOwner='';freeCompanionPlacement=null;
       }
       return;
     }
     if(next===activeFloatOwner)return;
     activeFloatOwner=next;
-    lastFloatStamp='';lastFloatPoint=null;preDockPlacement=null;
     try{
       let loaded=normalizeFloatPlacement(JSON.parse(localStorage.getItem(FLOAT_OWNER_PREFIX+next)||'null'));
       if(!loaded){
@@ -889,279 +886,45 @@ const proactiveJustificationDrafts = new Map();
       freeCompanionPlacement=normalizeFloatPlacement(JSON.parse(localStorage.getItem(FLOAT_STORAGE_KEY)||'null'));
     }
   } catch {}
-  function floatingCompanionLimits(size=null,automatic=false) {
+  function floatingCompanionLimits() {
     const viewport=global.visualViewport;
-    const width=Math.min(document.documentElement.clientWidth||global.innerWidth,viewport?.width||global.innerWidth);
-    const height=Math.min(global.innerHeight,viewport?.height||global.innerHeight);
-    const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0;
-    const rect=floatingCompanion?.getBoundingClientRect();
-    const style=floatingCompanion&&getComputedStyle(floatingCompanion);
-    const prefix=size==='compact'?'--zhidi-pet-tight-':size==='minimal'?'--zhidi-pet-minimal-':'--zhidi-pet-';
-    const dimension=(name,fallback)=>Number.parseFloat(style?.getPropertyValue(prefix+name))||fallback;
-    const buttonWidth=size?dimension('width',82):rect?.width||dimension('width',82);
-    const buttonHeight=size?dimension('height',98):rect?.height||dimension('height',98);
-    const pad=8;
-    const full=document.fullscreenElement||document.querySelector('#learn-view .core-learning-workspace.is-local-fullscreen-target');
-    const header=full?null:document.querySelector('.app-header')?.getBoundingClientRect();
-    const headerTop=header?.top||0,headerBottom=header?.bottom||0;
-    // In a dense phone viewport the empty part of the app header can be a
-    // safe resting place. Actual navigation controls remain obstacles.
-    const minTop=y+Math.max(pad,headerTop-y+pad);
-    const dock=document.querySelector('.learning-action-dock')?.getBoundingClientRect();
-    const safeBottom=automatic?(dock&&dock.height&&dock.top<height?Math.max(88,height-dock.top+64):88):pad;
-    const maxTop=y+Math.max(pad,height-buttonHeight-safeBottom);
-    return {left:x+pad,right:x+Math.max(pad,width-buttonWidth-pad),
-      top:Math.min(minTop,maxTop),bottom:Math.max(Math.min(minTop,maxTop),maxTop),
-      width,height,x,y,buttonWidth,buttonHeight,pad,headerTop,headerBottom,full:Boolean(full)};
-  }
-  function dockPeekWidth(limits=floatingCompanionLimits()) {
-    const raw=floatingCompanion?Number.parseFloat(getComputedStyle(floatingCompanion).getPropertyValue('--zhidi-dock-peek')):36;
-    const preferred=Number.isFinite(raw)&&raw>0?raw:36;
-    return Math.min(limits.buttonWidth,preferred);
-  }
-  function clampFloatPoint(point,limits) {
-    return {x:Math.round(Math.max(limits.left,Math.min(limits.right,point.x))),y:Math.round(Math.max(limits.top,Math.min(limits.bottom,point.y)))};
-  }
-  function desiredFloatPoint(limits) {
-    const preferred=freeCompanionPlacement||{x:.99,y:.79};
-    return clampFloatPoint({x:limits.left+preferred.x*(limits.right-limits.left),y:limits.top+preferred.y*(limits.bottom-limits.top)},limits);
-  }
-  function floatingCompanionSize() {
-    return floatingCompanion?.classList.contains('is-space-minimal')?'minimal':
-      floatingCompanion?.classList.contains('is-space-tight')?'compact':'regular';
-  }
-  function shouldRevealFloatingDock() {
-    return ['offer','active'].includes(floatingCompanion?.dataset.companionState);
-  }
-  function floatObstacles(limits) {
-    const scope=document.querySelector('#learn-view .core-learning-workspace');
-    if(!scope)return [];
-    const obstacles=[],seen=new Set(),styleCache=new Map(),rectCache=new Map();
-    const bounds={left:limits.x,top:limits.y,right:limits.x+limits.width,bottom:limits.y+limits.height};
-    const intersect=(r,b)=>({left:Math.max(r.left,b.left),top:Math.max(r.top,b.top),right:Math.min(r.right,b.right),bottom:Math.min(r.bottom,b.bottom)});
-    const styleFor=n=>{if(!styleCache.has(n))styleCache.set(n,getComputedStyle(n));return styleCache.get(n);};
-    const rectFor=n=>{if(!rectCache.has(n))rectCache.set(n,n.getBoundingClientRect());return rectCache.get(n);};
-    function visibleRect(node) {
-      if(node.closest('#zhidi-floating-companion,[hidden]')||!node.getClientRects().length)return null;
-      const style=styleFor(node);
-      if(style.visibility!=='visible'||style.display==='none')return null;
-      let rect=intersect(rectFor(node),bounds);
-      let parent=node.parentElement;
-      while(parent&&parent!==scope&&parent!==document.body){
-        const s=styleFor(parent);
-        if(/auto|scroll|hidden|clip/.test(s.overflowX+' '+s.overflowY))rect=intersect(rect,rectFor(parent));
-        if(rect.right<=rect.left||rect.bottom<=rect.top)return null;
-        parent=parent.parentElement;
-      }
-      return rect.right>rect.left&&rect.bottom>rect.top?rect:null;
-    }
-    function add(node,hard,margin=0,weight=1) {
-      if(seen.has(node))return;
-      const r=visibleRect(node);if(!r)return;
-      seen.add(node);obstacles.push({left:r.left-margin,top:r.top-margin,right:r.right+margin,bottom:r.bottom+margin,hard,weight});
-    }
-    // Controls, the navigation bar, input surfaces and mathematical figures
-    // must remain reachable. Frame contents may include interactive controls
-    // so treat their visible math/controls as obstacles too when same-origin.
-    for(const n of scope.querySelectorAll('button,input,select,textarea,a[href],summary,[role=button],[role=tab],[contenteditable=true],canvas,.assessment-figure,.core-task-graphic,.player-top,.workspace-mobile-nav,.classroom-footer,#learning-action-dock,.workspace-tabs,.task-response-form,.support-goal-message p,.task-support-panel [data-support-body],.knowledge-assistant-panel[aria-hidden=false],.learning-support-surface[data-placement=sidebar]')){
-      add(n,true,5);
-    }
-    // Protect visible text runs rather than their full blank containers.
-    // In particular, the phone's slide-reading note cannot be covered.
-    for(const n of scope.querySelectorAll('p,h1,h2,h3,h4,h5,legend,label,.task-support-heading,.support-surface-header')){
-      const clip=visibleRect(n);if(!clip)continue;
-      const range=document.createRange();range.selectNodeContents(n);
-      for(const run of range.getClientRects()){
-        const r=intersect(run,clip);
-        if(r.right>r.left&&r.bottom>r.top)obstacles.push({left:r.left-3,top:r.top-3,right:r.right+3,bottom:r.bottom+3,hard:true,weight:1});
-      }
-      range.detach?.();
-    }
-    if(!limits.full)for(const n of document.querySelectorAll('.app-header :is(button,a[href],summary,input,select,[role=button],.brand,.app-nav,.auth-widget)'))add(n,true,4);
-    for(const n of scope.querySelectorAll('img,svg,[role=img],.core-task-section h3,.support-goal-message,.task-response-form,.learning-support-surface,.task-support-panel,.lesson-rail,.multi-scene-scene-panel iframe,.multi-scene-slide-panel iframe')){
-      if(n.classList.contains('zhidi-pet-avatar'))continue;
-      const hard=n.matches('img,svg,[role=img],.task-response-form')&&!n.closest('button,.zhidi-pet-avatar,.knowledge-assistant-brand');
-      add(n,hard,hard?3:0,hard?1:.65);
-    }
-    function addKnownSlideElements(frame,clip){
-      // The parent already owns the trusted OpenMAIC canvas passed to this
-      // sandbox. Its declared geometry lets us protect diagrams and text
-      // individually, without accessing or relaxing the child frame.
-      if(!frame.matches('.openmaic-slide-frame')||!String(frame.getAttribute('src')).includes('/assets/openmaic-classroom/frame.html'))return false;
-      const point=typeof getUnit==='function'?getUnit()?.scene?.content?.knowledgePoint:null;
-      const source=point?.slide,pages=source?.pages||[source?.canvas];
-      const slide=pages.find(p=>p?.id===frame.dataset.openmaicSlide);
-      const vw=Number(slide?.viewportSize),vh=vw*Number(slide?.viewportRatio);
-      if(!vw||!vh||!slide?.elements?.length)return false;
-      const outer=rectFor(frame),scale=Math.min(outer.width/vw,outer.height/vh);
-      const originX=outer.left+(outer.width-vw*scale)/2,originY=outer.top+(outer.height-vh*scale)/2;
-      for(const element of slide.elements){
-        let left=Number(element.left),top=Number(element.top),w=Number(element.width),h=Number(element.height);
-        if(!Number.isFinite(left)||!Number.isFinite(top))continue;
-        if(element.type==='line'&&Array.isArray(element.start)&&Array.isArray(element.end)){
-          const [x1,y1]=element.start.map(Number),[x2,y2]=element.end.map(Number);
-          if(![x1,y1,x2,y2].every(Number.isFinite))continue;
-          left+=Math.min(x1,x2);top+=Math.min(y1,y2);w=Math.max(4,Math.abs(x2-x1));h=Math.max(4,Math.abs(y2-y1));
-        }
-        if(!Number.isFinite(w)||!Number.isFinite(h)||w<0||h<0)continue;
-        const rad=(Number(element.rotate)||0)*Math.PI/180,cx=left+w/2,cy=top+h/2;
-        const rw=Math.abs(w*Math.cos(rad))+Math.abs(h*Math.sin(rad)),rh=Math.abs(w*Math.sin(rad))+Math.abs(h*Math.cos(rad));
-        const pad=element.type==='line'?8:4;
-        const r=intersect({left:originX+(cx-rw/2)*scale-pad,top:originY+(cy-rh/2)*scale-pad,
-          right:originX+(cx+rw/2)*scale+pad,bottom:originY+(cy+rh/2)*scale+pad},clip);
-        if(r.right>r.left&&r.bottom>r.top)obstacles.push({...r,hard:true,weight:1});
-      }
-      return true;
-    }
-    for(const frame of scope.querySelectorAll('iframe')){
-      const fr=visibleRect(frame);if(!fr)continue;
-      const protectFrame=()=>obstacles.push({left:fr.left-2,top:fr.top-2,right:fr.right+2,bottom:fr.bottom+2,hard:true,weight:1});
-      if(addKnownSlideElements(frame,fr))continue;
-      try {
-        const doc=frame.contentDocument,outer=frame.getBoundingClientRect();
-        // Sandboxed OpenMAIC slides intentionally do not expose their DOM to
-        // the player. Keep the pet entirely outside that visible content.
-        if(!doc?.documentElement){protectFrame();continue;}
-        const sx=outer.width/(frame.clientWidth||outer.width),sy=outer.height/(frame.clientHeight||outer.height);
-        for(const node of Array.from(doc.querySelectorAll('button,input,select,textarea,summary,[role=button],[role=slider],canvas,svg,.slide-line,h1,h2,p')).slice(0,160)){
-          const r=node.getBoundingClientRect();if(!r.width||!r.height||doc.defaultView.getComputedStyle(node).visibility!=='visible')continue;
-          const mapped=intersect({left:outer.left+r.left*sx,top:outer.top+r.top*sy,right:outer.left+r.right*sx,bottom:outer.top+r.bottom*sy},fr);
-          if(mapped.right<=mapped.left||mapped.bottom<=mapped.top)continue;
-          const hard=node.matches('button,input,select,textarea,summary,[role=button],[role=slider],canvas,svg');
-          obstacles.push({...mapped,hard,weight:hard?1:.7});
-        }
-      }catch{protectFrame();}
-    }
-    return obstacles;
-  }
-  function safeFloatPoint(desired,limits,obstacles,previous=null) {
-    const candidates=[],keys=new Set(),{buttonWidth:w,buttonHeight:h}=limits;
-    function push(point){const p=clampFloatPoint(point,limits),key=p.x+','+p.y;if(!keys.has(key)){keys.add(key);candidates.push(p);}}
-    push(desired);if(previous)push(previous);
-    for(const x of [limits.left,limits.right,desired.x])for(const y of [limits.top,limits.bottom,desired.y])push({x,y});
-    const xs=new Set([limits.left,limits.right,desired.x]),ys=new Set([limits.top,limits.bottom,desired.y]);
-    for(const o of obstacles){
-      for(const x of [o.left-w-2,o.right+2])push({x,y:desired.y});
-      for(const y of [o.top-h-2,o.bottom+2])push({x:desired.x,y});
-      for(const x of [o.left-w-2,o.right+2])xs.add(Math.round(Math.max(limits.left,Math.min(limits.right,x))));
-      for(const y of [o.top-h-2,o.bottom+2])ys.add(Math.round(Math.max(limits.top,Math.min(limits.bottom,y))));
-    }
-    const step=Math.max(42,Math.min(w,h));
-    for(let x=limits.left;x<=limits.right;x+=step)for(let y=limits.top;y<=limits.bottom;y+=step)push({x,y});
-    for(const x of Array.from(xs).sort((a,b)=>Math.abs(a-desired.x)-Math.abs(b-desired.x)).slice(0,24))
-      for(const y of Array.from(ys).sort((a,b)=>Math.abs(a-desired.y)-Math.abs(b-desired.y)).slice(0,24))push({x,y});
-    function score(p) {
-      let hard=0,soft=0;
-      for(const o of obstacles){
-        const overlap=Math.max(0,Math.min(p.x+w,o.right)-Math.max(p.x,o.left))*Math.max(0,Math.min(p.y+h,o.bottom)-Math.max(p.y,o.top));
-        if(o.hard)hard+=overlap;
-        else soft+=overlap*o.weight;
-      }
-      const distance=Math.hypot(p.x-desired.x,p.y-desired.y);
-      return {hard,value:hard*10000+soft*.08+distance};
-    }
-    const base=score(desired);
-    if(previous){
-      const keep=score(previous);
-      if(!keep.hard&&keep.value<=base.value+40)return {point:previous,hard:0};
-    }
-    let best=desired,result=base;
-    for(const p of candidates){const s=score(p);if(s.value<result.value){best=p;result=s;}}
-    return {point:best,hard:result.hard};
+    const width=viewport?.width||global.innerWidth, height=viewport?.height||global.innerHeight;
+    const x=viewport?.offsetLeft||0, y=viewport?.offsetTop||0;
+    const visibleBounds=selector=>{
+      const node=document.querySelector(selector);
+      return node?.getClientRects().length ? node.getBoundingClientRect() : null;
+    };
+    const fullscreen=document.fullscreenElement||document.querySelector('#learn-view .is-local-fullscreen-target');
+    const canvas=visibleBounds('#learn-view .player');
+    const rail=visibleBounds('#learn-view .lesson-rail');
+    const nav=visibleBounds('#learn-view .workspace-mobile-nav');
+    const header=fullscreen?null:visibleBounds('.app-header');
+    const dock=visibleBounds('#learning-action-dock');
+    const style=getComputedStyle(floatingCompanion);
+    const buttonWidth=parseFloat(style.getPropertyValue('--zhidi-pet-width'))||82;
+    const buttonHeight=parseFloat(style.getPropertyValue('--zhidi-pet-height'))||98;
+    const right=Math.floor(Math.min(x+width,canvas?.right??x+width)-16-buttonWidth);
+    const left=Math.ceil(Math.max(x,canvas?.left??x,rail?.right??x)+16);
+    const top=Math.ceil(Math.max(y,header?.bottom??y,nav?.bottom??y)+16);
+    const bottom=Math.floor(Math.min(y+height,dock?.top>y?dock.top:y+height)-16-buttonHeight);
+    return { right,left,top,bottom,height,y,buttonHeight, fits:right>=left&&bottom>=top };
   }
   function placeFloatingCompanion() {
     floatingPlacementFrame=0;
-    if(!floatingCompanion)return;
-    if(floatingDrag){
-      if(floatingCompanion.hidden||document.querySelector('dialog[open]')||global.OperationGuide?.active)cancelFloatingDrag();
-      return;
-    }
-    if(floatingCompanion.hidden)return;
-    // The learner owns a dragged position. Recalculate only its viewport bounds.
-    if(freeCompanionPlacement){
-      const size=freeCompanionPlacement.size||'regular';
-      const limits=floatingCompanionLimits(size),dock=freeCompanionPlacement.dock||null;
-      const point=desiredFloatPoint(limits);
-      if(dock)point.x=dock==='left'?limits.x:limits.x+limits.width-limits.buttonWidth;
-      floatingCompanion.dataset.manualPlacement='true';
-      renderFloatingPosition({size,limits,point,dock});
-      return;
-    }
-    delete floatingCompanion.dataset.manualPlacement;
-    const regularLimits=floatingCompanionLimits('regular',true);
-    const obstacles=floatObstacles(regularLimits);
-    function candidate(size,limits=floatingCompanionLimits(size,true)){
-      const stamp=[limits.width,limits.height,limits.headerTop,limits.headerBottom,limits.x,limits.y,limits.full,limits.buttonWidth,limits.buttonHeight].join('|');
-      const previous=stamp===lastFloatStamp?lastFloatPoint:null;
-      const desired=desiredFloatPoint(limits);
-      const placement=safeFloatPoint(desired,limits,obstacles,previous);
-      return {size,limits,stamp,placement,distance:Math.hypot(placement.point.x-desired.x,placement.point.y-desired.y)};
-    }
-    // Reassess the full-size pet after every meaningful layout change, not
-    // just after viewport resize. A single crowded slide must not shrink it
-    // for the rest of the learning session.
-    let selected=candidate('regular',regularLimits);
-    const preferLarge=regularLimits.width>1180;
-    if(selected.placement.hard){
-      const compact=candidate('compact');
-      if(compact.placement.hard<selected.placement.hard||
-        compact.placement.hard===selected.placement.hard&&compact.distance+(preferLarge?42:28)<selected.distance)selected=compact;
-    }
-    // The former tiny size is reserved for exceptional dense layouts; it is
-    // never selected simply to keep a dragged position closer to its origin.
-    if(selected.placement.hard){
-      const minimal=candidate('minimal');
-      if(minimal.placement.hard<selected.placement.hard)selected=minimal;
-    }
-    renderFloatingPosition({size:selected.size,limits:selected.limits,point:selected.placement.point,dock:null,stamp:selected.stamp,blocked:selected.placement.hard>0});
-  }
-  function renderFloatingPosition({size,limits,point,dock,stamp='',blocked=false}){
-    floatingCompanion.classList.toggle('is-space-tight',size==='compact');
-    floatingCompanion.classList.toggle('is-space-minimal',size==='minimal');
-    if(dock)floatingCompanion.dataset.dockedEdge=dock;
-    else{delete floatingCompanion.dataset.dockedEdge;delete floatingCompanion.dataset.dockHoverSuppressed;}
-    delete floatingCompanion.dataset.dockPeekOnly;
-    delete floatingCompanion.dataset.dockSuspended;
-    lastFloatPoint=point;lastFloatStamp=stamp;
+    if(!floatingCompanion||floatingCompanion.hidden)return;
+    const limits=floatingCompanionLimits();
+    floatingCompanion.classList.toggle('is-viewport-constrained',!limits.fits);
+    if(!limits.fits)return;
+    const top=floatingDrag ? Math.max(limits.top,Math.min(limits.bottom,floatingDrag.lastTop))
+      : limits.top+(freeCompanionPlacement?.y??1)*(limits.bottom-limits.top);
+    if(floatingDrag)floatingDrag.lastTop=top;
     floatingCompanion.style.right='auto';
-    floatingCompanion.style.left=point.x+'px';
-    floatingCompanion.style.top=point.y+'px';
-    document.body.dataset.zhidiEdge=dock||(point.x<limits.x+limits.width/2?'left':'right');
-    const constrained=blocked||limits.y+limits.height-limits.headerTop<limits.buttonHeight+16;
-    floatingCompanion.classList.toggle('is-viewport-constrained',constrained);
-    document.body.dataset.zhidiInToolbar=String(constrained);
+    floatingCompanion.style.left=limits.right+'px';
+    floatingCompanion.style.top=Math.round(top)+'px';
+    document.body.dataset.zhidiEdge='right';
   }
   function applyFloatingCompanionPlacement() {
     if(!floatingPlacementFrame)floatingPlacementFrame=requestAnimationFrame(placeFloatingCompanion);
-  }
-  function resolveDraggedDock(drag,rawLeft,clientX,limits) {
-    const leftEdge=limits.x,rightEdge=limits.x+limits.width;
-    const nearLeft=rawLeft<=leftEdge+EDGE_DOCK_TRIGGER_PX;
-    const nearRight=rawLeft+limits.buttonWidth>=rightEdge-EDGE_DOCK_TRIGGER_PX;
-    if(drag.startDock==='right'){
-      const inward=drag.x-clientX;
-      if(inward>=EDGE_UNDOCK_DRAG_PX)drag.detached=true;
-      if(nearLeft&&(inward>=EDGE_UNDOCK_DRAG_PX||rawLeft<=leftEdge))return 'left';
-      if(drag.detached){
-        if(nearRight&&clientX>=drag.x-4)return 'right';
-        return null;
-      }
-      return 'right';
-    }
-    if(drag.startDock==='left'){
-      const inward=clientX-drag.x;
-      if(inward>=EDGE_UNDOCK_DRAG_PX)drag.detached=true;
-      if(nearRight&&(inward>=EDGE_UNDOCK_DRAG_PX||rawLeft+limits.buttonWidth>=rightEdge))return 'right';
-      if(drag.detached){
-        if(nearLeft&&clientX<=drag.x+4)return 'left';
-        return null;
-      }
-      return 'left';
-    }
-    const deltaX=clientX-drag.x;
-    if(nearLeft&&(deltaX<=-6||rawLeft<=leftEdge))return 'left';
-    if(nearRight&&(deltaX>=6||rawLeft+limits.buttonWidth>=rightEdge))return 'right';
-    return null;
   }
   function cancelFloatingDrag() {
     const drag=floatingDrag;
@@ -1176,52 +939,23 @@ const proactiveJustificationDrafts = new Map();
     document.body.classList.remove('zhidi-drag-in-progress');
     applyFloatingCompanionPlacement();
   }
-  function updateFloatingPlacement(point,limits=floatingCompanionLimits(),trigger='drag') {
-    const wasDock=freeCompanionPlacement?.dock||null;
-    const dock=point?.dock==='left'||point?.dock==='right'?point.dock:null;
-    if(dock&&!wasDock&&freeCompanionPlacement){
-      preDockPlacement={x:freeCompanionPlacement.x,y:freeCompanionPlacement.y};
-    }
-    const currentSize=floatingCompanionSize();
-    const size=currentSize==='regular'?{}:{size:currentSize};
-    if(dock){
-      const clampedY=Math.round(Math.max(limits.top,Math.min(limits.bottom,point.y)));
-      freeCompanionPlacement={x:dock==='left'?0:1,y:(clampedY-limits.top)/Math.max(1,limits.bottom-limits.top),dock,...size};
-    }else{
-      const placed=clampFloatPoint(point,limits);
-      freeCompanionPlacement={x:(placed.x-limits.left)/Math.max(1,limits.right-limits.left),y:(placed.y-limits.top)/Math.max(1,limits.bottom-limits.top),...size};
-      preDockPlacement={...freeCompanionPlacement};
-    }
-    lastFloatStamp='';
+  function updateFloatingPlacement(top, limits, trigger, dock = freeCompanionPlacement?.dock) {
+    if(!limits.fits)return;
+    const y=Math.max(limits.top,Math.min(limits.bottom,top));
+    freeCompanionPlacement={x:1,y:(y-limits.top)/Math.max(1,limits.bottom-limits.top),...(dock?{dock:'right'}:{})};
     persistFloatingPlacement(freeCompanionPlacement);
-    launcherPlacement=Core.normalizeLauncherPlacement({
-      side:dock||(freeCompanionPlacement.x<.5?'left':'right'),
-      topRatio:Number(((freeCompanionPlacement.y*(limits.bottom-limits.top)+limits.top+limits.buttonHeight/2-limits.y)/Math.max(1,limits.height)).toFixed(4))
-    });
+    floatingCompanion?.classList.toggle('is-edge-docked',Boolean(dock));
+    launcherPlacement=Core.normalizeLauncherPlacement({side:'right',topRatio:(y+limits.buttonHeight/2-limits.y)/limits.height});
     persistLauncherPlacement();
-    track('knowledge_launcher_moved',{side:launcherPlacement.side,topRatio:launcherPlacement.topRatio,xRatio:freeCompanionPlacement.x,yRatio:freeCompanionPlacement.y,dockedEdge:dock||null,trigger});
-    if(floatingPlacementFrame)cancelAnimationFrame(floatingPlacementFrame);
-    if(floatingCompanion)floatingCompanion.dataset.dockRevealed=String(Boolean(dock&&shouldRevealFloatingDock()));
-    placeFloatingCompanion();
-    scheduleDesignSpaceSync();
+    track('knowledge_launcher_moved',{side:'right',topRatio:launcherPlacement.topRatio,xRatio:1,yRatio:freeCompanionPlacement.y,dockedEdge:dock||null,trigger});
+    applyFloatingCompanionPlacement();
   }
-  function toggleEdgeDock(preferredTrigger='button') {
+  function toggleEdgeDock() {
     const limits=floatingCompanionLimits();
-    const currentDock=freeCompanionPlacement?.dock||null;
-    if(currentDock){
-      const targetX=preDockPlacement&&Number.isFinite(preDockPlacement.x)
-        ?limits.left+preDockPlacement.x*(limits.right-limits.left)
-        :currentDock==='left'?limits.left+Math.min(24,(limits.right-limits.left)*.04):limits.right-Math.min(24,(limits.right-limits.left)*.04);
-      const targetY=limits.top+(freeCompanionPlacement?.y??preDockPlacement?.y??.79)*(limits.bottom-limits.top);
-      updateFloatingPlacement({x:targetX,y:targetY,dock:null},limits,preferredTrigger);
-      return false;
-    }
-    const base=freeCompanionPlacement||{x:.99,y:.79};
-    preDockPlacement={x:base.x,y:base.y};
-    const edge=lastFloatPoint?lastFloatPoint.x+limits.buttonWidth/2<limits.x+limits.width/2?'left':'right':launcherPlacement.side==='left'?'left':'right';
-    const targetY=limits.top+base.y*(limits.bottom-limits.top);
-    updateFloatingPlacement({x:edge==='left'?limits.x:limits.x+limits.width-limits.buttonWidth,y:targetY,dock:edge},limits,preferredTrigger);
-    return true;
+    const dock=freeCompanionPlacement?.dock?null:'right';
+    const top=limits.top+(freeCompanionPlacement?.y??1)*(limits.bottom-limits.top);
+    updateFloatingPlacement(top,limits,'button',dock);
+    return Boolean(dock&&limits.fits);
   }
   function sidebarPanelVisible() {
     const shell = document.querySelector('#learn-view .core-learning-workspace');
@@ -1242,13 +976,6 @@ const proactiveJustificationDrafts = new Map();
     button.append(companionAvatar());
     const label=document.createElement('span');label.className='zhidi-floating-label';label.textContent='知点';button.append(label);
     document.body.append(button);
-    button.addEventListener('pointerenter',event=>{
-      if(event.pointerType==='mouse'&&document.body.dataset.zhidiTouch==='true'){
-        delete document.body.dataset.zhidiTouch;
-        applyFloatingCompanionPlacement();
-      }
-    });
-    button.addEventListener('pointerleave',()=>{delete button.dataset.dockHoverSuppressed;});
     button.addEventListener('click',event=>{
       if(event.detail!==0&&performance.now()<suppressFloatingClickUntil){event.preventDefault();return;}
       const current=designSpaceSnapshot();
@@ -1273,10 +1000,9 @@ const proactiveJustificationDrafts = new Map();
       else if(event.pointerType==='mouse')delete document.body.dataset.zhidiTouch;
       const rect=button.getBoundingClientRect();
       const snapshot=designSpaceSnapshot();
-      floatingDrag={id:event.pointerId,x:event.clientX,y:event.clientY,dx:event.clientX-rect.left,dy:event.clientY-rect.top,
-        startDock:freeCompanionPlacement?.dock||null,detached:false,unitId:snapshot.unitId,sceneType:snapshot.sceneType,
+      floatingDrag={id:event.pointerId,x:event.clientX,y:event.clientY,dy:event.clientY-rect.top,unitId:snapshot.unitId,sceneType:snapshot.sceneType,
         ownerKey:snapshot.ownerKey,runId:snapshot.runId,learningGeneration:snapshot.learningGeneration,host:button.parentNode,
-        lastLeft:rect.left,lastTop:rect.top,lastClientX:event.clientX,moved:false};
+        lastTop:rect.top,moved:false};
       // Freeze the visual position while the pointer is held. A newly arriving
       // suggestion may change the reveal state without moving the drag target.
       button.style.left=rect.left+'px';button.style.top=rect.top+'px';
@@ -1290,21 +1016,12 @@ const proactiveJustificationDrafts = new Map();
       const drag=floatingDrag;
       if(!drag||drag.id!==event.pointerId)return;
       if(!drag.moved&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<7)return;
+      const limits=floatingCompanionLimits();
+      if(!limits.fits)return;
       drag.moved=true;button.classList.add('is-dragging');event.preventDefault();
-      const limits=floatingCompanionLimits(),peek=dockPeekWidth(limits);
-      const minLeft=limits.x-(limits.buttonWidth-peek),maxLeft=limits.x+limits.width-peek;
-      const rawLeft=Math.round(Math.max(minLeft,Math.min(maxLeft,event.clientX-drag.dx)));
-      const rawTop=Math.round(Math.max(limits.top,Math.min(limits.bottom,event.clientY-drag.dy)));
-      const preview=resolveDraggedDock(drag,rawLeft,event.clientX,limits);
-      const expanded=shouldRevealFloatingDock();
-      const visualLeft=preview?(preview==='left'?(expanded?limits.x:minLeft):(expanded?limits.x+limits.width-limits.buttonWidth:maxLeft))
-        :clampFloatPoint({x:rawLeft,y:rawTop},limits).x;
-      drag.lastLeft=visualLeft;drag.lastTop=rawTop;drag.lastClientX=event.clientX;drag.lastDock=preview;
-      button.style.right='auto';
-      button.style.left=visualLeft+'px';
-      button.style.top=rawTop+'px';
-      if(preview)button.dataset.dockPreview=preview;
-      else delete button.dataset.dockPreview;
+      drag.lastTop=Math.round(Math.max(limits.top,Math.min(limits.bottom,event.clientY-drag.dy)));
+      button.style.left=limits.right+'px';
+      button.style.top=drag.lastTop+'px';
     });
     const endDrag=(event,cancelled=false)=>{
       const drag=floatingDrag;
@@ -1316,11 +1033,7 @@ const proactiveJustificationDrafts = new Map();
       try{if(button.hasPointerCapture(event.pointerId))button.releasePointerCapture(event.pointerId);}catch{}
       if(drag.moved||cancelled)suppressFloatingClickUntil=performance.now()+380;
       if(drag.moved&&!cancelled&&!button.hidden){
-        const dock=drag.lastDock||null;
-        if(dock)button.dataset.dockHoverSuppressed='true';
-        button.classList.add('is-drop-settling');
-        updateFloatingPlacement({x:drag.lastLeft,y:drag.lastTop,dock},limits,'drag');
-        requestAnimationFrame(()=>requestAnimationFrame(()=>button.classList.remove('is-drop-settling')));
+        updateFloatingPlacement(drag.lastTop,limits,'drag');
       }else placeFloatingCompanion();
     };
     button.addEventListener('pointerup',endDrag);
@@ -1330,35 +1043,16 @@ const proactiveJustificationDrafts = new Map();
     button.addEventListener('focus',applyFloatingCompanionPlacement);
     button.addEventListener('blur',applyFloatingCompanionPlacement);
     button.addEventListener('keydown',event=>{
-      if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+      if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
       event.preventDefault();event.stopPropagation();
-      const limits=floatingCompanionLimits(),rect=button.getBoundingClientRect(),step=event.shiftKey?64:28;
-      const currentDock=freeCompanionPlacement?.dock||null;
-      const baseTop=lastFloatPoint?.y??rect.top;
-      if(event.key==='ArrowLeft'){
-        if(currentDock==='left')return;
-        if(currentDock==='right'){updateFloatingPlacement({x:limits.right,y:baseTop,dock:null},limits,'keyboard');return;}
-        if(!currentDock&&rect.left<=limits.left+2){updateFloatingPlacement({x:limits.x,y:baseTop,dock:'left'},limits,'keyboard');return;}
-      }
-      if(event.key==='ArrowRight'){
-        if(currentDock==='right')return;
-        if(currentDock==='left'){updateFloatingPlacement({x:limits.left,y:baseTop,dock:null},limits,'keyboard');return;}
-        if(!currentDock&&rect.left>=limits.right-2){updateFloatingPlacement({x:limits.right,y:baseTop,dock:'right'},limits,'keyboard');return;}
-      }
-      if(currentDock&&['ArrowUp','ArrowDown','Home','End'].includes(event.key)){
-        const nextY=event.key==='Home'?limits.top:event.key==='End'?limits.bottom:event.key==='ArrowUp'?baseTop-step:baseTop+step;
-        updateFloatingPlacement({x:currentDock==='left'?limits.x:limits.right,y:nextY,dock:currentDock},limits,'keyboard');
-        return;
-      }
-      const x=event.key==='ArrowLeft'?rect.left-step:event.key==='ArrowRight'?rect.left+step:rect.left;
-      const y=event.key==='Home'?limits.top:event.key==='End'?limits.bottom:event.key==='ArrowUp'?rect.top-step:event.key==='ArrowDown'?rect.top+step:rect.top;
-      updateFloatingPlacement({x,y,dock:null},limits,'keyboard');
+      const limits=floatingCompanionLimits(), top=button.getBoundingClientRect().top, step=event.shiftKey?64:28;
+      const y=event.key==='Home'?limits.top:event.key==='End'?limits.bottom:event.key==='ArrowUp'?top-step:top+step;
+      updateFloatingPlacement(y,limits,'keyboard');
     });
     return button;
   }
   function syncLearningCompanion(snapshot) {
     syncFloatingPlacementOwner(snapshot.signedIn?(snapshot.ownerKey||snapshot.runId||''):'');
-    const owned=embeddedHelpActive(snapshot);
     const cycle=snapshot.supportCycle;
     const locked=snapshot.locked||!snapshot.signedIn;
     const offering=!locked&&Boolean(snapshot.offer||cycle?.status==='awaiting_confirmation');
@@ -1389,6 +1083,7 @@ const proactiveJustificationDrafts = new Map();
           const current=designSpaceSnapshot();
           if(!activeTaskHelp(current))return;
           event.preventDefault();event.stopImmediatePropagation();
+          if(global.TaskSupport?.reopen?.(current))return;
           if(current.view.placement==='sidebar'){
             if(sidebarPanelVisible())setOpen(false,{focus:true,collapseTools:true});
             else{
@@ -1416,19 +1111,21 @@ const proactiveJustificationDrafts = new Map();
     const floatingMode=Boolean(snapshot.active&&snapshot.signedIn&&(!fullscreen||host===fullscreen)&&!quizParticipationAccessAllowed());
     // The compact assistant pane already contains its own avatar, dialogue
     // and close/back controls. A floating duplicate would cover the response.
-    const compactAssistantPane=global.innerWidth<=1180&&shell?.dataset.workspacePane==='assistant';
-    const visible=Boolean(floatingMode&&!locked&&!compactAssistantPane&&(snapshot.unitType==='knowledge'||snapshot.quizSubmitted||snapshot.unitType==='interactive'||snapshot.unitType==='slide'));
+    const mobileNavigation=global.innerWidth<=760&&shell?.querySelector('.workspace-mobile-nav')?.getClientRects().length;
+    const supportVisible=[...document.querySelectorAll('.task-support-panel,.learning-support-surface')]
+      .some(panel=>!panel.hidden&&!panel.classList.contains('is-collapsed')&&panel.getClientRects().length);
+    const panelOpen=supportVisible||companionChatVisible()||isOpen&&els.panel.getClientRects().length>0;
+    const visible=Boolean(floatingMode&&!locked&&!mobileNavigation&&!panelOpen&&(snapshot.unitType==='knowledge'||snapshot.quizSubmitted||snapshot.unitType==='interactive'||snapshot.unitType==='slide'));
     if(floatingDrag&&(!visible||floatingDrag.unitId!==snapshot.unitId||floatingDrag.sceneType!==snapshot.sceneType
       ||floatingDrag.ownerKey!==snapshot.ownerKey||floatingDrag.runId!==snapshot.runId||floatingDrag.learningGeneration!==snapshot.learningGeneration
       ||floatingDrag.host!==host||document.querySelector('dialog[open]')||global.OperationGuide?.active))cancelFloatingDrag();
     floatingCompanion.hidden=!visible;
     floatingCompanion.dataset.companionState=status;
+    floatingCompanion.classList.toggle('is-edge-docked',Boolean(freeCompanionPlacement?.dock));
     const isDocked=Boolean(freeCompanionPlacement?.dock);
-    const autoReveal=Boolean(isDocked&&shouldRevealFloatingDock());
-    floatingCompanion.dataset.dockRevealed=String(autoReveal);
     floatingCompanion.querySelector('.zhidi-floating-label').textContent=status==='offer'?'新建议':status==='thinking'?'回复中':'知点';
-    floatingCompanion.title=wording+(isDocked?'（已靠边收起，点击即可使用，向内拖动可恢复浮动）':'（可拖动，拖到屏幕边缘可半隐藏）');
-    floatingCompanion.setAttribute('aria-label',wording+(isDocked?'，已靠边收起，点击使用，方向键可调整或取消贴边':'，可拖动到屏幕边缘半隐藏，方向键调整位置'));
+    floatingCompanion.title=wording+'（沿右侧上下拖动）';
+    floatingCompanion.setAttribute('aria-label',wording+'，可用方向键上下移动');
     if((continuing||offering)&&snapshot.view.placement!=='sidebar'){
       // The task-side launcher locates a live card rather than opening the
       // sidebar. Docking itself is not a disclosure state.
@@ -1457,7 +1154,7 @@ const proactiveJustificationDrafts = new Map();
       if(!title.querySelector('.zhidi-pet-avatar'))title.prepend(companionAvatar());
     }
     if(fullscreenHomeParent?.classList.contains('workspace-chat-pane')){
-      fullscreenHomeParent.dataset.embeddedHelp=String(owned);
+      fullscreenHomeParent.dataset.embeddedHelp=String(embeddedHelpActive(snapshot)&&!global.TaskSupport?.folded(snapshot));
     }
   }
 
@@ -4563,6 +4260,7 @@ const proactiveJustificationDrafts = new Map();
   function setOpen(next, options = {}) {
     const nextOpen = Boolean(next);
     const wasOpen = isOpen;
+    if(nextOpen&&global.TaskSupport?.reopen?.())return false;
     if(nextOpen&&activeTaskHelp(designSpaceSnapshot())&&locateCurrentHelp())return false;
     if (
       nextOpen
@@ -4628,7 +4326,10 @@ const proactiveJustificationDrafts = new Map();
         collapseTools: options.collapseTools === true
       }
     }));
-    if (isOpen) window.requestAnimationFrame(applyPanelPosition);
+    if (isOpen) {
+      global.KnowledgeAssistant?.hideCompanionForPanel(els.panel);
+      window.requestAnimationFrame(applyPanelPosition);
+    }
     if (
       isOpen
       && proactiveStudyManaged()
@@ -5078,7 +4779,7 @@ const proactiveJustificationDrafts = new Map();
       && String(prompt.content || "").trim()
       && String(prompt.interventionId || "").trim()
       && (!prompt.unitId || prompt.unitId === meta.unitId)
-      && (prompt.sceneType || 'slide') === (meta.sceneType || 'slide')
+      && (meta.unitType==='knowledge' || (prompt.sceneType || 'slide') === (meta.sceneType || 'slide'))
     );
   }
 
@@ -5112,8 +4813,70 @@ const proactiveJustificationDrafts = new Map();
       return await submitQuestion({question,inputOrigin:'action_button',inputActionLabel:button.textContent.trim(),...options});
     } finally {button.disabled=false;}
   }
+  function learnerQuestionPrediction(meta, cycle, offer) {
+    const slide=getUnit()?.scene?.content?.knowledgePoint?.slide;
+    const slidePage=Number(document.querySelector('.multi-scene-slide-panel [data-openmaic-page]')?.dataset.openmaicPage||1);
+    const slideTopic=slidePage>1?slide?.lecturePages?.[slidePage-2]?.title:slide?.title;
+    const signals=proactiveCoach?.recentQuestionSignals()||[];
+    const inquiry=cycle?.inquiry, family=inquiry?.signalFamily||{verified_slide_dwell:'slide_dwell',unproductive_stage_dwell:'unproductive_stage_dwell'}[inquiry?.basis];
+    const attemptAt=inquiry?.sources?.at(-1)?.capturedAt;
+    const sourceFamily=family||(['slip','concept'].includes(cycle?.errorFocus)&&inquiry?.basis==='core_task_error'?cycle.errorFocus:'');
+    const sourceAt=family?cycle.createdAt:attemptAt;
+    if(sourceFamily&&sourceAt)signals.push({unitId:meta.unitId,sceneType:cycle.sceneType,signalFamily:sourceFamily,at:Date.parse(sourceAt)});
+    if(offer?.predictionSignal)signals.push({unitId:meta.unitId,sceneType:offer.sceneType,...offer.predictionSignal});
+    return Core.predictLearnerQuestions({...activeContext,unitId:meta.unitId,sceneType:meta.sceneType,
+      scope:meta.isQuiz?'quiz':activeContext?.scope,quizSubmitted:meta.quizSubmitted,slideTopic:slideTopic||meta.resourceTitle||meta.unitLabel},signals);
+  }
   function openingQuestions(meta=courseMeta()) {
-    return Core.suggestionsForContext({...activeContext,scope:meta.isQuiz?'quiz':activeContext?.scope,quizSubmitted:meta.quizSubmitted}).slice(0,3);
+    return learnerQuestionPrediction(meta).questions.slice(0,3);
+  }
+  const shownPredictions = new Set();
+  const pendingPredictions = new Map();
+  const predictionExposure = new IntersectionObserver(entries => {
+    for(const entry of entries){
+      if(!entry.target.isConnected || entry.isIntersecting){
+        const report=pendingPredictions.get(entry.target);
+        if(entry.isIntersecting&&entry.target.isConnected)report?.();
+        predictionExposure.unobserve(entry.target);pendingPredictions.delete(entry.target);
+      }
+    }
+  });
+  function createPredictedQuestions(next, { compact=false, fallback=false, manual=false }={}) {
+    const prediction=next.prediction;
+    if(!prediction?.questions?.length||!prediction.signalFamily&&!fallback)return null;
+    const {signalFamily}=prediction, questions=prediction.questions.slice(0,2);
+    const group=document.createElement('div');
+    group.className=compact?'zhidi-predicted-questions':'task-opening-questions zhidi-predicted-questions';
+    if(signalFamily){const label=document.createElement('small');label.textContent='猜你想问';group.append(label);}
+    const scope={unitId:next.unitId,sceneType:next.sceneType,signalFamily};
+    const impression=JSON.stringify([next.ownerKey,next.runId,next.learningGeneration,scope,next.supportCycle?.id||next.offer?.id,questions]);
+    const log=(eventType,extra)=>trackLearningEvent(eventType,{...scope,...extra},false);
+    const report=()=>{
+      if(!signalFamily||shownPredictions.has(impression))return;
+      if(shownPredictions.size>=250)shownPredictions.delete(shownPredictions.values().next().value);
+      shownPredictions.add(impression);
+      questions.forEach((questionText,index)=>log('predicted_question_shown',{questionText,index}));
+    };
+    for(const [index,questionText] of questions.entries()){
+      const chip=document.createElement('button');chip.type='button';chip.textContent=questionText;
+      if(signalFamily)chip.dataset.predictedQuestion=String(index);
+      chip.disabled=next.busy||next.supportBusy;
+      chip.onclick=async()=>{
+        if(chip.disabled)return;
+        chip.disabled=true;
+        if(signalFamily){report();log('predicted_question_clicked',{questionText,index});}
+        try{
+          if(manual)await submitQuestion({question:questionText,inputOrigin:'action_button',inputActionLabel:questionText});
+          else await global.KnowledgeAssistant.askInTask(questionText,global.TaskSupport?.selectedQuestion||next.replyQuestionId,{inputOrigin:'action_button',inputActionLabel:questionText});
+        } finally{chip.disabled=false;}
+      };
+      group.append(chip);
+    }
+    for(const target of pendingPredictions.keys())if(!target.isConnected){predictionExposure.unobserve(target);pendingPredictions.delete(target);}
+    if(signalFamily&&!shownPredictions.has(impression)){
+      pendingPredictions.set(group,report);predictionExposure.observe(group);
+    }
+    return group;
   }
   function openingQuestionButton(question) {
     const button=document.createElement('button');
@@ -5132,8 +4895,9 @@ const proactiveJustificationDrafts = new Map();
       || pendingProactivePrompt
       || loadingHistory
     );
-    const suggestions = hidden ? [] : openingQuestions(meta);
-    const renderKey = JSON.stringify([hidden, suggestions]);
+    const prediction=hidden?null:learnerQuestionPrediction(meta);
+    const suggestions=prediction?.questions.slice(0,3)||[];
+    const renderKey = JSON.stringify([hidden, meta.unitId, meta.sceneType, prediction?.signalFamily, suggestions]);
     if (renderKey === quickQuestionsRenderKey) return;
     quickQuestionsRenderKey = renderKey;
     els.quick.replaceChildren();
@@ -5142,7 +4906,8 @@ const proactiveJustificationDrafts = new Map();
       return;
     }
     els.quick.hidden = false;
-    els.quick.append(...suggestions.map(openingQuestionButton));
+    const guessed=prediction?.signalFamily&&createPredictedQuestions({...designSpaceSnapshot(),prediction},{manual:true});
+    if(guessed)els.quick.append(guessed);else els.quick.append(...suggestions.map(openingQuestionButton));
   }
 
   function quizQuestionContextNode(context) {
@@ -5389,7 +5154,7 @@ const proactiveJustificationDrafts = new Map();
       steps.append(summary,activityHost);detail.append(steps);
     }
     if(confirmFirst) {
-      detail.hidden=true;
+      detail.textContent=suggestion.invitation||'刚才这一步有个条件值得对一对。要一起找找它在哪儿起作用吗？';
     }
     else if(format==="disclosure") {
       const wrapper=document.createElement("div"), toggle=document.createElement("button");
@@ -5436,7 +5201,7 @@ const proactiveJustificationDrafts = new Map();
     actions.append(accept, dismiss);
     if(isCue){
       const back=document.createElement('button');back.type='button';back.className='is-primary';
-      back.textContent=enrichmentCue?'试试延伸挑战':'回课件试一试';
+      back.textContent=enrichmentCue?'试试延伸挑战':recordShown?'回课件试一试':'← 回到题目自己试';
       accept.classList.remove('is-primary');
       back.addEventListener('click',()=>{
         const currentSnapshot=designSpaceSnapshot();
@@ -5450,10 +5215,11 @@ const proactiveJustificationDrafts = new Map();
       });
       actions.removeAttribute('aria-label');actions.prepend(back);
       if(enrichmentCue||!recordShown)accept.remove();
+      if(!recordShown&&!enrichmentCue){actions.dataset.zhidiCueActions='';actions.className='zhidi-footer-actions';dismiss.classList.add('support-quiet-action');}
     }else if(!suggestion.followupConfirmationRequired){
       const later=document.createElement('button');later.type='button';later.textContent='5 分钟后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
     }
-    article.append(heading);
+    if(!confirmFirst)article.append(heading);
     const challenge=enrichmentCue&&global.CoreAdvancedChallengeContent?.tasks[suggestion.unitId||proactiveScopeKey(courseMeta())];
     if(challenge&&!confirmFirst){
       const premise=document.createElement('p');
@@ -5463,7 +5229,16 @@ const proactiveJustificationDrafts = new Map();
     }
     article.append(content, justify, actions);
     const starters=isCue&&promptReplyOptions(suggestion);if(starters)article.append(starters);
-    const reasoning=proactiveOfferReasoning(suggestion);if(reasoning)article.append(reasoning);
+    const reasoning=proactiveOfferReasoning(suggestion);
+    if(reasoning){
+      if(confirmFirst){
+        reasoning.classList.add('support-invitation-disclosure');
+        reasoning.querySelector('summary').textContent='为什么现在提醒？ · 换个问题问';
+        const starters=createPredictedQuestions(designSpaceSnapshot(),{fallback:true});
+        if(starters)reasoning.append(starters);
+      }
+      article.append(reasoning);
+    }
     if(!enrichmentCue&&suggestion.authority?.level==='A2'&&suggestion.assistanceActions?.length){
       const tools=global.SupportCycleUI?.renderAssistance(designSpaceSnapshot(),{
         id:suggestion.decisionId,rounds:1,status:'offered',assistanceActions:suggestion.assistanceActions,toolActions:suggestion.toolActions||[]
@@ -5509,7 +5284,7 @@ const proactiveJustificationDrafts = new Map();
         });
         secondary.appendChild(mute);
       }
-      article.appendChild(secondary);
+      (confirmFirst&&reasoning||article).appendChild(secondary);
     }
     if (recordShown) observeProactiveOffer(article, suggestion, { placement: "sidebar", modality: "tip" });
     return article;
@@ -5924,7 +5699,7 @@ const proactiveJustificationDrafts = new Map();
     const refreshed=designSpaceSnapshot();
     return refreshed.ownerKey===s.ownerKey&&refreshed.generation===s.generation&&refreshed.unitId===s.unitId&&refreshed.sceneType===s.sceneType&&refreshed.policyState?.lifecycle?.activeDecisionId===offer.decisionId&&refreshed.policyState.lifecycle.phase==='accepted_pending_response';
   }
-  function taskMessageActions(message) {
+  function taskMessageActions(message, { sticky=false }={}) {
     const s=designSpaceSnapshot(),meta=courseMeta();
     if(s.locked||s.check||s.busy||!s.active)return null;
     // A support cycle owns one set of next actions, shared by both placements.
@@ -5933,7 +5708,7 @@ const proactiveJustificationDrafts = new Map();
     const panel=document.createElement('section');panel.className='task-message-actions';panel.setAttribute('aria-label','选择下一步帮助');
     const questionId=message.contextRef?.questionId||message.guidance?.focusQuestionId||s.replyQuestionId;
     const life=s.policyState?.lifecycle||{};
-    const label=document.createElement('p');label.className='task-message-actions-label';label.textContent='接下来想怎么做？';panel.append(label);
+    if(!sticky){const label=document.createElement('p');label.className='task-message-actions-label';label.textContent='接下来想怎么做？';panel.append(label);}
     const actions=document.createElement('div');actions.className='task-help-choices';
     const actionStatus=document.createElement('p');actionStatus.className='task-response-status';actionStatus.setAttribute('role','status');
     const add=(text,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.disabled=disabled;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(error){actionStatus.textContent=error.message||'暂未完成，请重试。';}finally{b.disabled=disabled;}};actions.append(b);return b;};
@@ -5942,14 +5717,14 @@ const proactiveJustificationDrafts = new Map();
     const used=s.taskMessages.filter(m=>m.role==='assistant'&&(!bound||m.contextRef?.proactiveInterventionId===bound)
       &&(!questionId||m.contextRef?.questionId===questionId)&&[further,example].includes(m.contextRef?.inputActionLabel)).length;
     if(used<turnFollowups(s.offer||s.prompt||message)){
-      for(const label of [further,example])add(label,()=>global.KnowledgeAssistant.askInTask(label,questionId,{inputOrigin:'action_button',inputActionLabel:label}));
-    }else if(!s.offer){
+      for(const label of [further,example]){const chip=add(label,()=>global.KnowledgeAssistant.askInTask(label,questionId,{inputOrigin:'action_button',inputActionLabel:label}));chip.dataset.zhidiFollowup='';}
+    }else if(!sticky&&!s.offer){
       add('回到题目自己试',()=>global.TaskSupport?.returnToTask());
     }
     const checkQuestionId=s.policyState?.checkContext?.questionId||s.prompt?.questionId||s.offer?.questionId||'';
     const policyCheck=(life.phase==='accepted_pending_response'||s.offer?.authority?.level==='A2'&&s.offer.serverIssued)&&(!meta.isQuiz||checkQuestionId===questionId);
     if(policyCheck){const check=add('用一道题独立检验',()=>global.KnowledgeAssistant.startTaskCheck());check.className='task-check-action';check.dataset.taskCheckAction='';}
-    if(!s.offer)add('结束本轮帮助',()=>global.KnowledgeAssistant.finishTaskDiscussion());
+    if(!sticky&&!s.offer)add('结束本轮帮助',()=>global.KnowledgeAssistant.finishTaskDiscussion());
     panel.append(actions,actionStatus);
     return panel;
   }
@@ -6778,7 +6553,9 @@ const proactiveJustificationDrafts = new Map();
       conversations = Array.isArray(payload.conversations) ? payload.conversations : [];
       if (options.loadActive !== false) {
         if (!conversations.some((item) => item.id === activeConversationId && item.unitId === meta.unitId)) {
-          activeConversationId = conversations.find(item=>item.unitId===meta.unitId)?.id || "";
+          const restored=meta.isQuiz&&global.TaskSupport?.readSupportView({ ...meta, ...designSpaceSnapshot() })?.conversationId;
+          activeConversationId = (restored&&conversations.find(item=>item.unitId===meta.unitId&&item.id===restored)
+            ||conversations.find(item=>item.unitId===meta.unitId))?.id || "";
         }
         await loadHistory(meta, activeConversationId);
       }
@@ -7461,7 +7238,7 @@ const proactiveJustificationDrafts = new Map();
       cancelResponse('scene_changed');
       proactiveDecisionRequest?.abort();
       proactiveDecisionRequest = null;
-      if(!proactiveDecision?.serverIssued||meta.unitType!=='knowledge'){
+      if(meta.unitType!=='knowledge'){
         if(proactiveDecision)ignoreProactiveSuggestion('scene-change');
         proactiveDecision=null;proactiveCandidateId='';
       }
@@ -7802,6 +7579,12 @@ const proactiveJustificationDrafts = new Map();
 
   global.KnowledgeAssistant = Object.freeze({
     createCompanionAvatar: companionAvatar,
+    hideCompanionForPanel(panel) {
+      if(panel?.getClientRects().length&&floatingCompanion){
+        floatingCompanion.hidden=true;
+        if(floatingDrag)cancelFloatingDrag();
+      }
+    },
     sync,
     cancelResponse,
     trackStudentAction: track,
@@ -7835,6 +7618,7 @@ const proactiveJustificationDrafts = new Map();
       return messageNode(messages.find(item=>item.id===message.id)||message,{task:true,actionable,latestReply,quizReviewActionable:actionable});
     },
     createTaskActions:taskMessageActions,
+    createPredictedQuestions,
     createOpeningQuestions(){
       const group=document.createElement('details');group.className='task-opening-questions';
       const title=document.createElement('summary');title.textContent='从一个问题开始';
@@ -7980,14 +7764,13 @@ const proactiveJustificationDrafts = new Map();
             mute.type='button';mute.className='support-quiet-action';mute.textContent='本节免打扰';
             mute.disabled=snapshot.busy||snapshot.supportBusy;
             mute.onclick=()=>updateProactiveScopePreference('off');
-            fragment.append(mute);
+            (content?.querySelector('.support-invitation-disclosure')||fragment).append(mute);
           }
           return fragment;
         }
       }
       if (snapshot.offer) fragment.appendChild(proactiveInlineOfferNode(snapshot.offer, { recordShown: false }));
       if (snapshot.prompt) fragment.appendChild(proactivePromptNode(snapshot.prompt, { dismissible: true,task:true }));
-      if(snapshot.unitType==='quiz'&&snapshot.offer&&proactiveOfferNeedsConfirmation(snapshot.offer))fragment.append(this.createOpeningQuestions());
       if(snapshot.unitType==='knowledge'&&snapshot.offer?.authority?.level==='A2'&&!snapshot.offer.assistanceActions?.length&&snapshot.researchControls?.enabled){
         const entry=document.createElement('button');entry.type='button';entry.className='support-action-help-entry';entry.textContent='请求一次计算或演示';
         entry.onclick=()=>global.SupportCycleUI?.openActionHelp(snapshot);fragment.append(entry);

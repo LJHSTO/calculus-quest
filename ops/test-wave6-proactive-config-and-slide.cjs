@@ -80,8 +80,8 @@ function checkCooldown() {
         assert.equal(responseTiming(resolution,1,d2).cooldownMs,repeated*1000);
         assert.equal(responseGate(prior,evidence,'quiet_dwell',at+301000),'declined_stage_waiting_for_attempt');
         assert.equal(responseGate(prior,{...evidence,lastStageFailureAt:at+300001},'quiet_dwell',at+301000),'');
-      }else assert.equal(responseGate(prior,{...evidence,freshFormativeSubmission:true},'formative_outcome',at+2),'stage_progression_unlocked');
-      if(deferred)assert.equal(responseGate(prior,{...evidence,sceneType:'slide'},'quiet_dwell',at+2),'stage_progression_unlocked');
+      }else assert.equal(responseGate(prior,{...evidence,freshFormativeSubmission:true},'formative_outcome',at+2),deferred?'policy_cooldown_active':'stage_progression_unlocked');
+      if(deferred)assert.equal(responseGate(prior,{...evidence,sceneType:'slide'},'quiet_dwell',at+2),'policy_cooldown_active');
     }
   }
 }

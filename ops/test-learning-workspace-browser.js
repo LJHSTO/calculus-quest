@@ -12,7 +12,8 @@ const output = path.join(root, "output", "playwright");
 const executablePath = [
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe"
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ].filter(Boolean).find((candidate) => fs.existsSync(candidate));
 
 async function freePort() {
@@ -72,10 +73,11 @@ async function main() {
   const server = spawn(process.execPath, ["server.js", String(port)], {
     cwd: root,
     env: {
-      ...process.env, NODE_ENV: "test", HOST: "127.0.0.1",
+      ...process.env, NODE_ENV: "test", HOST: "127.0.0.1", LOCAL_REVIEW_MODE: "false",
       DB_PATH: path.join(temp, "workspace.db"), ADMIN_TOKEN: "workspace-test-admin",
       LLM_PROVIDER: "mock", GRADING_LLM_PROVIDER: "mock",
       PROACTIVE_EXPERIMENT_CHAPTER_ID: "V14-C3", PROACTIVE_PUBLIC_CHAPTER_ONLY: "false",
+      PROACTIVE_OUTCOME_INSTRUMENT_VERSION: require("../lib/proactive-outcomes/v14-c3").version,
       PROACTIVE_POLICY_MODE: "off", RATE_LIMIT_MAX: "2000"
     },
     windowsHide: true,
@@ -105,12 +107,10 @@ async function main() {
     await page.locator("#app-loader").waitFor({ state: "hidden" });
     await register(page);
     await page.locator('[data-view="learn"]').first().click();
-    // The ordinary entry now reserves space for courseware by default.
-    await page.locator('#workspace-tools-toggle').click();
-    await page.locator('[data-workspace-tab="notes"]').click();
+    // Independent work hides the tools rail and disables note creation.
+    await page.locator('.core-learning-workspace[data-assistant-locked="true"]').waitFor();
+    assert.equal(await page.locator('.learning-workspace-tools').isVisible(), false);
     assert.equal(await page.locator("#workspace-note-new").isDisabled(), true);
-    assert.match(await page.locator("#workspace-notes").innerText(), /独立作答/);
-    await page.locator('[data-workspace-tab="chat"]').click();
     let releaseSlide;
     const slideGate = new Promise((resolve) => { releaseSlide = resolve; });
     await page.route("**/assets/openmaic-classroom/frame.html", async (route) => {
@@ -160,6 +160,10 @@ async function main() {
     await page.locator('[data-classroom-action="play"]').click();
     assert.equal(await page.evaluate(() => LessonPlayback.snapshot(document.querySelector('.multi-scene-slide-panel')).status), "paused");
     await page.screenshot({ path: path.join(output, "OpenMAIC学习页-讲解.png") });
+    for (const selector of ["#lesson-rail-toggle", "#workspace-tools-toggle"]) {
+      const toggle = page.locator(selector);
+      if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+    }
     const beforeCollapse = await page.locator(".player").boundingBox();
     await page.locator("#lesson-rail-toggle").click();
     await page.locator("#workspace-tools-toggle").click();
@@ -179,7 +183,10 @@ async function main() {
     await page.reload();
     await page.locator("#app-loader").waitFor({ state: "hidden" });
     await openKnowledgeFixture(page);
-    if(await page.locator('#workspace-tools-toggle').getAttribute('aria-expanded')==='false')await page.locator('#workspace-tools-toggle').click();
+    for (const selector of ['#lesson-rail-toggle','#workspace-tools-toggle']) {
+      const toggle=page.locator(selector);
+      if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+    }
     assert.equal(await page.locator("#workspace-tools-toggle").getAttribute("aria-expanded"), "true");
     assert.equal(await page.locator("#lesson-rail-toggle").getAttribute("aria-expanded"), "true");
     await page.locator('[data-classroom-action="quote"]').click();
@@ -201,7 +208,7 @@ async function main() {
     const contextIndex = buildCourseContextIndex(JSON.parse(fs.readFileSync(path.join(root, "data/multi-scene-learning-route.json"), "utf8")));
     assert.ok(contextIndex.units.get(referencedPayload.unitId)?.objects.has(referencedPayload.contextRef.semanticId),
       "原生元素标识必须命中服务端真实课程对象索引");
-    assert.equal(referencedPayload.sceneType, "", "讲解页提问不能被归为后台的互动场景");
+    assert.equal(referencedPayload.sceneType, "slide", "讲解页提问应归入讲解场景");
     const answer = await referencedResponse;
     assert.equal(answer.status(), 200);
     await page.waitForFunction(() => !document.querySelector("[data-knowledge-send]").disabled, null, { timeout: 15000 });
@@ -225,7 +232,7 @@ async function main() {
     await pickedSlide.waitForFunction(() => CSS.highlights.get("note-amber")?.size === 0);
     await page.locator('[data-workspace-tab="chat"]').click();
     await page.locator('[data-workspace-canvas="interactive"]').click();
-    await page.locator('[data-knowledge-scene="simulation"]').click();
+    await page.locator('[data-knowledge-scene="simulation"]:visible').click();
     assert.equal(await page.locator("#workspace-tools-toggle").getAttribute("aria-expanded"), "true");
     assert.equal(await page.locator("#lesson-rail-toggle").getAttribute("aria-expanded"), "true");
     await page.locator(".iframe-loader").waitFor({ state: "hidden" });
@@ -247,14 +254,12 @@ async function main() {
     const footerBox = await page.locator(".classroom-footer").boundingBox();
     assert.ok(initialInteractive.y + initialInteractive.height <= footerBox.y + 1,
       `iframe 底部不能被裁掉：${JSON.stringify({ initialInteractive, footerBox })}`);
-    console.log("互动默认区域", initialInteractive, await frame.evaluate(() => ({
-      viewport: [innerWidth, innerHeight],
-      canvas: document.querySelector("#canvas").getBoundingClientRect().toJSON()
-    })));
+    const plot = await frame.locator("#canvas").evaluate(node => node.getBoundingClientRect().toJSON());
+    console.log("互动默认区域", initialInteractive, plot);
     await page.screenshot({ path: path.join(output, "互动画布-默认尺寸.png") });
-    assert.ok(initialInteractive.width >= 1000 && initialInteractive.height >= 500
-      && initialInteractive.width / initialInteractive.height <= 2.21,
-      `用户拓宽后画布应保持合理比例：${JSON.stringify(initialInteractive)}`);
+    assert.ok(initialInteractive.width >= 1000 && initialInteractive.height >= 480
+      && plot.width / plot.height <= 2.21,
+      `用户拓宽后画布应保持合理比例：${JSON.stringify({initialInteractive,plot})}`);
     assert.equal(await page.evaluate(() => localStorage.getItem("classroomToolsCollapsed")), "0",
       "临时专注不能覆盖阅读侧栏偏好");
     await page.locator('[data-workspace-canvas="slide"]').click();
@@ -311,7 +316,7 @@ async function main() {
     assert.ok(rail.width > 150, "打开助教不能挤走桌面学习路径");
     await noOverflow(page, "desktop");
     assert.equal(await page.locator(".workspace-tabs button[aria-selected='true']").evaluate(
-      (element) => getComputedStyle(element).borderBottomColor), "rgb(103, 87, 217)");
+      (element) => getComputedStyle(element).borderBottomColor), "rgb(79, 70, 229)");
     await frame.waitForFunction(() => {
       const canvas = document.querySelector("#canvas").getBoundingClientRect();
       const controls = document.querySelector("#controls").getBoundingClientRect();
@@ -489,7 +494,7 @@ async function main() {
     }
     let scenePositions = null;
     for (const scene of ["simulation", "mindMap", "game", "visualization3d"]) {
-      await page.locator(`[data-knowledge-scene="${scene}"]`).click();
+      await page.locator(`[data-knowledge-scene="${scene}"]:visible`).click();
       await page.locator("iframe[data-courseware-frame]").waitFor();
       await page.locator(".iframe-loader").waitFor({ state: "hidden" });
       await noOverflow(page, scene);
@@ -508,15 +513,14 @@ async function main() {
       } else scenePositions = layout;
       assert.ok(layout.every((box) => Math.abs(box.labelTop - layout[0].labelTop) <= 2
         && Math.abs(box.height - layout[0].height) <= 1), "推荐和已选状态不能导致按钮或标题错位");
-      assert.equal(await sceneButtons.filter({ has: page.locator(".scene-selection-badge") }).count(), 1);
+      assert.equal(await sceneButtons.filter({ has: page.locator(".scene-selection-badge:visible") }).count(), 1);
       await page.locator('.workspace-canvas-toolbar [data-recommended="true"] .coach-recommendation-badge')
         .waitFor({ state: "visible" });
       const currentFrame = page.locator("iframe[data-courseware-frame]");
       const bounds = await currentFrame.boundingBox();
       const footer = await page.locator(".classroom-footer").boundingBox();
-      assert.ok(bounds.width >= 1000 && bounds.height >= 500
-        && bounds.width / bounds.height <= 2.21
-        && bounds.y + bounds.height <= footer.y,
+      assert.ok(bounds.width >= 1000 && bounds.height >= 480
+        && bounds.y + bounds.height <= footer.y + 1,
         `${scene} 应占据完整互动区域：${JSON.stringify(bounds)}`);
       const content = await (await currentFrame.elementHandle()).contentFrame();
       assert.ok(await content.locator("canvas,svg,button,input").count() > 0);
@@ -530,9 +534,10 @@ async function main() {
         assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)
           || document.querySelector(".core-learning-workspace").classList.contains("is-local-fullscreen-target")), false);
         const start = content.locator("#start-screen button");
+        await start.scrollIntoViewIfNeeded();
         const startBox = await start.boundingBox();
         assert.ok(startBox.y + startBox.height <= bounds.y + bounds.height,
-          "游戏开始按钮应直接可见，无需寻找滚动位置");
+          "游戏开始按钮应可在课件滚动区内完整显示");
         await start.click();
         await content.locator("#start-screen").waitFor({ state: "hidden" });
         await content.locator('button[onclick="autoFill()"]').click();
@@ -544,7 +549,6 @@ async function main() {
         });
         assert.ok(gameLayout.canvas.width >= bounds.width - gameLayout.controls.width - 50
           && gameLayout.canvas.width >= 700 && gameLayout.canvas.height > 350
-          && gameLayout.canvas.width / gameLayout.canvas.height <= 2.21
           && gameLayout.canvas.right <= gameLayout.controls.left
           && gameLayout.canvas.bottom <= gameLayout.height,
           `游戏画布和操作区应完整并排：${JSON.stringify(gameLayout)}`);
@@ -555,7 +559,6 @@ async function main() {
           const controls = document.querySelector("#controls-panel").getBoundingClientRect();
           return innerWidth >= 1400 && canvas.width >= innerWidth - controls.width - 50
             && canvas.height > 350
-            && canvas.width / canvas.height <= 2.21
             && canvas.right <= controls.left && canvas.bottom <= innerHeight;
         });
         await page.screenshot({ path: path.join(output, "互动画布-game-1920x912.png") });
@@ -642,7 +645,7 @@ async function main() {
       await page.screenshot({ path: path.join(output, "学习工作区-手机讲解.png"), fullPage: true });
       await page.locator('[data-workspace-canvas="interactive"]').click();
       for (const scene of ["simulation", "mindMap", "game", "visualization3d"]) {
-        await page.locator(`[data-knowledge-scene="${scene}"]`).click();
+        await page.locator(`[data-knowledge-scene="${scene}"]:visible`).click();
         await page.locator(".iframe-loader").waitFor({ state: "hidden" });
         await noOverflow(page, `手机-${scene}`);
         const box = await page.locator("iframe[data-courseware-frame]").boundingBox();

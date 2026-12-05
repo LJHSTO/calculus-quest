@@ -202,7 +202,7 @@ function leaveHelpContext(user,generation,scope,sceneType=''){
   for(const row of db.listProactivePolicyStates(user,proactiveStudyConfig.experimentId)){
     if(!(Date.parse(row.cooldown_until)>Date.now()))continue;
     const life=parseStoredJson(row.lifecycle_json||'{}',{}),prior=life.lastTimedResponse;
-    if(prior?.resolution==='snoozed' && (row.scope_key!==scope || (sceneType&&prior.sceneType!==sceneType))){
+    if(prior?.resolution==='snoozed' && row.scope_key!==scope){
       const released=nowIso();
       db.upsertProactivePolicyState(proactivePolicyStateRecord(row,{userId:user,scopeKey:row.scope_key,updatedAt:released,cooldownUntil:'',
         lifecycle:{...life,lastTimedResponse:{...prior,until:released}}}));
@@ -5003,10 +5003,11 @@ async function handleManagedProactiveIntervention({
     const move=stage?.isUnfinishedInteractiveTask&&stageGuidance.guidance(stage,{level:policyDecision.supportLevel});
     if(evidence.slideDwellTriggered){
       const reading=supportGoals.readingSupport(policyScopeKey,evidence.slidePage,policyDecision.supportLevel);
-      if(reading){const text=reading.message+' '+reading.nextStep;renderedDecision={...renderedDecision,title:'一起看看这页讲义',body:text,assistantPrompt:text};}
+      if(reading){const text=reading.message+' '+reading.nextStep;renderedDecision={...renderedDecision,title:'一起看看这页讲义',body:text,assistantPrompt:text,
+        invitation:'这一页的信息量不小。要不要用一个简单的数字例子，把这页的核心关系顺一遍？'};}
     }else if(move){
       const text=stageGuidance.text(move);
-      renderedDecision={...renderedDecision,body:text,assistantPrompt:text,replyOptions:[],contentVersion:stageGuidance.version};
+      renderedDecision={...renderedDecision,body:text,assistantPrompt:text,invitation:stage.invitation,replyOptions:[],contentVersion:stageGuidance.version};
     }else if(sceneGuide&&policyDecision.supportLevel!=='L5'){
       const text=policyDecision.supportLevel==='L3'?sceneGuide.steps.join(' '):sceneGuide.focus;
       renderedDecision={...renderedDecision,body:text,assistantPrompt:text,contentVersion:'scene-support-guidance-r30'};
@@ -5043,6 +5044,13 @@ async function handleManagedProactiveIntervention({
     if(resolved.isQuiz){
       renderedDecision.questionContext=learningAssistant.quizQuestionContext(resolved,renderedDecision.questionId);
       if(renderedDecision.questionContext)renderedDecision.questionId=renderedDecision.questionContext.questionId;
+    }
+    const attemptEvidence=evidence.classroomOpportunity||evidence.practiceOpportunity;
+    if(!resolved.isQuiz&&signal.kind==='task_difficulty'&&attemptEvidence?.latestAt&&['slip','concept'].includes(evidence.errorFocus)){
+      renderedDecision.predictionSignal={signalFamily:evidence.errorFocus,at:attemptEvidence.latestAt};
+    }else if(evidence.slideDwellTriggered||evidence.unproductiveStageDwell){
+      const signalFamily=evidence.slideDwellTriggered?(evidence.slideBacktrackFromFailure?'slideBacktrackFromFailure':'slide_dwell'):'unproductive_stage_dwell';
+      renderedDecision.predictionSignal={signalFamily,at:now.getTime()};
     }
     Object.assign(renderedDecision,{errorFocus:evidence.errorFocus,stageId:evidence.stageId,distinctFailures:evidence.distinctFailures,
       supportFollowups:agentProfile.supportFollowups,followupPolicy:agentProfile.followupPolicy});

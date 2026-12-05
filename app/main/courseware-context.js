@@ -229,6 +229,31 @@
     return "course:general";
   }
 
+  const conceptQuestions = {
+    'GH-01-K01': ['为什么两个输入结果相同还不够说明规则一样？', '怎样快速找一个能区分两条规则的输入？'],
+    'GH-01-K02': ['图上的空心圈和实心点分别代表什么？', '怎样判断一个坐标点是不是真的在图像上？'],
+    'GH-01-K03': ['高度是负数时，图像为什么也能算上升？', '看增减方向应该比较哪两个量？'],
+    'GH-02-K01': ['“靠近某点的趋势”和“这一点的函数值”有什么区别？', '左右两边的表应该按什么顺序读？'],
+    'GH-02-K02': ['左右两边靠近的数不一样说明什么？', '为什么改点上的值修不好跳跃断口？'],
+    'GH-02-K03': ['连续需要哪三个条件同时成立？', '什么样的断口只改一个点就能修好？']
+  };
+  function predictLearnerQuestions(context = {}, recentEvents = [], now = Date.now()) {
+    if (context.scope === 'quiz') return { signalFamily: '', questions: suggestionsForContext(context) };
+    const signal = recentEvents.filter(event => event.unitId === context.unitId && event.at <= now && now-event.at <= 120000
+      && (event.sceneType === context.sceneType || ['slip','concept','recovered'].includes(event.signalFamily)))
+      .sort((a,b) => a.at-b.at).at(-1);
+    const signalFamily = signal?.signalFamily;
+    const topic = compactText(context.slideTopic || '这个概念', 80);
+    const questions = {
+      slip: ['我刚才代入计算哪一步出偏差了？', '这道题应该先算哪一部分？'],
+      concept: conceptQuestions[context.unitId],
+      slide_dwell: [`这一页说的「${topic}」用大白话怎么理解？`, '能举个简单数字例子帮我看懂这一页吗？'],
+      unproductive_stage_dwell: ['这一步我应该重点观察哪个量的变化？', '我先试哪一个操作最能看清规律？'],
+      slideBacktrackFromFailure: ['这一页的内容怎么用到刚才卡住的那一步上？', '刚才做错的地方对应这页哪句话？']
+    }[signalFamily];
+    return questions ? { signalFamily, questions } : { signalFamily: '', questions: suggestionsForContext(context) };
+  }
+
   function suggestionsForContext(input = {}) {
     const source = input && typeof input === "object" ? input : {};
     if (source.scope === "quiz" && !source.quizSubmitted) {
@@ -1388,6 +1413,7 @@
     isQuestionExcluded,
     normalizeLauncherPlacement,
     normalizeContextRef,
+    predictLearnerQuestions,
     suggestionsForContext
   };
 });

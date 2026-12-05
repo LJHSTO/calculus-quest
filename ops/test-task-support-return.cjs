@@ -26,6 +26,7 @@ async function main(){
       window.LearningWorkspace={openCore(){window.opened='core';window.surface='interactive';return true;},showInteractive(){window.surface='interactive';return true;},showLecture(){window.surface='slide';return true;},showTask(){window.taskShown=true;}};
       window.KnowledgeAssistant={
         designSpaceSnapshot:()=>window.snap,
+        createCompanionAvatar:()=>document.createElement('span'),
         createSupportContent(){const section=document.createElement('section');const button=document.createElement('button');button.type='button';button.textContent='回课件试一试';button.onclick=()=>TaskSupport.returnToTask();section.append(button);return section;},
         observeSupportOffer(){},refreshSupportSurface(){},trackSupportSurface(){}
       };

@@ -153,13 +153,16 @@ function returnToQuizFromCourseware(unitId = currentUnitId) {
   currentUnitId = context.quizUnit.id;
   switchView("learn");
   renderAll();
+  window.KnowledgeAssistant?.sync?.();
+  const restoredHelp = window.TaskSupport?.restoreQuizReturn(context.quizUnit.id, questionId);
+  saveState();
   window.setTimeout(() => {
-    if (!questionId) return;
+    if (!questionId || restoredHelp && window.KnowledgeAssistant?.designSpaceSnapshot().view.placement === 'sidebar') return;
     const safeQuestionId = typeof CSS !== "undefined" && CSS.escape
       ? CSS.escape(questionId)
       : String(questionId).replace(/"/g, '\\"');
     const card = document.querySelector(`[data-question="${safeQuestionId}"]`);
-    if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (card) card.scrollIntoView({ behavior: "instant", block: "center" });
   }, 80);
   return true;
 }

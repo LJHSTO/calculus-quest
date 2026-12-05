@@ -346,5 +346,36 @@
     if(!result?.completed||!task.answers.some(a=>a.id===verification))return null;
     return {...result,correct:verification===task.correct,verification};
   }
-  return Object.freeze({version,observationScope,attemptScope,definitions,verifyObservation,verifyAttempt,originalVersion,legacyOriginalVersion,originalScenes,requiredOriginalStages,verifyOriginalEvent,summarizeOriginal});
+  const perspectiveCollisions = {
+    'GH-01-K01': '试了两个数，结果刚好一样。换一个还没试过的输入，两条规则还会撞上同一个数吗？',
+    'GH-01-K02': '同一条竖线上有空心圈和实心点。你刚才选的高度对应哪个标记？一起看看哪个点记录了这个输入的实际读数。',
+    'GH-01-K03': '小车在零线下方也能爬坡。把刚才这段路的两个端点连起来，从左往右看，车往哪边走？',
+    'GH-02-K01': '目标点上的读数很醒目。把它单独圈出来，再从两侧各找更近的一行，两列读数各往哪里走？',
+    'GH-02-K02': '左边和右边各走各的台阶。只移动中间那个点，两边靠近的高度会跟着变吗？',
+    'GH-02-K03': '要把断口接成一笔画，左侧、右侧和点上的读数得对齐。刚才这处断口，你会先比较哪两个读数？'
+  };
+  const substitutionCollisions = {
+    'GH-01-K01': '刚才代入{input}时，两条规则的运算顺序值得对一对。要一起看看各自先算哪一步吗？',
+    'GH-01-K02': '刚才标出的点偏离了路线。把横坐标放回规则里，要一起核对是哪一步改变了高度吗？',
+    'GH-01-K03': '刚才调整了几处高度。把第一段的起点和终点并排，哪一个更高？',
+    'GH-02-K01': '刚才的估计可以用两行读数来核对。左右各挑离目标更近的一行，看看它们是不是朝同一个数靠近。',
+    'GH-02-K02': '把刚才选的左右两个位置都往目标挪一格。两侧的读数各朝哪里变了？',
+    'GH-02-K03': '拿刚才填的两个侧向读数，从左和从右各沿一次曲线。哪一侧需要再核对？'
+  };
+  function originalErrorFocus(point, stage, observed = {}) {
+    if (stage?.startsWith('reason:') || stage?.startsWith('class:') || point === 'GH-01-K02' && (stage === 'height:2' || observed.rule === 'holeAssigned')) return 'concept';
+    if (point === 'GH-02-K01' && observed.point_change && observed.point_change !== 'unchanged') return 'concept';
+    if (point === 'GH-02-K03' && (stage === 'repair_decision' || stage === 'repair_value' && observed.values?.[0] === 5 && observed.values?.[1] === 5)) return 'concept';
+    return 'slip';
+  }
+  function perspectiveCollision(point, errorFocus, observed = {}) {
+    if(point==='GH-01-K01'&&observed.stageId==='reason:1')return '刚才选了一个新添的项。把两个旧输入放回去，这一项会保住原来的输出吗？';
+    if(point==='GH-01-K02'&&observed.stageId==='core:verify')return '刚才选了几个巡检点。把同一横坐标的候选高度和路线高度并排，哪些点经得起核对？';
+    if(point==='GH-02-K02'&&errorFocus==='concept'&&observed.mode!==1&&observed.mode!=='跳跃间断'&&observed.stageId!=='class:1')return '刚才给两列读数配了一个判断。分别沿着两列读到最后，它们是朝同一个数靠近、朝不同的数靠近，还是仍在往外走？';
+    const input = observed.chosenNewInput ?? observed.values?.[0];
+    const line = errorFocus === 'slip' ? substitutionCollisions[point] : perspectiveCollisions[point];
+    return line?.replace('{input}', Number.isFinite(input) ? ' x = ' + input + ' ' : '同一个输入')
+      || '把刚才的操作和提交结果并排看。你想先核对哪一步？';
+  }
+  return Object.freeze({perspectiveCollision,originalErrorFocus,version,observationScope,attemptScope,definitions,verifyObservation,verifyAttempt,originalVersion,legacyOriginalVersion,originalScenes,requiredOriginalStages,verifyOriginalEvent,summarizeOriginal});
 });

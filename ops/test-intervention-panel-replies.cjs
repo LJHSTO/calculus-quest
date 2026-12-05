@@ -178,7 +178,7 @@ async function askCase(browser,placement,preset,follow,measure){
     const width=preset.includes('例子')?390:preset==='opening'?1440:1280;
     await page.setViewportSize({width,height:width===390?844:width===1280?800:900});
     await host.waitFor();
-    const opening=preset==='opening';await host.getByText(opening?'从一个问题开始':'我需要其他帮助',{exact:true}).click();
+    const opening=preset==='opening';await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
     const control=opening?host.locator('.task-opening-questions button').first():button(host,preset);
     const text=await control.innerText();await turn(page,host,control,text,'report',opening?'L2':preset.includes('例子')?'L5':preset.includes('步骤')?'L3':'L2');
     await turn(page,host,button(host,follow),follow,'feedback',follow.includes('例子')?'L5':'L3');
@@ -199,7 +199,7 @@ async function stopCase(browser,authority,followup='stop'){
     const host=await coreIntervention(page,authority,'inline',followup==='adaptive'?['6']:undefined);
     if(followup==='adaptive')assert.equal(await page.evaluate(()=>{const s=KnowledgeAssistant.designSpaceSnapshot();return (s.offer||s.supportCycle).errorFocus;}),'slip');
     if(authority==='ask'){
-      await host.getByText('我需要其他帮助',{exact:true}).click();
+      await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
       await turn(page,host,button(host,'这道题怎么入手'),'这道题怎么入手','report','L2');
     }
     assert.equal(await button(host,'这步还是不太懂，再拆细一点').count(),0);
@@ -255,7 +255,7 @@ async function quizCase(browser,placement,authority,legacy=false,fromInvitation=
     const notice=page.locator('#workspace-support-notice:visible');
     await host.or(notice).first().waitFor();if(!await host.isVisible())await notice.click();
     await geometry(page,host,authority==='ask');
-    if(fromInvitation)await host.getByText('从一个问题开始',{exact:true}).click();
+    if(fromInvitation)await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
     else if(authority==='ask')await button(host,'请知点点拨一下').click();
     const option=host.locator(fromInvitation?'.task-opening-questions button':'.knowledge-proactive-reply-options button').first();
     await option.waitFor();const question=await option.innerText();
@@ -280,7 +280,8 @@ async function invitationControls(browser){
       assert.deepEqual(await page.evaluate(()=>{
         const c=KnowledgeAssistant.designSpaceSnapshot().supportCycle;return [c.id,c.status,c.blockedUntil];
       }),[active.id,active.status,active.blockedUntil]);
-      await button(heading,'展开帮助').click();
+      await button(page,'知点 · 本轮点拨进行中 · 点此继续').click();
+      if(name==='本节免打扰')await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
       await button(host,name).click();
       await page.waitForFunction(reason=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.closeReason===reason,expected);
       const after=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
@@ -323,7 +324,7 @@ async function activityCase(browser,point,kind){
   try{
     await require('./test-three-arm-browser').nativeLesson(page,point,'',{openQuiz:false});
     const host=page.locator(hosts);
-    await host.getByText('我需要其他帮助',{exact:true}).click();
+    await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
     const label='看个简单例子对照';
     await turn(page,host,button(host,label),label,'report','L5');
     const a=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.content.activity);
@@ -410,6 +411,6 @@ if(require.main===module)(async()=>{
     if(live)assert(liveReplies>0,'expected a real model reply visible to the learner');
     assert.deepEqual(failures,[]);console.log('PASS intervention panel replies, pending state, visibility, configuration and layout');
   }finally{await browser.close();}
-})().catch(e=>{console.error(e.message);process.exitCode=1;});
+})().catch(e=>{console.error(e);process.exitCode=1;});
 
 module.exports={learner,coreIntervention,stopCase};

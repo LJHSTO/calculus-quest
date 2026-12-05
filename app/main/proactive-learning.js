@@ -1,8 +1,9 @@
 (function initProactiveLearningCore(root, factory) {
-  const api = factory(typeof module === 'object' && module.exports ? require('../shared/proactive-timing') : root.ProactiveTiming);
+  const api = factory(typeof module === 'object' && module.exports ? require('../shared/proactive-timing') : root.ProactiveTiming,
+    typeof module === 'object' && module.exports ? require('../shared/core-learning-task') : root.CoreLearningTask);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.ProactiveLearningCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function createProactiveLearningCore(timing) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function createProactiveLearningCore(timing, coreTasks) {
   "use strict";
 
   function practiceAnswerKey(data) {
@@ -183,6 +184,14 @@
       nextDwellAt=0;
     }
     let activeSuggestion = null;
+    let recentQuestionSignals = [];
+    function recordQuestionSignal(signalFamily, at) {
+      recentQuestionSignals = recentQuestionSignals.filter(entry => at - entry.at <= 120000).slice(-39);
+      recentQuestionSignals.push({ signalFamily, at, unitId: currentUnit.unitId, sceneType: currentUnit.sceneType });
+    }
+    function noteAttempt(correct, errorFocus, at) {
+      recordQuestionSignal(correct ? 'recovered' : errorFocus, at);
+    }
     let presentedId = "";
     let lastResolution = null;
     let suggestionSequence = 0;
@@ -190,16 +199,16 @@
     const suppressionTimes=new Map();
 
     function enterUnit(event, at) {
-      practiceFailures.clear();
       const next = unitFromEvent(event);
+      if (currentUnit?.unitId === next.unitId) return enterScene(next, at);
+      practiceFailures.clear();
+      recentQuestionSignals = [];
       if (currentUnit?.unitId !== next.unitId) {
         cooldowns.delete(snoozedUnit); snoozedUnit=''; lastFailureAt=null;
       }
-      const returnedToReading=currentUnit?.unitId===next.unitId && currentUnit.sceneType!=='slide' && next.sceneType==='slide';
       currentUnit = next;
       enteredAt = at;
       activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
-      activity.slideBacktrackFromFailure=returnedToReading && lastFailureAt!==null && at-lastFailureAt<=300000;
       activeSuggestion = null;
       commits.clear();
       struggle.clear();
@@ -221,7 +230,7 @@
       enteredAt = at;
       activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
       activity.slideBacktrackFromFailure = sceneType === 'slide' && lastFailureAt !== null && at-lastFailureAt<=300000;
-      activeSuggestion = null;
+      if (activity.slideBacktrackFromFailure && at-lastFailureAt<=120000) recordQuestionSignal('slideBacktrackFromFailure', at);
       commits.clear();
       // The struggle belonged to the previous activity type; it does not carry over.
       struggle.clear();
@@ -338,11 +347,16 @@
 
     function quietDwellSuggestion(at, dwell) {
       const label = currentUnit?.unitLabel || "这一处";
+      const family = dwell.slideBacktrackFromFailure ? 'slideBacktrackFromFailure'
+        : dwell.slideDwellTriggered ? 'slide_dwell' : dwell.unproductiveStageDwell ? 'unproductive_stage_dwell' : '';
+      if (family) recordQuestionSignal(family, at);
       return createSuggestion("quiet_dwell", at, {
         ...dwell,
         eyebrow: "需要一个切入点吗",
         title: `从「${label}」找一个观察点`,
-        body: "可以先看清一个量怎样变化，再决定要不要展开解释。",
+        body: dwell.slideDwellTriggered
+          ? '这一页的信息量不小。要不要用一个简单的数字例子，把这页的核心关系顺一遍？'
+          : '刚才你试了几次操作。选一个量盯着看，再动一次，会看到什么变化？',
         actionLabel: "给我一个切入点",
         question: `我在「${label}」停了一会儿，应该先观察哪里？请给我一个简短的观察任务，不要直接替我下结论。`,
         contextMode: "unit"
@@ -482,7 +496,9 @@
       }
       const original=globalThis.CoreLearningTask?.verifyOriginalEvent?.(currentUnit.unitId,event.data,eventType);
       if(original){
-        if(original.kind==='attempt'){advanceStage(original.completionStage,at);lastFailureAt=original.correct===false?at:null;}
+        const errorFocus=coreTasks.originalErrorFocus(currentUnit.unitId,original.completionStage,original.observed);
+        const collision=()=>coreTasks.perspectiveCollision(currentUnit.unitId,errorFocus,{...original.observed,stageId:original.completionStage});
+        if(original.kind==='attempt'){advanceStage(original.completionStage,at);lastFailureAt=original.correct===false?at:null;noteAttempt(original.correct,errorFocus,at);}
         const unit=typeof getUnit==='function'?getUnit(currentUnit.unitId):null;
         const summary=globalThis.CoreLearningActivity?.originalResult?.(unit);
         if(original.sceneVersion===globalThis.CoreLearningTask?.originalVersion){
@@ -495,7 +511,7 @@
           }
           if(summary?.verifiedAttempt&&summary.attemptId===original.attemptId){
             if(summary.latestCorrect===false)return createSuggestion('task_difficulty',at,{...content,
-              title:'要一起检查这一步吗？',body:'一起核对当前任务的条件与提交结果。'},{bypassCooldown:true});
+              title:'要一起检查这一步吗？',body:collision(),errorFocus},{bypassCooldown:true});
             if(summary.completed&&summary.correct===true)return createSuggestion('mastery_enrichment',at,{...content,
               title:'想试试一个新情形吗？',body:'把刚才的经验用到新的问题。'},{bypassCooldown:true});
           }
@@ -512,7 +528,7 @@
         if(original.completed&&typeof original.correct==='boolean')return createSuggestion(original.correct?'mastery_enrichment':'task_difficulty',at,{
           sourceEventType:eventType,attemptId:original.attemptId,contextMode:'unit',
           title:original.correct?'想试试另一个情形吗？':'要一起检查这一步吗？',
-          body:original.correct?'把刚才的操作用到一个新情形。':'一起核对题目的条件和你提交的结果。'
+          body:original.correct?'把刚才的操作用到一个新情形。':collision(),errorFocus
         },{bypassCooldown:true});
       }
       if(eventType==='courseware_exploration_observed'){
@@ -536,17 +552,19 @@
         if(data.evidence_scope === 'core_task_v1' && eventType === 'courseware_challenge_result') {
           const attempt = globalThis.CoreLearningTask?.verifyAttempt?.(currentUnit.unitId,data);
           if(!attempt?.completed || typeof attempt.correct!=='boolean')return null;
-          advanceStage('core:verify',at);lastFailureAt=attempt.correct?null:at;
+          advanceStage('core:verify',at);lastFailureAt=attempt.correct?null:at;noteAttempt(attempt.correct,'concept',at);
           return createSuggestion(attempt.correct?'mastery_enrichment':'task_difficulty',at,{
             sourceEventType:eventType,attemptId:data.attempt_id,contextMode:'unit',
             title:attempt.correct?'想挑战一个新情境吗？':'要一起核对刚才的发现吗？',
-            body:attempt.correct?'试着把这里的发现用到另一种情况。':'把你的观察和最后判断放在一起看。'
+            body:attempt.correct?'试着把这里的发现用到另一种情况。':coreTasks.perspectiveCollision(currentUnit.unitId,'concept',{stageId:'core:verify'})
           },{bypassCooldown:true});
         }
         if(eventType==='courseware_challenge_result' && data.independent===false
           && ['coordinate_height_practice','assisted_game_attempt','concept_exploration_attempt','openmaic_game_attempt','guided_courseware_r7','native_construction_r9','native_construction_r10'].includes(data.evidence_scope) && typeof data.is_correct==='boolean') {
           advanceStage(data.stageId||data.stage_id||data.challenge_id,at);lastFailureAt=data.is_correct?null:at;
           const key=currentUnit.unitId;
+          const errorFocus=data.evidence_scope==='coordinate_height_practice'?'slip':'concept';
+          noteAttempt(data.is_correct,errorFocus,at);
           const recent=(practiceFailures.get(key)||[]).filter(x=>at-x.at<=300000);
           if(data.is_correct)practiceFailures.set(key,[]);
           else {
@@ -556,7 +574,7 @@
             practiceFailures.set(key,recent);
             return createSuggestion('task_difficulty',at,{
               attemptId:id,sourceEventType:eventType,contextMode:'unit',
-              title:'知点可以陪你核对这一步',body:'一起看看刚才提交的这一步。'
+              title:'知点可以陪你核对这一步',body:coreTasks.perspectiveCollision(key,errorFocus),errorFocus
             },{bypassCooldown:true});
           }
           return null;
@@ -643,6 +661,7 @@
 
     function reset(options = {}) {
       currentUnit = null;
+      recentQuestionSignals = [];
       enteredAt = 0;
       activity=timing.start(0);lastFailureAt=null;nextDwellAt=0;
       activeSuggestion = null;
@@ -673,6 +692,7 @@
       markPresented(id) {
         if (activeSuggestion?.id === id) presentedId = id;
       },
+      recentQuestionSignals() { return recentQuestionSignals.slice(); },
       getSuggestion() {
         return activeSuggestion;
       },
