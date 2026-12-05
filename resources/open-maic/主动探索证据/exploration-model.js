@@ -35,5 +35,33 @@
   if(!t||data.task_version!==version||data.evidence_scope!=='concept_exploration_attempt'||data.independent!==false||data.challenge_id!==`${point}:${data.scene_type}:concept`||!Number.isInteger(data.response)||data.response<0||data.response>=t.options.length)return null;
   return data.response===t.answer;
  }
- return {version,points,tasks,get,grade};
+ function reasoningMetrics(events=[]){
+  const predictions=new Map(), probes=new Map();
+  for(const {type,data,scope} of events){
+   if(type==='predicted_question_shown'||type==='predicted_question_clicked'){
+    const family=data.signalFamily||'unknown';
+    const key=JSON.stringify([family,scope,data.impressionId||data.questionText,data.index]);
+    const item=predictions.get(key)||{family,shown:0,clicked:0};
+    if(type==='predicted_question_shown')item.shown=data.impressionId?1:item.shown+1;
+    else item.clicked=data.impressionId?1:item.clicked+1;
+    predictions.set(key,item);
+   }else if((type==='counterexample_probe_triggered'||type==='counterexample_probe_completed')&&data.cycleId&&Number.isInteger(data.round)){
+    const key=JSON.stringify([data.cycleId,data.round]);
+    const item=probes.get(key)||{triggered:false,completed:false};
+    if(type==='counterexample_probe_triggered')item.triggered=true;
+    else item.completed=true;
+    probes.set(key,item);
+   }
+  }
+  const items=[...predictions.values()];
+  const ctr=rows=>{
+   const shown=rows.reduce((n,row)=>n+row.shown,0),clicked=rows.reduce((n,row)=>n+Math.min(row.shown,row.clicked),0);
+   return {shown,clicked,rate:shown?clicked/shown:null};
+  };
+  const bySignalFamily=Object.fromEntries([...new Set(items.map(item=>item.family))].sort().map(family=>[family,ctr(items.filter(item=>item.family===family))]));
+  const triggered=[...probes.values()].filter(item=>item.triggered);
+  const completed=triggered.filter(item=>item.completed).length;
+  return {predictedQuestionCtr:{...ctr(items),bySignalFamily},counterexampleProbeRate:{triggered:triggered.length,completed,rate:triggered.length?completed/triggered.length:null}};
+ }
+ return {version,points,tasks,get,grade,reasoningMetrics};
 });

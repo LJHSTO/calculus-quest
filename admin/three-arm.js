@@ -212,11 +212,52 @@
     }),message,secret,button('复制新凭证',async()=>{if(!secret.value)throw Error('请先生成教师凭证');try{await navigator.clipboard.writeText(secret.value);}catch{secret.focus();secret.select();if(!document.execCommand('copy'))throw Error('请选中凭证后复制。');}status.textContent='教师凭证已复制。';}));
     host.append(form,list);await refresh();
   }
+  function scrollTable(table){const wrap=el('div');wrap.className='pilot-table-wrap';wrap.tabIndex=0;wrap.append(table);return wrap;}
+  function processDashboard(data){
+    const section=el('section');section.id='study-process-metrics';
+    section.append(el('h3','帮助使用与配置调整'),el('p','点击率按展示次数计算。配置调整前后的差值使用两侧各自记录的准确率与拒绝率。'));
+    if(!data.participants.length){section.append(el('p','当前协议和数据来源暂无参与者记录。'));return section;}
+    const pct=value=>Number.isFinite(value)?`${(value*100).toFixed(1)}%`:'无可计算记录';
+    const points=value=>Number.isFinite(value)?`${value>0?'+':''}${(value*100).toFixed(1)} 个百分点`:'缺少一侧记录';
+    const duration=value=>Number.isFinite(value)?`${(value/1000).toFixed(2)} 秒`:'无已解决记录';
+    const windows=LearnerPreferences.windowLabels;
+    for(const row of data.participants){
+      const details=el('details');details.append(el('summary',`${row.runId.slice(-8)} · ${row.arm} 组`));
+      const {proactiveCtr:proactive,predictedQuestionCtr:predict,counterexampleProbeRate:probe,helpResolutionTimeMs:time}=row;
+      details.append(el('p',`主动邀请接受率（CTR） ${pct(proactive.rate)} · ${proactive.accepted}/${proactive.shown}`),
+        el('p',`预测问题点击率 ${pct(predict.rate)} · ${predict.clicked}/${predict.shown}`),
+        el('p',`反例自验完成率 ${pct(probe.rate)} · ${probe.completed}/${probe.triggered}`),
+        el('p',`解决用时（Time-to-Solution）均值 ${duration(time.meanMs)} · 中位数 ${duration(time.medianMs)} · ${time.samples}/${time.opportunities} 次`));
+      const counts=el('ul');
+      for(const [focus,metric] of Object.entries(proactive.byErrorFocus))if(metric.shown)counts.append(el('li',`${LearnerPreferences.focusLabels[focus]||'未分类'} · ${metric.accepted}/${metric.shown} · ${pct(metric.rate)}`));
+      for(const [family,metric] of Object.entries(predict.bySignalFamily))if(metric.shown)counts.append(el('li',`${family} · ${metric.clicked}/${metric.shown} · ${pct(metric.rate)}`));
+      if(counts.childElementCount)details.append(counts);
+      if(Object.hasOwn(row,'scenarioAutoScore')){
+        details.append(el('p',`配置情境客观分 ${row.scenarioAutoScore??'待完成'} / 12 · 人工冻结分 ${row.scenarioScore??'待评分'} / 12`));
+        for(const [id,scores] of Object.entries(row.scenarioAutoBreakdown))details.append(el('p',`${id==='pause_case'?'情境一':'情境二'}（证据 / 方案 / 核验） ${scores.map(score=>score??'未记录').join(' / ')}`));
+      }
+      if(row.postCalibrationGainScore.length){
+        details.append(el('h4','配置调整增益（Gain Score）'));
+        for(const item of row.postCalibrationGainScore)details.append(el('p',`${windows[item.window]||item.window} · ${item.action==='keep'?'保持':'调整'} · 准确率 ${pct(item.pre.accuracy)} → ${pct(item.post.accuracy)}（${points(item.gainScore)}，前 ${item.pre.attempts} 次、后 ${item.post.attempts} 次） · 拒绝率 ${pct(item.pre.declineRate)} → ${pct(item.post.declineRate)}（${points(item.interruptionDeclineRateDelta)}）`));
+      }
+      if(row.bArmTrajectory.length){
+        details.append(el('h4','B 组配置轨迹'));
+        const history=el('ol');
+        for(const item of row.bArmTrajectory){
+          const settings=LearnerPreferences.dimensions.map(dim=>dim.options.find(option=>option[0]===item[dim.id])?.[1]).filter(Boolean);
+          history.append(el('li',[item.at||'时间未记录',windows[item.window]||'保存设置',item.action==='keep'?'保持设置':settings.join(' · ')].filter(Boolean).join(' · ')));
+        }
+        details.append(history);
+      }
+      section.append(details);
+    }
+    return section;
+  }
   async function analysis(){
     host.replaceChildren(el('p','正在读取所需目录…'),button('返回管理',load));
     const exported=await request('/catalog');host.replaceChildren(el('h2','研究指标与缺失分析'),button('返回管理',load));
     const mode=el('select'),version=el('select'),content=el('section');mode.setAttribute('aria-label','分析数据来源');addSourceOptions(mode);version.setAttribute('aria-label','分析协议版本');for(const p of exported.protocols)version.append(new Option(p.id+(p.fingerprint===exported.protocol.fingerprint?'（当前）':''),p.fingerprint));version.value=exported.protocol.fingerprint;
-    const labels={behaviorScore:'行为调节（0–12）',scenarioScore:'配置情境判断',sameDayTimingScore:'当天时机情境（0–6）',sameDayInitiativeScore:'当天支持方式情境（0–6）',preScore:'前测已冻结总分',postScore:'后测已冻结总分',preObjectiveScore:'前测客观部分',postObjectiveScore:'后测客观部分',retentionScore:'保持总分',transferScore:'近迁移总分',autonomy:'自主需要满足（1–5）',competence:'能力需要满足（1–5）',baselineEfficacy:'学习前任务自我效能（1–5）',finalEfficacy:'学习后任务自我效能（1–5）',configurationObservedSeconds:'配置观察用时（秒；心跳估计）',configurationWallSeconds:'已完成配置段墙钟用时（秒；含空闲）'};
+    const labels={behaviorScore:'行为调节（0–12）',scenarioScore:'配置情境判断（人工）',scenarioAutoScore:'配置情境判断（客观 0–12）',sameDayTimingScore:'当天时机情境（0–6）',sameDayInitiativeScore:'当天支持方式情境（0–6）',preScore:'前测已冻结总分',postScore:'后测已冻结总分',preObjectiveScore:'前测客观部分',postObjectiveScore:'后测客观部分',retentionScore:'保持总分',transferScore:'近迁移总分',autonomy:'自主需要满足（1–5）',competence:'能力需要满足（1–5）',baselineEfficacy:'学习前任务自我效能（1–5）',finalEfficacy:'学习后任务自我效能（1–5）',configurationObservedSeconds:'配置观察用时（秒；心跳估计）',configurationWallSeconds:'已完成配置段墙钟用时（秒；含空闲）'};
     let revision=0;async function refresh(){const current=++revision;content.replaceChildren(el('p','正在读取…'));const data=await request('/analysis?mode='+mode.value+'&fingerprint='+encodeURIComponent(version.value));if(current!==revision)return;content.replaceChildren();
       const primary=data.mode==='human_pilot'?'预实验用于核对完成情况、题目和评分流程。':data.primaryOutcome==='behavior_12'?'首要指标：三天后行为调节0–12分；主要比较：B组与C组。':'所选历史协议的首要指标请核对原方案。';content.append(el('p',`当前筛选：${data.counts.assigned} 位分配参与者；${data.counts.finalScores} 份调节终评分已冻结。${primary}`));for(const note of data.notes)content.append(el('p',note));
       content.append(button('下载完整分析包 JSON',()=>download('三组分析包-'+data.mode+'.json',data)),button('下载参与者分析表 CSV',()=>csv('三组参与者分析-'+data.mode,data.participants)),button('下载问卷逐项长表 CSV',()=>csv('三组问卷长表-'+data.mode,data.surveyRows)),button('下载六维设置选择 CSV',()=>csv('六维设置选择-'+data.mode,data.configurationRows||[])),button('下载回顾决定与理由 CSV',()=>csv('回顾决定与理由-'+data.mode,data.reviewDecisionRows||[])),button('下载两次回顾体验 CSV',()=>csv('回顾体验-'+data.mode,data.reviewExperienceRows||[])),button('下载调节独立评分长表 CSV',()=>csv('三组调节独立评分-'+data.mode,data.ratings)),button('下载数学独立评分长表 CSV',()=>csv('三组数学独立评分-'+data.mode,data.mathRatingRows)),button('下载当天情境独立评分长表 CSV',()=>csv('当天情境独立评分-'+data.mode,data.scenarioRatingRows)),button('下载字段与分析计划',()=>download('三组字段与分析计划.json',{dictionary:data.dictionary,analysisPlan:data.analysisPlan})));
@@ -228,11 +269,11 @@
         for(const value of cells)row.append(el('td',value??'—'));
         body.append(row);
       }
-      table.append(body);content.append(table);
+      table.append(body);content.append(processDashboard(data),scrollTable(table));
       if(data.manipulationChecks?.length){
         content.append(el('h3','操控识别：单独计数'),el('p','这些题只核对参与者是否识别分配条件。匹配、不匹配、不记得和未答分别保留，不计入学习分，也不用于剔除参与者或重分组。'),button('下载操控识别逐项原答 CSV',()=>csv('操控识别原答-'+data.mode,data.manipulationRows)));
         const checks=el('table'),head=el('thead'),titles=el('tr');for(const title of ['题目','组别','人数','匹配','不匹配','不记得','未答','需核对','按设计不适用'])titles.append(el('th',title));head.append(titles);checks.append(head);const body=el('tbody');
-        for(const check of data.manipulationChecks)for(const group of check.byArm){const row=el('tr'),c=group.counts;for(const value of [check.question,group.arm,group.assignedN,c.matched,c.not_matched,c.no_recall,c.missing,Number.isFinite(c.source_unverified)&&Number.isFinite(c.invalid_response)?c.source_unverified+c.invalid_response:null,c.structurally_not_applicable])row.append(el('td',value??'—'));body.append(row);}checks.append(body);content.append(checks);
+        for(const check of data.manipulationChecks)for(const group of check.byArm){const row=el('tr'),c=group.counts;for(const value of [check.question,group.arm,group.assignedN,c.matched,c.not_matched,c.no_recall,c.missing,Number.isFinite(c.source_unverified)&&Number.isFinite(c.invalid_response)?c.source_unverified+c.invalid_response:null,c.structurally_not_applicable])row.append(el('td',value??'—'));body.append(row);}checks.append(body);content.append(scrollTable(checks));
       }
       if(data.dimensionExperiences?.length){
         const rows=data.dimensionExperiences.flatMap(item=>item.byArm.map(group=>({dimension:item.dimension,itemId:item.itemId,question:item.question,...group})));
@@ -240,7 +281,7 @@
         const table=el('table'),head=el('thead'),header=el('tr');
         for(const title of ['设置与体验题','组别','分配人数','有效人数','1','2','3','4','5','无相应经历','未答','需核对','设计不适用'])header.append(el('th',title));
         head.append(header);table.append(head);const tbody=el('tbody');
-        for(const item of rows){const row=el('tr');for(const value of [item.dimension+' · '+item.question,item.arm,item.assignedN,item.ratedN,item.rating1,item.rating2,item.rating3,item.rating4,item.rating5,item.noExperience,item.missing,item.needsReview,item.notApplicableByDesign])row.append(el('td',value??'—'));tbody.append(row);}table.append(tbody);content.append(table);
+        for(const item of rows){const row=el('tr');for(const value of [item.dimension+' · '+item.question,item.arm,item.assignedN,item.ratedN,item.rating1,item.rating2,item.rating3,item.rating4,item.rating5,item.noExperience,item.missing,item.needsReview,item.notApplicableByDesign])row.append(el('td',value??'—'));tbody.append(row);}table.append(tbody);content.append(scrollTable(table));
       }
       const plan=el('details');plan.append(el('summary','计划比较、统计方法与解释边界'),el('pre',displayJson(data.analysisPlan)));content.append(plan);
       const flags=el('details');flags.append(el('summary','逐参与者核查提示'));for(const row of data.participants)flags.append(el('p',`${row.runId.slice(-8)} · ${row.arm}组 · ${row.ratingStatus||'尚未评分'} · ${row.qualityFlags||'未发现缺项'}`));content.append(flags);
@@ -390,12 +431,18 @@
           const material=el('details');material.append(el('summary','查看本任务材料与评分例子'));
           for(const snapshot of [card.taskSnapshot,card.checkSnapshot].filter(Boolean)){const q=snapshot.question||snapshot;material.append(el('h4',snapshot===card.checkSnapshot?'新题检查':'任务材料'),el('p',snapshot.context||''),el('p',q.prompt||''));if(q.figure?.src&&/^assets\/assessment\//.test(q.figure.src)){const img=el('img');img.src=q.figure.src;img.alt=q.figure.alt;img.style.maxWidth='100%';material.append(img);}if(q.table)material.append(el('pre',q.table.map(row=>row.join(' | ')).join('\n')));if(q.options)material.append(el('p',q.options.map(o=>o.value+' '+o.label).join('；')));}
           for(const a of card.scoringAnchors||[])material.append(el('p',a.case+'：'+a.example+'。'+a.rule));fieldset.append(material);
-          for(const [index,criterion] of card.criteria.entries()){const automatic=session.automaticEvidence?.[card.id];if(automatic&&index<2){fieldset.append(el('p',criterion.label+' · 系统计分 '+(automatic.scores[index]??'缺失')));continue;}const label=el('label',criterion.label+'：'+criterion.levels.join(' / ')),select=el('select');select.setAttribute('aria-label',card.title+'：'+criterion.label);select.append(new Option('未能评分',''));for(const value of [0,1,2])select.append(new Option(String(value),String(value)));select.onchange=()=>scores[card.id][index]=select.value===''?null:Number(select.value);label.append(select);fieldset.append(label);}
+          for(const [index,criterion] of card.criteria.entries()){const automatic=(session.automaticEvidence?.behavior||session.automaticEvidence)?.[card.id];if(automatic&&index<2){fieldset.append(el('p',criterion.label+' · 系统计分 '+(automatic.scores[index]??'缺失')));continue;}const label=el('label',criterion.label+'：'+criterion.levels.join(' / ')),select=el('select');select.setAttribute('aria-label',card.title+'：'+criterion.label);select.append(new Option('未能评分',''));for(const value of [0,1,2])select.append(new Option(String(value),String(value)));select.onchange=()=>scores[card.id][index]=select.value===''?null:Number(select.value);label.append(select);fieldset.append(label);}
           if(card.kind==='behavior'){
             fieldset.append(el('p','行动前的决定依据：'+(response.decisionReason||'未填写')),el('p','自己核对后的选项：'+(response.selfCheckAnswer||'未填写')),el('p','自己核对后的依据：'+(response.selfCheckReason||'未填写')),el('p','初次把握：'+(response.confidence||'未填写')),el('p','行动说明：'+(response.actionNote||'未填写')),el('p','独立检查的理由：'+(response.checkReason||'未填写')));
             const evidence=el('details');evidence.append(el('summary','查看本题的操作与材料可见记录'),el('pre',displayJson({events:(session.events||[]).filter(e=>e.taskId===card.id),receipts:(session.receipts||[]).filter(e=>e.taskId===card.id)})));fieldset.append(evidence);
           }
-          if(card.kind==='scenario')fieldset.append(el('p','具体设置安排：'+(LearnerPreferences.planLabels(response.configPlan,card.taskSnapshot?.dimensions).map(row=>row.join(' · ')).join('，')||'未选择调整项')));
+          if(card.kind==='scenario'){
+            fieldset.append(el('p','具体设置安排：'+(LearnerPreferences.planLabels(response.configPlan,card.taskSnapshot?.dimensions).map(row=>row.join(' · ')).join('，')||'未选择调整项')));
+            if(card.taskSnapshot?.evidenceOptions){
+              const label=(options,answer)=>options.find(option=>option.value===answer)?.label||'未填写';
+              fieldset.append(el('p','关键证据 · '+label(card.taskSnapshot.evidenceOptions,response.evidenceChoice)),el('p','核验标准 · '+label(card.taskSnapshot.verificationOptions,response.verificationChoice)));
+            }
+          }
           if(response.skipped)fieldset.append(el('p','本题明确暂不作答：请保留缺失，不记0分。'));
           article.append(fieldset);
         }
@@ -427,7 +474,7 @@
         if(final){article.append(el('p',`行为调节：${final.behaviorScore??'缺失'}/${final.behaviorMaxScore}；情境判断：${final.scenarioScore??'缺失'}/${final.scenarioMaxScore}；复核人：${final.reviewer}`));list.append(article);continue;}
         const evidence=el('details');evidence.append(el('summary','对照原始回答、操作证据与独立盲评'),el('pre',displayJson({responses:session.responses,events:session.events,receipts:session.receipts,ratings})));article.append(evidence);
         if(ratings.length<2){article.append(el('p','等待第二位评分人完成独立盲评。'));list.append(article);continue;}
-        const scores={};for(const card of (bundle.instruments?.find(i=>i.instrumentVersion===session.instrumentVersion)?.ratingCards||bundle.ratingCards)){const field=el('fieldset');field.append(el('legend',card.title));scores[card.id]=[null,null,null];for(const [i,criterion]of card.criteria.entries()){const automatic=session.automaticEvidence?.[card.id];if(automatic&&i<2){field.append(el('p',criterion.label+' · 系统计分 '+(automatic.scores[i]??'缺失')));continue;}const label=el('label',criterion.label+'：'+criterion.levels.join(' / ')),select=el('select');select.append(new Option('缺失',''));for(const n of [0,1,2])select.append(new Option(String(n),String(n)));select.setAttribute('aria-label',card.title+'终评分：'+criterion.label);select.onchange=()=>scores[card.id][i]=select.value===''?null:Number(select.value);label.append(select);field.append(label);}article.append(field);}
+        const scores={};for(const card of (bundle.instruments?.find(i=>i.instrumentVersion===session.instrumentVersion)?.ratingCards||bundle.ratingCards)){const field=el('fieldset');field.append(el('legend',card.title));scores[card.id]=[null,null,null];for(const [i,criterion]of card.criteria.entries()){const automatic=(session.automaticEvidence?.behavior||session.automaticEvidence)?.[card.id];if(automatic&&i<2){field.append(el('p',criterion.label+' · 系统计分 '+(automatic.scores[i]??'缺失')));continue;}const label=el('label',criterion.label+'：'+criterion.levels.join(' / ')),select=el('select');select.append(new Option('缺失',''));for(const n of [0,1,2])select.append(new Option(String(n),String(n)));select.setAttribute('aria-label',card.title+'终评分：'+criterion.label);select.onchange=()=>scores[card.id][i]=select.value===''?null:Number(select.value);label.append(select);field.append(label);}article.append(field);}
         const reviewer=el('input'),note=el('textarea'),check=el('input'),label=el('label');reviewer.placeholder='复核人编号（字母、数字或下划线）';reviewer.setAttribute('aria-label','终评分复核人编号');note.placeholder='记录分歧处理、缺失依据和裁决理由';note.setAttribute('aria-label','终评分复核依据');check.type='checkbox';label.append(check,document.createTextNode('已核对原始证据和两份独立盲评，确认本次终评分'));
         article.append(reviewer,note,label,button('冻结这份终评分',async()=>{await request('/regulation-finalize',{runId:session.runId,reviewer:reviewer.value.trim(),note:note.value,scores,confirmed:check.checked});await renderList();status.textContent='终评分已冻结，原始盲评分仍保留。';}));list.append(article);
       }

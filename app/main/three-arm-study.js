@@ -142,7 +142,7 @@
     global.Rehearsal?.trackStage(d,data.finalReview?'review-final':'review-mid');
     let countdown=null,stopReviewTiming=()=>{};const stopCountdown=()=>{clearInterval(countdown);countdown=null;stopReviewTiming();};
     const heading=el('header');heading.className='study-review-heading';heading.append(d.querySelector('h2'),button('返回学习',()=>d.close()));d.append(heading);
-    const linkedExperience=data.reviewFactsPolicy==='linked-help-experience';
+    const linkedExperience=run.linkedFeedback&&data.reviewFactsPolicy==='linked-help-experience';
     const unlinkedBasic=data.reviewFactsPolicy==='unlinked-basic-facts'||(!run.linkedFeedback&&Array.isArray(data.basicSettings));
     const personalReview=linkedExperience||data.reviewFactsPolicy==='timeline-self-review';
     if(global.LOCAL_REVIEW&&(!personalReview||run.linkedFeedback)){const preview=el('aside');preview.className='study-review-reading';preview.append(el('p',options.example?(unlinkedBasic?'示例记录 · 看看三类基础记录。':'示例经历 · 看看一轮帮助的完整经过。'):(unlinkedBasic?'正在查看本阶段的基础记录，也可以查看示例记录。':'正在查看本轮体验记录，也可以预览一段示例经历。')),button(options.example?'返回本轮实际记录':'查看示例回顾',()=>openReview({example:!options.example})));d.append(preview);}
@@ -591,7 +591,7 @@
     section.className='help-experience-review';
     const history=data.configurationHistory||[];
     const rounds=global.ReviewEvidence.rounds(data).filter(global.ReviewEvidence.isReviewable);
-    const pointName=r=>(typeof getUnit==='function'&&getUnit(r.scope)?.label)||'这个知识点';
+    const pointName=r=>(typeof getUnit==='function'&&getUnit(r.scope)?.label)||global.CoreLearningTask?.definitions?.[r.scope]?.topic||'本节课';
     const correct=pointRows.reduce((n,p)=>n+p.correct,0),total=pointRows.reduce((n,p)=>n+p.first.filter(r=>typeof r.correct==='boolean').length,0);
     const proactiveCount=rounds.filter(r=>r.initiator!=='learner').length,checksPassed=rounds.filter(r=>r.check==='correct').length;
     const answers=history.at(-1)?.answers||{},value=id=>answers[id]?.value;
@@ -600,8 +600,9 @@
     if(total>0&&correct<total&&value('D1')==='cautious'&&proactiveCount<=1)insight='回想检测里遇到的卡点。下次碰到类似困难时，你希望更早收到提醒，还是继续留时间自己核对？';
     else if(declines>=2&&(value('D2')==='boundary'||value('D5')==='cue'))insight='你有几次选择先自己试。下次可以把两次提醒隔久一点，给自己多留些时间。';
     else if(value('D3')==='hint'&&rounds.some(r=>r.response==='accepted')&&(correct<total||rounds.some(r=>r.check==='incorrect')))insight='关键线索之后还有值得再练的地方，可以试试“拆成小步骤引导”或“先看一个直观例子”。';
-    if(value('D1')==='selective')insight='你选了“留步自查”。第一次出错时先自己核对，再错或停留较久时会收到提醒。';
-    if(value('D6')==='adaptive')insight+=' 你选了“按需追问”。想听下一层点拨时，可点“还没懂”。';
+    const reminder={standard:'及时提醒会在单步出错或停留较久时接上帮助。',selective:'留步自查会先留一次自己核对的机会，再错或久停时提醒。',cautious:'深度留白会在连续受阻或长时间无进展时提醒。'}[value('D1')];
+    const followup={stop:'点到即止会在一轮提示后让你回题自己试。',adaptive:'按需追问会在你点“还没懂”时再展开一层。',followup:'分步到底会保留再拆一步、看例子和独立检验的入口。'}[value('D6')];
+    insight=[insight,reminder,followup].filter(Boolean).join(' ');
     const selectiveRounds=rounds.filter(r=>r.initiator!=='learner' && global.ReviewEvidence.configurationAt(r,history)?.answers?.D1?.value==='selective');
     const seenFocus=['slip','concept','dwell'].map(focus=>[focus,selectiveRounds.filter(r=>r.errorFocus===focus).length]).filter(([,n])=>n);
     if(seenFocus.length)insight+=' 选用这个提醒节奏时，你遇到过'+seenFocus.map(([focus,n])=>`${n} 次${focusLabels[focus]}提醒`).join('、')+'。';
@@ -637,6 +638,14 @@
       const name=el('h4',pointName(round));
       title.append(el('span','第 '+(index+1)+' 次互动 · '+reviewTime(round.at)),name,el('p',round.initiator==='learner'?'我主动发起的讨论':[reviewPurpose[round.purpose]||'知点主动帮助',sceneNames[round.sceneType]||'学习活动'].join(' · ')));
       pane.replaceChildren(title);
+      const storyEnabled=run.arm==='B'&&run.linkedFeedback&&data.causalStoryCards;
+      if(storyEnabled){
+        const story=el('section');story.className='study-causal-story-card';
+        story.append(el('h5','因果故事卡'));
+        const sentences=global.ReviewEvidence.causalStory(round,data,{pointName:pointName(round),dimensions:global.LearnerPreferences.dimensions,firstAttempts:point?.first});
+        for(const sentence of sentences)story.append(el('p',sentence));
+        pane.prepend(story);
+      }
       const journey=el('ol');journey.className='help-experience-journey study-episode-flow';
       const addStep=(number,title,at)=>{
         const step=el('li');step.dataset.round=round.id;step.className='study-episode-step';
@@ -684,7 +693,7 @@
       result.append(verdict);
       const later=global.ReviewEvidence.nextFormative(round,data,point?.first||[]);
       if(later)result.append(el('p','随后提交的知识点检测 · '+(later.correct===true?'答对':later.correct===false?'答错':'待评分')));
-      const takeaway=el('p','💡 给下一阶段的参考：'+(round.check==='correct'?'这次提示后，你独立完成了检查，可以继续用这个节奏试一试。':round.check==='incorrect'||later?.correct===false?'下次可以请知点多拆一步，再用一道小题确认。':'需要帮助时，继续按自己的节奏提问。'));takeaway.className='study-episode-takeaway';pane.append(journey,takeaway);
+      const takeaway=el('p','💡 给下一阶段的参考：'+(round.check==='correct'?'这次提示后，你独立完成了检查，可以继续用这个节奏试一试。':round.check==='incorrect'||later?.correct===false?'下次可以请知点多拆一步，再用一道小题确认。':'需要帮助时，继续按自己的节奏提问。'));takeaway.className='study-episode-takeaway';pane.append(journey);if(!storyEnabled)pane.append(takeaway);
       if(config){
         const saved=el('details');saved.className='help-saved-config';saved.append(el('summary',(calibrationLabels[config.windowKind]||'当时的设置')+' · 查看六项设置 · '+reviewTime(config.at)),configurationList(config));pane.append(saved);
       }else pane.append(el('p','这轮帮助未找到对应的设置记录。'));

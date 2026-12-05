@@ -363,7 +363,7 @@
     if (!probe || !c.content || latest?.streaming || result?.completed && result.correct || typeof state!=='undefined' && state.completed?.includes(next.unitId)) return null;
     const key=`${owner}:${c.id}:${c.rounds}:counterexample`;
     const record=draft(key);
-    const context={unitId:next.unitId,sceneType:next.sceneType,cycleId:c.id,round:c.rounds,kind:'counterexample_probe'};
+    const context={unitId:next.unitId,sceneType:next.sceneType,cycleId:c.id,round:c.rounds,errorFocus:c.errorFocus,kind:'counterexample_probe'};
     const card=el('section');card.className='zhidi-counterexample';card.dataset.counterexampleProbe='';
     card.hidden=!record.open;card.append(el('strong','反例自验'),el('p',probe.prompt));
     const options=el('div');options.className='zhidi-probe-options';

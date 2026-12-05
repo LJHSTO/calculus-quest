@@ -13,3 +13,15 @@
 #pilot-probe-dialog{width:min(620px,calc(100vw - 28px));max-height:86dvh;border:1px solid #c9d1e4;border-radius:14px;padding:16px;overflow:auto;box-sizing:border-box;font:16px/1.7 "Microsoft YaHei",sans-serif;}
 #pilot-probe-dialog::backdrop{background:#1c284466;}
 #pilot-probe-dialog .pilot-probe{max-height:none;overflow:visible;}
+
+.study-causal-story-card {
+  background: var(--cq-primary-soft);
+  border-left: 3px solid var(--cq-primary);
+  border-radius: var(--cq-radius-md);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.study-causal-story-card h5 { margin: 0 0 8px; color: var(--cq-primary); }
+.study-causal-story-card p { margin: 0 0 6px; line-height: 1.6; }
+.study-causal-story-card p:last-child { margin-bottom: 0; }

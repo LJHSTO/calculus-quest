@@ -319,12 +319,33 @@ async function manualCase(browser){
     assert.equal(await host.locator('[data-knowledge-input]').inputValue(),'我理解为：');
   }finally{await page.close();}
 }
+async function issueArchivedMasteryActivity(page, point) {
+  // The current independent challenge and the archived optional-help flow are separate surfaces.
+  const challenge=page.locator('[data-challenge-mode=mastery_no_hint]');
+  if(await challenge.isVisible())await button(challenge,'收起挑战').click();
+  const result = await page.evaluate(async unitId => {
+    await analyticsFlushUntilSettled();
+    const sceneType = CoreLearningTask.originalScenes[unitId].sceneType;
+    const response = await fetch('api/learning/assistant/intervention', {
+      method: 'POST', headers: { Authorization: 'Bearer '+state.authToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chapterId: 'V14-C1', unitId, sceneType, signal: { kind: 'mastery_enrichment' } })
+    });
+    const payload = await response.json();
+    await KnowledgeAssistant.reloadLearnerPolicy();
+    return { status: response.status, reasons: payload.study?.observation?.d2?.reasons, code: payload.code };
+  }, point);
+  assert.equal(result.status,200,JSON.stringify(result));
+  return result;
+}
+
 async function activityCase(browser,point,kind){
   const page=await learner(browser,'inline','ask',point);
   try{
     await require('./test-three-arm-browser').nativeLesson(page,point,'',{openQuiz:false});
+    // Batch 3 offers an independent challenge after mastery. Exercise the archived optional-activity path with a server-issued offer.
+    const issued=await issueArchivedMasteryActivity(page,point);
     const host=page.locator(hosts);
-    await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
+    await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click().catch(error=>{throw Error(error.message+' '+JSON.stringify(issued));});
     const label='看个简单例子对照';
     await turn(page,host,button(host,label),label,'report','L5');
     const a=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.content.activity);
@@ -362,7 +383,9 @@ async function cueActivityReceipt(browser, restoredActivity=false){
       });
     }
     await require('./test-three-arm-browser').nativeLesson(page,point,'',{openQuiz:false});
-    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().offer?.activity?.items.length);
+    // Batch 3 offers an independent challenge after mastery. Exercise the archived optional-activity path with a server-issued offer.
+    const issued=await issueArchivedMasteryActivity(page,point);
+    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().offer?.activity?.items.length).catch(error=>{throw Error(error.message+' '+JSON.stringify(issued));});
     const selection=await page.evaluate(()=>{
       const offer=KnowledgeAssistant.designSpaceSnapshot().offer,activity=offer.activity,item=activity.items[0];
       return {activityId:activity.id,expected:item.id,decisionId:offer.decisionId,body:item.body};

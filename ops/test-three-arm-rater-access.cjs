@@ -19,21 +19,27 @@ async function main(){
     // Populate only the isolated test fixture with realistic version-bound
     // records; never use real participant answers or live databases.
     const SQL=await require('sql.js')(),db=new SQL.Database(fs.readFileSync(dbPath));
-    const date=new Date().toISOString(),old={...p,id:'synthetic-historic-protocol',fingerprint:'f'.repeat(64)};
+    const historical=require('../lib/assessments/regulation-transfer-r37');
+    const date=new Date().toISOString(),old={...p,id:'synthetic-historic-protocol',fingerprint:'f'.repeat(64),regulationVersion:historical.version};
     db.run('INSERT INTO three_arm_protocols VALUES(?,?)',[old.id,JSON.stringify(old)]);
     const q=registry.forVersion(p.assessmentVersion).questions('pre','X').find(q=>q.type==='short_answer');
     const ids={main:'synthetic-formal-private-id',pilot:'synthetic-pilot-private-id',withdrawn:'synthetic-withdrawn-private-id',old:'synthetic-historic-private-id'};
     for(const [key,id] of Object.entries(ids)){
-      const protocol=key==='old'?old:p,run={id,ownerId:id,studyId:protocol.id,mode:'formal',arm:'B',dataUse:key==='pilot'?'human_pilot':'formal',status:key==='withdrawn'?'withdrawn':'active',protocolFingerprint:protocol.fingerprint,assessmentVersion:p.assessmentVersion,assessmentOrder:'XY',regulationVersion:p.regulationVersion};
+      const protocol=key==='old'?old:p,run={id,ownerId:id,studyId:protocol.id,mode:'formal',arm:'B',dataUse:key==='pilot'?'human_pilot':'formal',status:key==='withdrawn'?'withdrawn':'active',protocolFingerprint:protocol.fingerprint,assessmentVersion:p.assessmentVersion,assessmentOrder:'XY',regulationVersion:protocol.regulationVersion};
       db.run('INSERT INTO users(id,nickname,created_at) VALUES(?,?,?)',[id,'Synthetic '+key,date]);db.run('INSERT INTO three_arm_runs VALUES(?,?,?,?,?,?)',[id,id,protocol.id,'formal','B',JSON.stringify(run)]);
       db.run(`INSERT INTO quiz_results(id,user_id,chapter_id,unit_id,question_id,question_type,phase,points,response,is_correct,status,score,max_score,learning_generation,created_at,research_context_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [`record-${key}`,id,'V14-C1','V14-C1-pre',q.id,'short_answer','pre',q.points,'合成学生回答 '+key,-1,'pending_review',null,q.points,1,date,JSON.stringify({instrumentVersion:q.instrumentVersion,questionDigest:digest(q)})]);
     }
     db.run('CREATE TABLE IF NOT EXISTS regulation_transfer_sessions(run_id TEXT PRIMARY KEY,document TEXT NOT NULL);');
-    const instrument=require('../lib/assessments/regulation-transfer-r37');assert.equal(p.regulationVersion,instrument.version);
-    const responses={sensor:{initialReason:'A',initialAnswer:'A',inspections:['left','right'],reflectionDecision:'revise',reflectionReason:'根据新证据重新检查。'},rule_evidence:{initialReason:'D',initialAnswer:'A',inspections:['left','right'],reflectionDecision:'revise',reflectionReason:'重新核对规则。'},pause_case:{choice:'B',reason:'根据最近一次观察。',verification:'再独立验证一次。'}};
+    const instrument=require('../lib/assessments/regulation-transfer-r38');assert.equal(p.regulationVersion,instrument.version);
+    const responses={sensor:{initialReason:'A',initialAnswer:'A',inspections:['left','right'],reflectionDecision:'revise',reflectionReason:'根据新证据重新检查。'},rule_evidence:{initialReason:'D',initialAnswer:'A',inspections:['left','right'],reflectionDecision:'revise',reflectionReason:'重新核对规则。'},pause_case:{choice:'change',configPlan:{D4:'sidebar',D5:'ask'},evidenceChoice:'independent_and_crowded',verificationChoice:'independent_and_visible',reason:'根据最近一次观察。',verification:'独立核对时看画面大小。'},impasse_case:{choice:'change',configPlan:{D3:'guided',D6:'adaptive'},evidenceChoice:'repeated_after_hint',verificationChoice:'independent_and_unstuck',reason:'此前的线索不足。',verification:'独立解释一张新图。'}};
     const events=['sensor','rule_evidence'].flatMap(taskId=>['initial_attempt_saved','support_action_saved','reflection_saved'].map((type,i)=>({taskId,type,sequence:i+1,at:date,inspections:['left','right']})));
-    db.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[ids.main,JSON.stringify({runId:ids.main,status:'submitted',instrumentVersion:p.regulationVersion,responses,events,receipts:[],presentedOptionOrder:{}})]);
+    const scenarioEvents=['pause_case','impasse_case'].map(taskId=>({taskId,type:'scenario_saved',at:date}));
+    db.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[ids.main,JSON.stringify({runId:ids.main,status:'submitted',instrumentVersion:p.regulationVersion,responses,events:[...events,...scenarioEvents],receipts:[],presentedOptionOrder:{}})]);
+    const {impasse_case, ...olderResponses}=responses;
+    const {evidenceChoice, verificationChoice, ...olderPause}=olderResponses.pause_case;
+    olderResponses.pause_case=olderPause;
+    db.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[ids.old,JSON.stringify({runId:ids.old,status:'submitted',instrumentVersion:historical.version,responses:olderResponses,events,receipts:[]})]);
     fs.writeFileSync(dbPath,Buffer.from(db.export()));db.close();await start();
 
     await expect('three-arm-rater/queue',null,null,403);await expect('three-arm-rater/queue',admin,null,403);
@@ -74,7 +80,7 @@ async function main(){
 
     const regA=look(queueA,'regulation'),regB=look(queueB,'regulation');const ra=await expect('three-arm-rater/packet?case='+regA,a.token),rb=await expect('three-arm-rater/packet?case='+regB,b.token);
     const rs=Object.fromEntries(ra.tasks.map(task=>[task.id,task.criteria.map((_,i)=>task.automaticPoints&&i<2?null:1)]));
-    assert.equal(ra.tasks.length,3);assert(!JSON.stringify(ra).includes(ids.main));assert(!JSON.stringify(ra).includes(date));
+    assert.equal(ra.tasks.length,4);assert.equal(ra.tasks.find(t=>t.id==='impasse_case').response.evidenceChoice,'repeated_after_hint');assert(!Object.hasOwn(ra,'automaticEvidence'));assert(!JSON.stringify(ra).includes(ids.main));assert(!JSON.stringify(ra).includes(date));
     await page.getByLabel('选择匿名评分任务').selectOption(regA);await page.getByRole('button',{name:'打开任务'}).click();
     for(const task of ra.tasks)for(const [i,c] of task.criteria.entries())if(!task.automaticPoints||i>=2)await page.getByRole('combobox',{name:task.title+'：'+c.label,exact:true}).selectOption('1');
     await page.screenshot({path:path.join(output,'regulation-rating.png')});await page.getByRole('button',{name:'保存这份独立评分'}).click();await page.getByText('评分已提交，原始独立记录已保存。').waitFor();
@@ -92,6 +98,10 @@ async function main(){
     assert.equal((await expect('three-arm-rater/packet?case='+regA,replacement.token)).status,'saved');
     // Legacy scope can continue; activating new authenticated policy after old
     // ratings have begun is refused (no retroactive change to the protocol).
+    const historicalRegulation=await expect('admin/three-arm/regulation-rating?runId='+ids.old,admin);
+    assert.equal(historicalRegulation.instrumentVersion,historical.version);
+    assert.equal(historicalRegulation.rubric.length,3);
+    assert(!Object.hasOwn(historicalRegulation.automaticEvidence,'scenarioAutoScore'));
     const oldPacket=await expect('admin/three-arm/math-rating?runId='+ids.old+'&recordId=record-old',admin);
     await expect('admin/three-arm/math-rating',admin,{runId:ids.old,recordId:'record-old',responseFingerprint:oldPacket.responseFingerprint,rater:'oldTeacher',scores});
     await expect('admin/three-arm/raters',admin,{name:'historicalNew',cohort:'formal',fingerprint:old.fingerprint,scopes:['math']},409);
@@ -107,6 +117,6 @@ async function main(){
     await adminPage.screenshot({path:path.join(output,'admin-credentials.png')});
     console.log('PASS isolated HTTP access, two independent credentials, anonymous packet/submission, no peer/final leakage, authenticated finalization, revocation, historical scope and real browser math/regulation',output);
   }catch(error){console.error('QA',output);throw error;}
-  finally{await browser?.close();await stop();fs.closeSync(log);}
+  finally{await browser?.close();await stop();fs.closeSync(log);fs.rmSync(path.dirname(dbPath),{recursive:true,force:true});}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

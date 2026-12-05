@@ -31,7 +31,7 @@
   }
   async function perform(fn){if(busy)return;busy=true;dialog?.setAttribute('aria-busy','true');try{await fn();}catch(e){if(status)status.textContent=e.message;}finally{busy=false;dialog?.removeAttribute('aria-busy');}}
   function button(text,fn,kind=''){const b=el('button',text,kind);b.type='button';b.onclick=()=>perform(fn);return b;}
-  function fields(){if(!model?.taskId)return {};const keys=model.task?.kind==='scenario'?['choice','reason','verification','configPlan']:{attempt:['initialAnswer','initialReason','confidence'],support:['helpChoice','actionChoice','decisionReason','actionNote','selfCheckAnswer','selfCheckReason'],check:['checkAnswer','checkReason'],reflect:['reflectionDecision','reflectionReason']}[model.phase]||[];return Object.fromEntries(keys.filter(k=>Object.hasOwn(draft,k)).map(k=>[k,draft[k]]));}
+  function fields(){if(!model?.taskId)return {};const keys=model.task?.kind==='scenario'?['choice','reason','verification','configPlan','evidenceChoice','verificationChoice']:{attempt:['initialAnswer','initialReason','confidence'],support:['helpChoice','actionChoice','decisionReason','actionNote','selfCheckAnswer','selfCheckReason'],check:['checkAnswer','checkReason'],reflect:['reflectionDecision','reflectionReason']}[model.phase]||[];return Object.fromEntries(keys.filter(k=>Object.hasOwn(draft,k)).map(k=>[k,draft[k]]));}
   async function persist(){clearTimeout(saveTimer);if(model?.status==='active'&&model.taskId){status.textContent='正在保存…';await post('draft',fields());status.textContent='草稿已保存';}}
   function changed(key,value){draft[key]=value;clearTimeout(saveTimer);status.textContent='尚有内容待保存';saveTimer=setTimeout(()=>{persist().catch(e=>{if(status)status.textContent=e.message;});},1200);}
   function choices(parent,label,key,options){const f=el('fieldset'),legend=el('legend',label);f.append(legend);for(const o of options){const row=el('label',undefined,'reg-choice'),input=el('input');input.type='radio';input.name='reg-'+key;input.value=o.value;input.checked=draft[key]===o.value;input.onchange=()=>changed(key,o.value);row.append(input,el('span',o.label));f.append(row);}parent.append(f);}
@@ -49,7 +49,8 @@
     if(!dialog){dialog=el('dialog');dialog.id='regulation-transfer-dialog';dialog.className='reg-transfer-window';document.body.append(dialog);dialog.oncancel=e=>{e.preventDefault();perform(async()=>{await persist();close();});};}
     const head=el('header',undefined,'reg-header'),title=el('div');title.append(el('p','新情境任务','reg-eyebrow'),el('h2',model.task?.title||'在新任务中作出决定'));clockNode=el('span',undefined,'reg-clock');head.append(title,clockNode);body=el('main',undefined,'reg-body');status=el('p','', 'reg-status');status.setAttribute('role','status');const footer=el('footer',undefined,'reg-footer');dialog.replaceChildren(head,body,status,footer);
     if(model.configurationReview?.length){body.append(el('h3','我在情境里选的设置'));for(const [name,label] of model.configurationReview)body.append(el('p',name+' · '+label));}
-    if(model.status==='available'){body.append(el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'两道实际任务各约6分钟，随后一道配置情境约3分钟。先阅读说明，再开始。':'这一部分含两道新题和两个配置情境。先阅读操作说明，再进入任务。'),el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'按自己的情况作决定。需要更多时间或遇到技术问题时请告知主试；作答会持续保存。':'进入第一个任务后开始计时，已有作答会保存。')); footer.append(button('阅读任务说明',async()=>{await post('start');render();},'reg-primary'),button('稍后开始',close));}
+    for(const review of model.configurationReviews||[]){if(!review.settings.length)continue;body.append(el('h3',review.title));for(const [name,label] of review.settings)body.append(el('p',name+' · '+label));}
+    if(model.status==='available'){body.append(el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?`两道实际任务各约6分钟，随后${model.instrument.structuredScenarios?'两道配置情境，各约3分钟':'一道配置情境约3分钟'}。先阅读说明，再开始。`:'这一部分含两道新题和两个配置情境。先阅读操作说明，再进入任务。'),el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'按自己的情况作决定。需要更多时间或遇到技术问题时请告知主试；作答会持续保存。':'进入第一个任务后开始计时，已有作答会保存。')); footer.append(button('阅读任务说明',async()=>{await post('start');render();},'reg-primary'),button('稍后开始',close));}
     else if(model.status==='locked'||model.status==='legacy'){body.append(el('p',model.reason));footer.append(button('返回',close));}
     else if(model.status!=='active'){
       body.append(el('h3',model.status==='expired'?'本次时间已到':'已完成'),el('p',model.message));
@@ -75,6 +76,7 @@
       else{
         const t=model.task;body.append(el('p',`任务 ${model.taskIndex+1} / ${taskCount}`,'reg-progress'),el('p',t.context));
         if(t.kind==='scenario'){
+          if(t.evidenceOptions)choices(body,t.evidencePrompt,'evidenceChoice',t.evidenceOptions);
           body.append(el('h3',t.prompt));
           const separate=model.instrument.separateDecisionAndAction;
           let planControls=[];
@@ -87,7 +89,11 @@
             body.append(el('p','下面是他当前的六项设置。可选一至两项讨论；也可以保持，或先了解更多情况。'));
             for(const d of t.dimensions){const box=el('label',undefined,'reg-setting');box.append(el('strong',d.label));const current=d.options.find(o=>o[0]===t.currentSettings[d.id]);box.append(el('small','当前：'+(current?.[1]||'')));const select=el('select');select.setAttribute('aria-label',d.label);const empty=el('option','本次不调整这一项');empty.value='';select.append(empty);if(separate){planControls.push(select);select.hidden=draft.choice!=='change';}
             for(const o of d.options){if(separate&&o[0]===t.currentSettings[d.id])continue;const option=el('option',o[1]);option.value=o[0];select.append(option);}select.value=draft.configPlan?.[d.id]||'';select.onchange=()=>{const plan={...draft.configPlan};if(select.value)plan[d.id]=select.value;else delete plan[d.id];if(Object.keys(plan).length>2){select.value='';status.textContent='请最多选择两项最相关的设置。';return;}changed('configPlan',plan);};box.append(select);settings.append(box);}body.append(settings);}
-          if(!separate)choices(body,'你的安排','choice',t.options);textarea(body,'哪些具体情况支持你的安排？','reason','可以写短语：看到了什么；为什么这样安排。');textarea(body,'下一次观察什么？出现什么情况时重新考虑？','verification','先了解更多时，请写要查看什么，以及不同结果会怎样影响你的决定。');}
+          if(!separate)choices(body,'你的安排','choice',t.options);
+          const short=model.instrument.structuredScenarios?'一句话补充你的考虑即可':null;
+          textarea(body,'哪些具体情况支持你的安排？','reason',short||'可以写短语：看到了什么；为什么这样安排。');
+          if(t.verificationOptions)choices(body,t.verificationPrompt,'verificationChoice',t.verificationOptions);
+          textarea(body,'下一次观察什么？出现什么情况时重新考虑？','verification',short||'先了解更多时，请写要查看什么，以及不同结果会怎样影响你的决定。');}
 
         else if(model.instrument.compactEvidence){
           const observe=async key=>{clearTimeout(saveTimer);await post('inspect',{inspection:key});render();};

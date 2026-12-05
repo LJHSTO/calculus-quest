@@ -133,11 +133,16 @@
       ['D6',({none:'看完提示后先自己试',on_request:'点“还没懂”后再拆下一层',always:'看完提示可以再拆一步或看个例子'})[p.followupPolicy]]
     ];
   }
+  const onboardingSandbox=[
+      ['自主暂缓','请点击「我先自己试」，体验先独立思考、礼貌退回邀请','刚才两次结果不一样，要一起核对吗？'],
+      ['折叠与点拨后回题','请先点「先不演示，我自己算」确认授权由你掌控，再点「← 回到题目自己试」','比较两次输入变化后的输出差值'],
+      ['独立小题检验','请点击「用一道题独立检验」（检验时知点会自动安静收起）','用一道新题检验刚才的思路。']
+    ];
   const windowLabels={rehearsal_configuration:'体验设置',common_baseline:'共同默认设置',initial_configuration:'开局设置',first_lesson_calibration:'首课微调',stage_review_configuration:'中段调整',final_review_configuration:'终局设定'};
   const focusLabels={slip:'计算或读图细节',concept:'概念推理',dwell:'阅读或操作停顿',review:'检测回顾',enrichment:'拓展与反思'};
   const reasonLabels={selective_retry_space_reserved:'先留一次自查机会',selective_concept_space_reserved:'概念题先留一次尝试机会',slide_dwell_reading_pause:'在同一页讲义停留较久',unproductive_stage_dwell:'反复操作后仍停在同一步',verified_slide_dwell:'讲义停顿已核实',stage_progression_unlocked:'新一步已有新的学习线索',declined_stage_waiting_for_attempt:'学生选择先试，等下一次作答'};
   function planLabels(plan, choices=dimensions) {
     return Object.entries(plan||{}).map(([id,value])=>{const d=choices.find(d=>d.id===id);return [d?.short||d?.label||id,d?.options.find(o=>o[0]===value)?.[1]||'未记录'];});
   }
-  return {version,adjustmentWindows,fixedTitle,fixedBody,priorities,validatePriorities,windowLabels,focusLabels,reasonLabels,planLabels,dimensions,reasons,defaults,validate,profile,surveys,instrument,scoreSurvey,optionsFor,reasonsFor,reasonLabel,previewFor,behaviorSummary,configurationPolicy,displayParts,displayValue};
+  return {version,adjustmentWindows,fixedTitle,fixedBody,priorities,validatePriorities,onboardingSandbox,windowLabels,focusLabels,reasonLabels,planLabels,dimensions,reasons,defaults,validate,profile,surveys,instrument,scoreSurvey,optionsFor,reasonsFor,reasonLabel,previewFor,behaviorSummary,configurationPolicy,displayParts,displayValue};
 });

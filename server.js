@@ -6331,7 +6331,8 @@ async function handleApi(req, res, url) {
               records:filteredRecords,
               tables:filteredTables,
               withdrawnCounts:filteredWithdrawn,
-              phaseHelpSummaries:(rawBundle.phaseHelpSummaries||[]).filter((s)=>runIds.has(s.runId))
+              phaseHelpSummaries:(rawBundle.phaseHelpSummaries||[]).filter((s)=>runIds.has(s.runId)),
+              processMetrics:(rawBundle.processMetrics||[]).filter((s)=>runIds.has(s.runId))
             };
             data={
               ...scopedBundle,

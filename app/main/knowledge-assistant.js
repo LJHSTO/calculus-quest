@@ -3366,6 +3366,8 @@ const proactiveJustificationDrafts = new Map();
       interventionId: suggestion.interventionId || "",
       suggestionKind: suggestion.kind,
       action: suggestion.action || "",
+      errorFocus: suggestion.errorFocus || "",
+      invitation: proactiveOfferNeedsConfirmation(suggestion),
       why: suggestion.why || "",
       confidence: suggestion.confidence,
       unitId: suggestion.unitId,
@@ -4830,7 +4832,7 @@ const proactiveJustificationDrafts = new Map();
   function openingQuestions(meta=courseMeta()) {
     return learnerQuestionPrediction(meta).questions.slice(0,3);
   }
-  const shownPredictions = new Set();
+  const shownPredictions = new Map();
   const pendingPredictions = new Map();
   const predictionExposure = new IntersectionObserver(entries => {
     for(const entry of entries){
@@ -4853,9 +4855,10 @@ const proactiveJustificationDrafts = new Map();
     const log=(eventType,extra)=>trackLearningEvent(eventType,{...scope,...extra},false);
     const report=()=>{
       if(!signalFamily||shownPredictions.has(impression))return;
-      if(shownPredictions.size>=250)shownPredictions.delete(shownPredictions.values().next().value);
-      shownPredictions.add(impression);
-      questions.forEach((questionText,index)=>log('predicted_question_shown',{questionText,index}));
+      if(shownPredictions.size>=250)shownPredictions.delete(shownPredictions.keys().next().value);
+      const impressionId=crypto.randomUUID();
+      shownPredictions.set(impression,impressionId);
+      questions.forEach((questionText,index)=>log('predicted_question_shown',{impressionId,questionText,index}));
     };
     for(const [index,questionText] of questions.entries()){
       const chip=document.createElement('button');chip.type='button';chip.textContent=questionText;
@@ -4864,7 +4867,7 @@ const proactiveJustificationDrafts = new Map();
       chip.onclick=async()=>{
         if(chip.disabled)return;
         chip.disabled=true;
-        if(signalFamily){report();log('predicted_question_clicked',{questionText,index});}
+        if(signalFamily){report();log('predicted_question_clicked',{impressionId:shownPredictions.get(impression),questionText,index});}
         try{
           if(manual)await submitQuestion({question:questionText,inputOrigin:'action_button',inputActionLabel:questionText});
           else await global.KnowledgeAssistant.askInTask(questionText,global.TaskSupport?.selectedQuestion||next.replyQuestionId,{inputOrigin:'action_button',inputActionLabel:questionText});

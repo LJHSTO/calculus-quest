@@ -69,11 +69,7 @@
   };
   function sandbox({items=[],stage=0,onStage=()=>{},onComplete=()=>{}}={}){
     const card=el('section',undefined,'task-support-panel guide-zhidi-sandbox');card.dataset.guideDemo='';
-    const steps=[
-      ['自主暂缓','请点击「我先自己试」，体验先独立思考、礼貌退回邀请','刚才两次结果不一样，要一起核对吗？'],
-      ['折叠与点拨后回题','请先点「先不演示，我自己算」确认授权由你掌控，再点「← 回到题目自己试」','比较两次输入变化后的输出差值'],
-      ['独立小题检验','请点击「用一道题独立检验」（检验时知点会自动安静收起）','用一道新题检验刚才的思路。']
-    ];
+    const steps=global.LearnerPreferences.onboardingSandbox;
     const mapped=()=>Object.fromEntries(items.flatMap(q=>{
       const value=operationValues[q.id]?.find(value=>q.options.some(option=>option.value===value));
       return value?[[q.id,value]]:[];

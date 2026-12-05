@@ -1,0 +1,418 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const { once } = require('node:events');
+const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { chromium, devices } = require('playwright-core');
+const initSql = require('sql.js');
+const instrument = require('../lib/assessments/regulation-transfer-r38');
+const previous = require('../lib/assessments/regulation-transfer-r37');
+const core = require('../app/shared/core-learning-task');
+const optionOrder = require('../lib/assessment-option-order');
+const exploration = require('../resources/open-maic/主动探索证据/exploration-model');
+const { deriveStudyProcessMetrics } = require('../lib/research/process-metrics');
+const { build } = require('../lib/three-arm-analysis');
+
+const root = path.join(__dirname, '..');
+const point = 'GH-01-K01', other = 'GH-01-K02';
+const forbidden = 'BATCH4_PRIVATE_MATH_RESPONSE_737';
+const baseTime = Date.now() - 3600000;
+const iso = offset => new Date(baseTime + offset).toISOString();
+const button = (host, name) => host.getByRole('button', { name, exact: true });
+const scenarioAnswers = {
+  pause_case: { evidenceChoice: 'independent_and_crowded', choice: 'change', configPlan: { D4: 'sidebar', D1: 'selective' }, verificationChoice: 'independent_and_visible', reason: '小林已有独立读图能力，把帮助移到右侧并留一次自查机会。', verification: '收起提示后独立读一张新图，同时查看图面空间。' },
+  impasse_case: { evidenceChoice: 'repeated_after_hint', choice: 'change', configPlan: { D3: 'guided', D6: 'adaptive' }, verificationChoice: 'independent_and_unstuck', reason: '简短提示后仍混淆，请用小步骤并保留追问入口。', verification: '用新题检查能否独立说明两侧趋近，并观察原来的卡点。' }
+};
+
+function scoreCases() {
+  assert.deepEqual(instrument.taskOrder, ['sensor', 'rule_evidence', 'pause_case', 'impasse_case']);
+  for (const id of instrument.taskOrder.slice(0, 2)) for (const phase of ['attempt', 'support', 'check', 'reflect']) {
+    assert.deepEqual(instrument.publicTask(id, phase), { ...previous.publicTask(id, phase), instrumentVersion: instrument.version });
+  }
+  assert.equal(previous.taskOrder.length, 3);
+  assert.throws(() => previous.normalizeSubmission('pause_case', scenarioAnswers.pause_case));
+  const events = Object.keys(scenarioAnswers).map(taskId => ({ type: 'scenario_saved', taskId }));
+  const assess = (pause, impasse) => instrument.automaticEvidence({ events, responses: {
+    pause_case: { ...scenarioAnswers.pause_case, ...pause }, impasse_case: { ...scenarioAnswers.impasse_case, ...impasse }
+  } });
+  assert.equal(assess().scenarioAutoScore, 12);
+  assert.deepEqual(assess({ evidenceChoice: 'first_error', configPlan: { D1: 'cautious', D5: 'ask' }, verificationChoice: 'reminder_count' },
+    { evidenceChoice: 'missed_check', configPlan: { D6: 'followup' }, verificationChoice: 'likes_explanation' }).scenarioBreakdown,
+  { pause_case: [1, 1, 1], impasse_case: [1, 1, 1] });
+  assert.equal(assess({ evidenceChoice: 'chart_type', choice: 'keep', verificationChoice: 'axis_titles' },
+    { evidenceChoice: 'lesson_topic', configPlan: { D4: 'inline' }, verificationChoice: 'plot_colors' }).scenarioAutoScore, 0);
+  assert.equal(instrument.automaticEvidence({ responses: scenarioAnswers, events: [] }).scenarioAutoScore, null);
+  for (const id of Object.keys(scenarioAnswers)) {
+    const task = instrument.publicTask(id);
+    for (const key of ['evidenceOptions', 'verificationOptions']) {
+      const orders = Array.from({ length: 12 }, (_, i) => optionOrder.orderedOptions({ id: `r38-fixture-${i}`, optionOrderRandomized: true }, `${id}-attempt-${key}`, task[key]).map(option => option.value).join(','));
+      assert.ok(new Set(orders).size > 2);
+    }
+  }
+}
+
+function fixtures() {
+  function event(offset, type, data, scope = point, source = 'test') {
+    return { id: randomUUID(), created_at: iso(offset), payload: { eventType: type, unitId: scope, source, data } };
+  }
+  function attempt(offset, output) {
+    const data = { core_scene_version: core.originalVersion, resource_id: `${point}:game`, knowledge_point_id: point,
+      scene_type: 'game', independent: false, attempt_id: randomUUID(), evidence_scope: 'openmaic_game_attempt',
+      feedback_version: 'openmaic-games-20261102-v1', parameters: { task: 'outputs', round: 0, values: [2, 5, output] }, privateResponse: forbidden };
+    assert.equal(core.verifyOriginalEvent(point, data, 'courseware_challenge_result').correct, output === 7);
+    return event(offset, 'courseware_challenge_result', data);
+  }
+  const cycle = { id: randomUUID(), generation: 1, scope: point, sceneType: 'game', profileRevision: 1, revision: 4,
+    status: 'closed', initiation: 'agent_initiated_confirmation', errorFocus: 'concept', rounds: 2, createdAt: iso(2000), updatedAt: iso(3200),
+    confirmedAt: iso(2200), inquiry: { response: 'step', responseAt: iso(2200), exposure: { at: iso(2100) }, boundary: true },
+    plan: { knowledgeScaffoldLevel: 'L2' }, offeredAt: iso(2250), exposure: { at: iso(2300) }, content: { message: forbidden },
+    checkResult: { correct: true, status: 'correct', at: iso(3200), checkId: 'check-fixture', prompt: forbidden, responseLabel: forbidden } };
+  const decline = { id: randomUUID(), generation: 1, scope: other, sceneType: 'slide', profileRevision: 2, revision: 3,
+    status: 'closed', initiation: 'agent_initiated_confirmation', errorFocus: 'dwell', rounds: 0, createdAt: iso(6000), updatedAt: iso(6200),
+    closeReason: 'student_declined', inquiry: { response: 'none', responseAt: iso(6200), exposure: { at: iso(6100) } } };
+  const predictions = [event(2350, 'predicted_question_shown', { impressionId: 'p1', signalFamily: 'task', index: 0 }),
+    event(2360, 'predicted_question_shown', { impressionId: 'p1', signalFamily: 'task', index: 1 }),
+    event(2410, 'predicted_question_clicked', { impressionId: 'p1', signalFamily: 'task', index: 1 }),
+    event(2420, 'predicted_question_clicked', { impressionId: 'p1', signalFamily: 'task', index: 1 }),
+    event(2440, 'predicted_question_shown', { impressionId: 'p2', signalFamily: 'reading', index: 0 })];
+  const probeData = { cycleId: cycle.id, round: 2 };
+  const events = [attempt(1000, 6), ...predictions, event(2500, 'counterexample_probe_triggered', probeData),
+    event(2700, 'counterexample_probe_completed', probeData), attempt(2800, 7)];
+  const quizResults = [[1500, point, 0], [6500, other, 1], [9000, other, 0]].map(([offset, scope, correct], i) => ({
+    id: randomUUID(), unit_id: `${scope}-formative`, question_id: `batch4-q${i}`, phase: 'formative', is_correct: correct, created_at: iso(offset)
+  }));
+  const configurations = [{ revision: 1, at: iso(0), window: 'common_baseline' },
+    { revision: 2, at: iso(5000), window: 'first_lesson_calibration' }, { revision: 3, at: iso(11000), window: 'final_review_configuration' }];
+  const records = [{ kind: 'review', slot: 'S1', document: { decision: 'keep', at: iso(8000) } }];
+  const cycles = [cycle, decline].map(c => ({ id: c.id, scope: c.scope, generation: c.generation, payload_json: JSON.stringify(c) }));
+  return { events, cycles, quizResults, configurations, records };
+}
+
+function verifyMetrics(actual) {
+  assert.deepEqual([actual.proactiveCtr.shown, actual.proactiveCtr.accepted, actual.proactiveCtr.rate], [2, 1, 0.5]);
+  assert.equal(actual.proactiveCtr.byErrorFocus.concept.rate, 1);
+  assert.equal(actual.proactiveCtr.byErrorFocus.dwell.declineRate, 1);
+  assert.equal(actual.proactiveCtr.byErrorFocus.enrichment.rate, null);
+  assert.deepEqual([actual.predictedQuestionCtr.shown, actual.predictedQuestionCtr.clicked, actual.predictedQuestionCtr.bySignalFamily.task.rate], [3, 1, 0.5]);
+  assert.deepEqual(actual.counterexampleProbeRate, { triggered: 1, completed: 1, rate: 1 });
+  assert.deepEqual(actual.helpResolutionTimeMs, { opportunities: 2, samples: 1, meanMs: 600, medianMs: 600 });
+  const [first, middle, final] = actual.postCalibrationGainScore;
+  assert.deepEqual([first.window, first.gainScore, first.interruptionDeclineRateDelta], ['first_lesson_calibration', 0.5, 1]);
+  assert.deepEqual([middle.window, middle.action, middle.gainScore], ['stage_review_configuration', 'keep', -1]);
+  assert.deepEqual([final.window, final.gainScore, final.post.attempts], ['final_review_configuration', null, 0]);
+}
+
+function metricsFixture() {
+  const data = fixtures();
+  verifyMetrics(deriveStudyProcessMetrics(data));
+  const reasoning = exploration.reasoningMetrics(data.events.map(row => ({ type: row.payload.eventType, data: row.payload.data, scope: row.payload.unitId })));
+  assert.equal(reasoning.predictedQuestionCtr.bySignalFamily.reading.rate, 0);
+  assert.equal(reasoning.counterexampleProbeRate.rate, 1);
+  const orphan = deriveStudyProcessMetrics({ events: data.events.filter(row => row.payload.eventType.endsWith('clicked') || row.payload.eventType.endsWith('completed')) });
+  assert.equal(orphan.predictedQuestionCtr.rate, null);
+  assert.equal(orphan.counterexampleProbeRate.completed, 0);
+}
+
+function directProcessFixture() {
+  const cases = [
+    { scope: point, id:'quiz-help', authority:'A1', candidate:'quiz_review', start:1000, accepted:1100, check:1300 },
+    { scope: other, id:'cue-help', authority:'A2', candidate:'mastery_enrichment', start:2000, accepted:2300, check:2700 },
+    { scope: other, id:'unseen', authority:'A1', candidate:'quiz_review', start:3000 }
+  ];
+  const decisions = cases.map(row => ({ id:row.id, scope_key:row.scope, candidate_kind:row.candidate }));
+  const interventions = cases.map(row => ({ id:row.id, decision_id:row.id, created_at:iso(row.start),
+    shown_at:row.accepted?iso(row.start):'', resolved_at:row.accepted?iso(row.accepted):'', resolution:row.accepted?'accepted':'',
+    presentation:JSON.stringify({authority:{level:row.authority}}) }));
+  const events = cases.filter(row => row.check).map(row => ({ created_at:iso(row.check), payload:{ source:'proactive_policy',
+    unitId:row.scope, eventType:'proactive_verification_submitted', data:{ decisionId:row.id, interventionId:row.id, isCorrect:true } } }));
+  const actual = deriveStudyProcessMetrics({decisions,interventions,events});
+  assert.equal(actual.proactiveCtr.shown, 1);
+  assert.equal(actual.proactiveCtr.byErrorFocus.review.accepted, 1);
+  assert.deepEqual(actual.helpResolutionTimeMs, { opportunities:2, samples:2, meanMs:300, medianMs:300 });
+  const action = fixtures().cycles[0];
+  action.payload_json = JSON.stringify({...JSON.parse(action.payload_json),inquiry:{decisionId:'quiz-help',response:'step',responseAt:iso(2200)}});
+  const linked = deriveStudyProcessMetrics({cycles:[action],decisions,interventions,events});
+  assert.equal(linked.proactiveCtr.shown, 1);
+  assert.equal(linked.proactiveCtr.byErrorFocus.concept.accepted, 1);
+}
+
+async function seed(file, actors, data) {
+  const SQL = await initSql();
+  const db = new SQL.Database(fs.readFileSync(file));
+  const pref = require('../app/shared/learner-preferences');
+  for (const actor of Object.values(actors)) {
+    const user = actor.participant.participantId;
+    db.run('DELETE FROM learner_preference_history WHERE user_id=?', [user]);
+    for (const config of data.configurations) {
+      const answers = pref.defaults();
+      answers.D1.value = 'selective'; answers.D6.value = 'adaptive';
+      const doc = { revision: config.revision, at: config.at, configurationWindow: { kind: config.window }, answers };
+      db.run('INSERT INTO learner_preference_history VALUES (?,?,?,?)', [randomUUID(), user, config.at, JSON.stringify(doc)]);
+    }
+    for (const { kind, slot, document } of data.records) db.run('INSERT INTO three_arm_records VALUES (?,?,?,?,?)', [randomUUID(), user, kind, slot, JSON.stringify(document)]);
+    const cycleIds = new Map(data.cycles.map(row => [row.id, randomUUID()]));
+    for (const row of data.events) {
+      const payload = structuredClone(row.payload);
+      if (payload.data.cycleId) payload.data.cycleId = cycleIds.get(payload.data.cycleId);
+      const {eventType, data: fields, unitId} = payload;
+      const clientReasoning = /^(predicted_question|counterexample_probe)/.test(eventType);
+      db.run('INSERT INTO events (id,user_id,type,payload,created_at) VALUES (?,?,?,?,?)', [randomUUID(), user, clientReasoning ? eventType : 'interaction', JSON.stringify(clientReasoning ? {unitId,...fields} : payload), row.created_at]);
+    }
+    for (const row of data.quizResults) db.run('INSERT INTO quiz_results (id,user_id,chapter_id,unit_id,question_id,phase,is_correct,response,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      [randomUUID(), user, 'V14-C1', row.unit_id, row.question_id, row.phase, row.is_correct, forbidden, row.created_at]);
+    for (const row of data.cycles) {
+      const cycle = { ...JSON.parse(row.payload_json), id: cycleIds.get(row.id) };
+      db.run('INSERT INTO learner_support_cycles VALUES (?,?,?,?,?,?,?,?,?)',
+        [cycle.id, user, row.scope, cycle.generation, cycle.status, cycle.revision, JSON.stringify(cycle), cycle.createdAt, cycle.updatedAt]);
+    }
+  }
+  fs.writeFileSync(file, Buffer.from(db.export()));
+  db.close();
+}
+
+async function regulationJourney(page, api, actor) {
+  const token = actor.token, runId = actor.participant.participantId;
+  const dialog = page.locator('#regulation-transfer-dialog[open]');
+  await button(dialog, '阅读任务说明').click();
+  await button(dialog, '我了解了，进入第一个任务').click();
+  const selected = (field, value) => dialog.locator(`input[name="reg-${field}"][value="${value}"]`).check();
+  const state = () => api('study/regulation', { token, arm: actor.arm });
+  const go = name => clickAndSave(page, dialog, name);
+  for (const [id, initial, evidence, independent, update] of [['sensor', 'B', 'A', 'C', 'B'], ['rule_evidence', 'B', 'D', 'D', 'A']]) {
+    assert.equal((await state()).taskId, id);
+    if (id === 'sensor') await dialog.locator('img').evaluate(img => img.decode());
+    await selected('initialAnswer', initial);
+    await selected('initialReason', evidence);
+    await go('保存，继续下一步');
+    if (id === 'rule_evidence') await go('实测编号 4');
+    await go('继续做一道新题');
+    await selected('checkAnswer', independent);
+    await go('保存，继续下一步');
+    const updateLabel = (await state()).task.decisions.find(option => option.value === update).label;
+    await go(updateLabel);
+    await dialog.locator('textarea').fill(id === 'sensor' ? '两侧分别趋向不同的数。' : '用新增的实测值比较两种预测。');
+    await go('保存，进入下一任务');
+  }
+  for (const id of ['pause_case', 'impasse_case']) {
+    const response = scenarioAnswers[id], session = await state();
+    assert.equal(session.taskId, id);
+    assert.doesNotMatch(JSON.stringify(session), /scenarioAutoScore|evidencePoints|automaticScoringRules/);
+    for (const key of ['evidenceOptions', 'verificationOptions']) {
+      const expected = optionOrder.orderedOptions({ id: runId, optionOrderRandomized: true }, `${id}-attempt-${key}`, instrument.publicTask(id)[key]);
+      assert.deepEqual(session.task[key], expected);
+    }
+    await api('study/regulation', { token, arm: actor.arm, status: 400, body: { action: 'next', runId, revision: session.revision, taskId: id, phase: session.phase, requestId: randomUUID(), answers: { ...response, verificationChoice: '' } } });
+    await selected('evidenceChoice', response.evidenceChoice);
+    await selected('choice', response.choice);
+    for (const [key, value] of Object.entries(response.configPlan)) {
+      const dim = session.task.dimensions.find(item => item.id === key);
+      await dialog.getByLabel(dim.label, { exact: true }).selectOption(value);
+    }
+    await dialog.getByPlaceholder('一句话补充你的考虑即可').nth(0).fill(response.reason);
+    await selected('verificationChoice', response.verificationChoice);
+    await dialog.getByPlaceholder('一句话补充你的考虑即可').nth(1).fill(response.verification);
+    await go('保存，进入下一任务');
+  }
+  await go('完成本次任务');
+  assert.equal((await state()).status, 'submitted');
+  const packet = await api(`admin/three-arm/regulation-rating?runId=${encodeURIComponent(runId)}`);
+  assert.equal(packet.automaticEvidence.scenarioAutoScore, 12);
+  assert.deepEqual(packet.automaticEvidence.scenarioBreakdown, { pause_case: [2,2,2], impasse_case: [2,2,2] });
+  assert.deepEqual(packet.automaticEvidence.behavior.sensor.scores, [2,2]);
+  assert.deepEqual(packet.automaticEvidence.behavior.rule_evidence.scores, [2,2]);
+  assert.equal(packet.rubric.length, 4);
+  assert.equal(Object.hasOwn(packet, 'arm'), false);
+  assert.deepEqual(packet.responses.impasse_case.configPlan, scenarioAnswers.impasse_case.configPlan);
+  assert.equal(packet.presentedOptionOrder['impasse_case:attempt'].verificationOptions.length, 3);
+  const scores = { sensor:[0,0,2], rule_evidence:[0,0,2], pause_case:[2,1,1], impasse_case:[2,2,1] };
+  for (const rater of [`r38_a_${actor.arm}`, `r38_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
+  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r38_adjudicator', confirmed:true, scores } });
+  assert.equal(final.behaviorScore, 12);
+  assert.equal(final.scenarioScore, 9);
+  assert.equal(final.automaticEvidence.scenarioAutoScore, 12);
+}
+
+async function clickAndSave(page, dialog, name) {
+  const [response] = await Promise.all([page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/study/regulation') && !['draft','visible'].includes(r.request().postDataJSON().action)), button(dialog, name).click()]);
+  assert.equal(response.status(), 200, await response.text());
+}
+
+async function browserJourney() {
+  const folder = fs.mkdtempSync(path.join(root, 'data/rehearsal/qa-causal-story-'));
+  const file = path.join(folder, 'isolated.db');
+  const portFinder = net.createServer().listen(0, '127.0.0.1');
+  await once(portFinder, 'listening');
+  const port = portFinder.address().port;
+  await new Promise(resolve => portFinder.close(resolve));
+  const base = `http://127.0.0.1:${port}/`, adminToken = randomUUID();
+  const env = { ...process.env, HOST: '127.0.0.1', BASE_PATH: '', NODE_ENV: 'development', LOCAL_REVIEW_MODE: 'true',
+    TEAM_TEST_CHANNEL: '', TEAM_TEST_PUBLIC_ORIGIN: '', LOCAL_ADMIN_AUTH_BYPASS:'true', DB_PATH: file, ADMIN_TOKEN: adminToken, MAIN_LEARNING_PROTOCOL_FILE: '',
+    LLM_PROVIDER: 'mock', GRADING_LLM_PROVIDER: 'mock', ASSESSMENT_LLM_ENABLED: 'false',
+    PROACTIVE_POLICY_MODE: 'active', PROACTIVE_EXPERIMENT_ID: 'batch4-isolated', PROACTIVE_EXPERIMENT_CHAPTER_ID: 'V14-C1',
+    PROACTIVE_PARTICIPATION_MODE: 'implicit-pilot', PROACTIVE_ASSIGNMENT_SALT: 'batch4', PROACTIVE_EXPERIMENT_ARMS: 'treatment_full',
+    PROACTIVE_DISPLAY_ARMS: 'treatment_full', PROACTIVE_ADAPTER_VERSION: 'functions-limits-adapter-r37', RESEARCH_CONTROLS_ENABLED: 'true', RESEARCH_CONTROLS_DEMO: 'true' };
+  let child, browser, diagnostics = '';
+  async function start() {
+    child = spawn(process.execPath, ['server.js', String(port)], { cwd: root, env, stdio: ['ignore','ignore','pipe'] });
+    child.stderr.on('data', chunk => diagnostics += chunk);
+    for (let i = 0; i < 150; i++) {
+      if (await fetch(base + 'api/health').then(res => res.ok).catch(() => false)) return;
+      assert.equal(child.exitCode, null, diagnostics);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw Error('Isolated server failed to start');
+  }
+  async function stop() {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const done = once(child, 'exit'); child.kill(); await done;
+  }
+  async function api(route, { token = adminToken, arm = 'B', body, status = 200 } = {}) {
+    const response = await fetch(base + 'api/' + route, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`,
+      'X-Study-Arm': arm, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    const result = await response.json();
+    assert.equal(response.status, status, `${route} ${JSON.stringify(result).slice(0, 400)}`);
+    return result.data ?? result;
+  }
+  const errors = [];
+  const actors = {};
+  async function learner(actor, mobile) {
+    const opts = mobile ? devices['iPhone 13'] : { viewport: { width: 1440, height: 940 } };
+    const page = await browser.newPage(opts);
+    page.setDefaultTimeout(12000);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(({ arm, round }) => sessionStorage.setItem(`teacher-rehearsal-round:${arm}`, round), actor);
+    assert.equal((await page.goto(base + '?study=' + actor.arm)).status(), 200);
+    return page;
+  }
+  async function destination(page, value) {
+    await page.getByLabel('体验环节').selectOption(value);
+    await button(page, '进入环节').click();
+  }
+  try {
+    await start();
+    for (const arm of ['A','B','C']) {
+      const round = randomUUID(), actor = await api('rehearsal/start', { arm, body: { arm, round } });
+      assert.equal(actor.participant.study.regulationVersion, instrument.version);
+      actors[arm] = { ...actor, arm, round };
+      await api('study/state', { token: actor.token, arm });
+    }
+    await stop();
+    await seed(file, actors, fixtures());
+    await start();
+    browser = await chromium.launch({ channel: 'chrome' });
+    for (const [arm, mobile] of [['B',false],['B',true],['A',false],['C',true]]) {
+      const actor = actors[arm], page = await learner(actor, mobile);
+      await destination(page, 'review-mid');
+      const modal = page.locator('.study-review-dialog[open]');
+      await modal.waitFor();
+      const review = await api('study/review', { arm, token: actor.token });
+      assert.doesNotMatch(JSON.stringify(review), new RegExp(forbidden));
+      const card = modal.locator('.study-causal-story-card');
+      if (arm === 'B') {
+        await card.waitFor();
+        assert.equal(await card.locator('p').count(), 3);
+        assert.match(await card.innerText(), /核心互动.*概念核对/);
+        assert.match(await card.innerText(), /留步自查.*任务旁并排.*先询问.*接受.*关键线索.*追问了 1 次/s);
+        assert.match(await card.innerText(), /独立答对了.*下次遇到类似卡点/);
+        assert.equal(await card.evaluate(node => getComputedStyle(node).borderLeftWidth), '3px');
+        assert.equal(await card.evaluate(node => node.scrollWidth <= node.clientWidth+1), true);
+        await modal.locator('.help-experience-list button').nth(1).click();
+        assert.match(await card.innerText(), /同一页讲义.*选择先回题自己试.*暂无独立作答记录/s);
+        assert.doesNotMatch(await modal.innerText(), new RegExp(forbidden));
+      } else {
+        await modal.locator('.study-unlinked-grid').waitFor();
+        assert.equal(await card.count(), 0);
+        assert.equal(review.phases, undefined);
+        assert.equal(review.causalStoryCards, undefined);
+      }
+      await page.close();
+    }
+    for (const [arm, mobile] of [['B',false], ['C',true]]) {
+      const actor = actors[arm], page = await learner(actor, mobile);
+      console.log(`Checking r38 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
+      await destination(page, 'regulation');
+      await regulationJourney(page, api, actor);
+      await page.close();
+    }
+    const catalog = await api('course/flow-test-materials');
+    assert.equal(catalog.regulationVersion, instrument.version);
+    assert.deepEqual(catalog.sections.find(item => item.id === 'regulation').items.map(item => item.id), instrument.taskOrder);
+    for (const mobile of [false,true]) {
+      const opts = mobile ? devices['iPhone 13'] : { viewport:{ width:1440, height:940 } };
+      const flow = await browser.newPage(opts);
+      flow.on('pageerror', error => errors.push(error.message));
+      assert.equal((await flow.goto(base + 'flow-test')).status(), 200);
+      for (const id of instrument.taskOrder) {
+        const item = flow.locator(`[data-key="regulation:${id}"]`);
+        await item.locator('summary').click();
+        await item.locator('.item-body').waitFor();
+      }
+      assert.match(await flow.locator('#section-regulation').innerText(), /关键证据|哪条记录最能说明/);
+      assert.match(await flow.locator('#section-regulation').innerText(), /客观计分规则/);
+      assert.equal(await flow.locator('#section-onboarding-sandbox details').count(), 3);
+      for (const id of ['D1','D6']) {
+        const item = flow.locator(`[data-key="common-introduction:${id}"]`);
+        await item.locator('summary').click();
+        await item.locator('.item-body').waitFor();
+      }
+      assert.match(await flow.locator('#section-common-introduction').innerText(), /及时提醒[\s\S]*留步自查[\s\S]*深度留白[\s\S]*点到即止[\s\S]*按需追问[\s\S]*分步到底/);
+      await flow.close();
+    }
+    const exportData = await api('admin/three-arm/export?mode=preview');
+    const b = actors.B.participant.participantId;
+    verifyMetrics(exportData.processMetrics.find(row => row.runId === b));
+    const analysis = await api('admin/three-arm/analysis?mode=preview');
+    const participant = analysis.participants.find(row => row.runId === b);
+    verifyMetrics(participant);
+    const replay = build({ ...exportData, processMetrics: undefined }, { mode:'preview' });
+    verifyMetrics(replay.participants.find(row => row.runId === b));
+    assert.equal(participant.scenarioAutoScore, 12);
+    assert.equal(participant.scenarioScore, 9);
+    assert.equal(participant.bArmTrajectory.length, 4);
+    assert.equal(analysis.participants.find(row => row.arm === 'C').bArmTrajectory.length, 0);
+    for (const mobile of [false,true]) {
+      const admin = await browser.newPage(mobile ? devices['iPhone 13'] : { viewport:{ width:1440, height:940 } });
+      admin.on('pageerror', error => errors.push(error.message));
+      assert.equal((await admin.goto(base + 'three-arm-admin')).status(), 200);
+      const metrics = button(admin, '研究指标与缺失分析');
+      if (await admin.locator('#study-admin-token').isVisible()) {
+        await admin.locator('#study-admin-token').fill(adminToken);
+        await admin.locator('#study-admin-enter').click();
+      }
+      await metrics.click();
+      await admin.getByLabel('分析数据来源').selectOption('preview');
+      const process = admin.locator('#study-process-metrics');
+      const expanded = process.locator('details').filter({ hasText: `${b.slice(-8)} · B 组` });
+      await expanded.locator('summary').click();
+      const text = await expanded.innerText();
+      assert.match(text, /CTR.*50\.0%[\s\S]*Time-to-Solution.*0\.60 秒[\s\S]*客观分 12.*人工冻结分 9[\s\S]*Gain Score[\s\S]*B 组配置轨迹/);
+      assert.doesNotMatch(text, /\b(?:null|undefined)\b/);
+      await admin.close();
+    }
+    assert.deepEqual(errors, []);
+    const intervention=process.argv.find(arg=>arg==='--intervention-regression'||arg.startsWith('--intervention-regression='));
+    if (intervention) {
+      const cases=intervention.split('=')[1]?.split(',')||[];
+      const exit = await once(spawn(process.execPath, ['ops/test-intervention-panel-replies.cjs', ...cases], {
+        cwd: root, stdio:'inherit', env:{ ...env, ZHIDI_LOCAL_URL:base }
+      }), 'exit');
+      assert.equal(exit[0], 0);
+    }
+  } catch (error) {
+    if (diagnostics) console.error(diagnostics);
+    throw error;
+  } finally {
+    await browser?.close();
+    await stop();
+    fs.rmSync(folder, { recursive:true, force:true });
+  }
+}
+
+(async () => {
+  scoreCases(); metricsFixture(); directProcessFixture(); await browserJourney();
+  console.log('PASS Batch 4: B-only causal stories, r38 learner/rater/export flow, process metrics, desktop and mobile');
+})().catch(error => { console.error(error); process.exitCode = 1; });

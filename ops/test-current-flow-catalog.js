@@ -19,7 +19,7 @@ const previous=structuredClone(require('../lib/assessments/three-arm-measures-r4
 previous.find(q=>q.id==='mc_linked_review').options[1]='页面分开列出了基础记录（如答题对错、设置或帮助次数），由我自己对照回想，没有把它们串联起来';
 assert.deepEqual(instrument.surveys,previous,'r45只更新分开记录的识别选项');
 for(const q of section('core-activities'))assert(q.reviewKnowledge&&q.reviewChapter&&q.question.includes('选做挑战'),q.id);
-for(const [id,count] of [['form-x',8],['form-y',8],['formative',12],['retention',6],['transfer',3],['baseline-survey',17],['final-survey',27],['midpoint-survey',1],['followup-survey',9],['regulation',3]])assert.equal(section(id).length,count,id);
+for(const [id,count] of [['form-x',8],['form-y',8],['formative',12],['retention',6],['transfer',3],['baseline-survey',17],['final-survey',27],['midpoint-survey',1],['followup-survey',9],['regulation',4],['onboarding-sandbox',3]])assert.equal(section(id).length,count,id);
 assert.equal(section('form-x').reduce((n,q)=>n+q.points,0),10);
 for(const q of [...section('form-x'),...section('form-y'),...section('formative'),...section('retention'),...section('transfer'),...section('support-checks'),...section('targeted-checks')]){
   assert(q.reviewKnowledge&&q.reviewChapter,`题目需要章节和知识点：${q.id}`);

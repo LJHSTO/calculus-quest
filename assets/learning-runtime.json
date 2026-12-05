@@ -1,7 +1,7 @@
 {
   "sourceLineEndings": "lf",
-  "version": "52fa4c9957866f7c2779",
-  "indexSha256": "b2f8908db1cc8e4587bf25b7a5bb85cebfcc03374c7dc65416f8c6d5425cb560",
+  "version": "92243b561758956b04bf",
+  "indexSha256": "063689dc000f6eefc2050133d2f78ac40d918b1ee1a3fd319e1bd57c9c3189fb",
   "scripts": [
     {
       "tag": "<script src=\"app/main/request-coalescing.js?v=20260917\"></script>",
@@ -221,7 +221,7 @@
     {
       "tag": "<script src=\"app/main/knowledge-assistant.js?v=20261014-visible-v1-batch2\"></script>",
       "file": "app/main/knowledge-assistant.js",
-      "sha256": "a009e084151dad1dba8ce649eeb54ecad42eeaa05ea6bdafc4ab9f3da44c08de"
+      "sha256": "12a34deddbcbe24103bc967f8ca639e3ee25d3d11fbb1be2cdd18057bfe0a0e8"
     },
     {
       "tag": "<script src=\"app/main/openmaic-slide.js?v=20260909-loading-v2\"></script>",
@@ -229,9 +229,9 @@
       "sha256": "4f3b2f950b656a6310bbd99e7e2e617ce94adc33a8cd8fe8d5b6f529a4ff1015"
     },
     {
-      "tag": "<script src=\"app/main/workspace-guide.js?v=20261104\"></script>",
+      "tag": "<script src=\"app/main/workspace-guide.js?v=20261205-batch4\"></script>",
       "file": "app/main/workspace-guide.js",
-      "sha256": "0b0e689a4247682cd0d2efe914db896bf72983a00371bcd9c3a452dbaefb821c"
+      "sha256": "ccdf43ad40ceb654b3c18756737fafa9876726f70cddc571a644cc18a21bec14"
     },
     {
       "tag": "<script src=\"app/main/learning-workspace.js?v=20261014-workspace-v6-batch2\"></script>",
@@ -261,12 +261,12 @@
     {
       "tag": "<script src=\"app/main/support-cycle.js?v=20261021-multi-goal-batch2\"></script>",
       "file": "app/main/support-cycle.js",
-      "sha256": "fba893bcf399f1cbeb885a96863c5c26c6dc5aad8f4ed419327833e0103136b9"
+      "sha256": "f353d27a8212d73e36b7b3c57185261126f765a55b003733b7d0bd4e144ed904"
     },
     {
       "tag": "<script src=\"app/shared/learner-preferences.js?v=20261024\"></script>",
       "file": "app/shared/learner-preferences.js",
-      "sha256": "16a0c395cd8ba524819100206a309c5bc2e9bf7168d8de4d3496a27551672501"
+      "sha256": "19a57743061924ac4f594302cce80953870b6f69a8c52749003fafe45b53dc0a"
     },
     {
       "tag": "<script src=\"app/shared/study-stages.js?v=20261031\"></script>",
@@ -284,19 +284,19 @@
       "sha256": "8d86112f16e265df0fa48bfc1817464136d58fa745b0d81b113b89b61338b1ac"
     },
     {
-      "tag": "<script src=\"app/shared/review-evidence.js?v=20261117\"></script>",
+      "tag": "<script src=\"app/shared/review-evidence.js?v=20261205-batch4\"></script>",
       "file": "app/shared/review-evidence.js",
-      "sha256": "38a297b60a39eec3eb0989d8c793f7481285b48462121f0d4586c94530b8721b"
+      "sha256": "d9b54cc267eef4976c479c897a7348238f0e999c845547694ced494ff4bd3c80"
     },
     {
-      "tag": "<script src=\"app/main/three-arm-study.js?v=20261031\"></script>",
+      "tag": "<script src=\"app/main/three-arm-study.js?v=20261205-batch4\"></script>",
       "file": "app/main/three-arm-study.js",
-      "sha256": "dd869e900009b82ac9b23d832e671fdcba33c437510ec52b446aca17695f8d8a"
+      "sha256": "fbc9639b67eb7d1e59f17b3b7f7f1228af252bfc0a3afccc3483158358dc12ad"
     },
     {
-      "tag": "<script src=\"app/main/regulation-transfer.js?v=r11\"></script>",
+      "tag": "<script src=\"app/main/regulation-transfer.js?v=20261205-batch4\"></script>",
       "file": "app/main/regulation-transfer.js",
-      "sha256": "e316fb3f7157efa3db9d154c0901dba3616a7feaaa6b67d6098d4e7f6c7fdbfe"
+      "sha256": "ae1cd303f97057e22a853e426d4ec7c0dbb969639aff8f38bb0bbb80cf0cc238"
     },
     {
       "tag": "<script src=\"app/main/learner-setup.js?v=20261024\"></script>",
@@ -321,7 +321,7 @@
   ],
   "styles": [
     {
-      "tag": "<link rel=\"stylesheet\" href=\"styles.css?v=calm-academic\" />",
+      "tag": "<link rel=\"stylesheet\" href=\"styles.css?v=20261205-batch4\" />",
       "file": "styles.css"
     },
     {
@@ -329,7 +329,7 @@
       "file": "app/main/knowledge-assistant.css"
     },
     {
-      "tag": "<link rel=\"stylesheet\" href=\"app/main/pilot-study.css?v=20261022\" />",
+      "tag": "<link rel=\"stylesheet\" href=\"app/main/pilot-study.css?v=20261205-batch4\" />",
       "file": "app/main/pilot-study.css"
     },
     {
@@ -385,7 +385,7 @@
       "file": "app/main/rehearsal.css"
     }
   ],
-  "styleVersion": "ca7b7811925bd58e383c",
+  "styleVersion": "131ae9c949c234913dbf",
   "styleSources": [
     {
       "file": "styles.css",
@@ -397,7 +397,7 @@
     },
     {
       "file": "app/main/pilot-study.css",
-      "sha256": "266512d7e05b34c3f632a857ab285a684bc531375edd9d2dc5b1e9a9c25386e7"
+      "sha256": "875c078f0cb45661faef66cc6303adaf402b039e3c6687c4080c0978c90a2147"
     },
     {
       "file": "app/main/learner-setup.css",
