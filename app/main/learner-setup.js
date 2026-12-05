@@ -77,7 +77,7 @@
   }
   async function show(){if(!dialog){dialog=el('dialog');dialog.id='learner-setup';dialog.setAttribute('aria-labelledby','learner-setup-title');dialog.addEventListener('cancel',handleCancel);dialog.addEventListener('close',()=>{if(!dialog.open&&configurationClock?.shown)stopConfigurationTiming();});}
     const host=document.fullscreenElement||document.body;if(dialog.parentElement!==host)host.append(dialog);
-    lastFocus=document.activeElement;draw();if(!dialog.open)dialog.showModal();if(configurationClock&&['fixed','preferences'].includes(mode))configurationClock.shown=true;dialog.querySelector('h2')?.focus();}
+    lastFocus=document.activeElement;draw();if(!dialog.open)dialog.showModal();global.Rehearsal?.trackStage(dialog,'settings');if(configurationClock&&['fixed','preferences'].includes(mode))configurationClock.shown=true;dialog.querySelector('h2')?.focus();}
   function leave(){savePreferenceDraft();dialog.close();if((preparation?.required&&preparation.stage!=='ready'||pilot?.enrollment?.status==='active'&&pilot.enrollment.stage!=='ready')&&typeof switchView==='function')switchView('home');lastFocus?.focus?.();}
   async function open(isCurrent=()=>true){message='';
     // Persist the unit currently on screen before asking the server for its edit
@@ -236,13 +236,13 @@
     for(const d of C.dimensions){const row=el('section');row.dataset.dimension=d.id;row.append(el('h3',d.short),el('strong',d.options.find(o=>o[0]===values?.[d.id]?.value)?.[1]||'未记录'),el('p',behavior.find(([id])=>id===d.id)?.[1]||''));list.append(row);}parent.append(list);
   }
   function drawOrientation(){
-    header('先认识知点怎样帮助你','功能介绍与操作确认');
+    header('知点（AI 学习伙伴）','功能介绍与操作确认');
     const body=el('div');body.className='learner-setup-body';
-    body.append(el('p','知点是这个网站里的 AI 学习伙伴。学习时可以点击“知点”主动提问；有困难线索时，它也可能按设置提供帮助。'),el('p','下面六项说明帮助如何工作。这里先了解功能，不要求你判断哪种设置最好。'));
+    body.append(el('p','学习时可以点击“知点”主动提问。知点也会按设置提供帮助。'),el('p','下面六项介绍知点的帮助方式。'));
     const cards=el('div');cards.className='learner-function-guide';
     const introduction=orientation.introduction?.length?orientation.introduction.map(item=>[item.id,item.label,item.meaning,item.example]):functionGuide;
     for(const [id,title,meaning,example]of introduction){const card=el('section');card.dataset.functionDimension=id;card.append(el('h3',title),el('strong',meaning),el('p',example));cards.append(card);}body.append(cards);
-    const actions=el('aside');actions.className='learner-orientation-actions';actions.append(el('strong','你始终可以主动决定'),el('p','需要帮助时，点击“知点”提出问题。想先自己试时，点击“结束这轮帮助”，再回到课件。帮助不会替你提交答案，也不会改变测验评分。'));body.append(actions);
+    const actions=el('aside');actions.className='learner-orientation-actions';actions.append(el('strong','你始终可以主动决定'),el('p','需要帮助时，点击“知点”提出问题。想先自己试时，点击“结束本轮帮助”，再回到课件。帮助不会替你提交答案，也不会改变测验评分。'));body.append(actions);
     body.append(el('h3','确认一下操作方法'),el('p','这两题用来熟悉操作。答错可以看说明再试。'));
     for(const q of orientation.items){const field=el('fieldset');field.className='learner-orientation-check';field.dataset.orientationItem=q.id;field.append(el('legend',q.prompt||q.text));
       radioGroup(field,'orientation-'+q.id,q.options.map(o=>[o.value,o.label]),orientationAnswers[q.id],value=>{orientationAnswers[q.id]=value;try{localStorage.setItem(orientationDraftKey(),JSON.stringify(orientationAnswers));}catch{}});

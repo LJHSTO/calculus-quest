@@ -366,7 +366,7 @@ async function main(){
     assert.equal(await launcher.getAttribute('data-dock-revealed'),'true');
     assert(await launcher.evaluate(n=>n.getBoundingClientRect().right<=1442));
     sameRect(pinnedBeforeOffer,await launcher.boundingBox(),'Accepted help may not relocate manually docked companion',['y','width','height']);
-    const endHelp=page.getByRole('button',{name:'结束本次讨论',exact:true}).first();
+    const endHelp=page.getByRole('button',{name:'结束本轮帮助',exact:true}).first();
     if(!await endHelp.isVisible())await launcher.click();
     await endHelp.click();
     await page.waitForFunction(()=>!SupportCycleUI.active(KnowledgeAssistant.designSpaceSnapshot().supportCycle));

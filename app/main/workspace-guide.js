@@ -81,17 +81,17 @@
       const offered=phase==='invite'||phase==='collapsed'&&resumePhase==='invite';
       mascot.dataset.companionState=offered?'offer':phase==='check'?'paused':'active';
       badge.textContent=offered?'新建议':'知点';
-      mascot.disabled=phase==='check';mascot.setAttribute('aria-label',phase==='check'?'独立检验中':phase==='collapsed'?'展开知点建议':'收起知点建议');mascot.setAttribute('aria-expanded',String(phase!=='collapsed'&&phase!=='check'));
+      mascot.disabled=phase==='check';mascot.setAttribute('aria-label',phase==='check'?'独立检验中':phase==='collapsed'?'展开知点建议':'先收起 ▾');mascot.setAttribute('aria-expanded',String(phase!=='collapsed'&&phase!=='check'));
       if(phase==='collapsed'){copy.textContent='建议已收起。';below.textContent='再次点知点，就能回到刚才的建议。';return;}
       if(phase==='invite'){copy.textContent='刚才的两次结果不一样，要一起核对吗？';actions.append(button('请知点点拨一下',()=>render('help')),button('我先自己试',()=>render('declined')));below.textContent='你可以接受，也可以先自己尝试。';}
-      if(phase==='help'){copy.textContent='把刚才两次操作的结果放在一起比较，找出发生变化的地方。';actions.append(button('回到题目自己试',()=>render('try')),button('结束本次讨论',()=>render('declined')));below.textContent='看完提示，回课件做一做。';}
-      if(phase==='try'){copy.textContent='操作完了？可以试一道新的小题，检查自己是否弄懂。';actions.append(button('用一道题独立检验',()=>render('check')),button('结束本次讨论',()=>render('declined')));below.textContent='仍有问题时，可以回来继续和知点讨论。';}
+      if(phase==='help'){copy.textContent='把刚才两次操作的结果放在一起比较，找出发生变化的地方。';actions.append(button('回到题目自己试',()=>render('try')),button('结束本轮帮助',()=>render('declined')));below.textContent='看完提示，回课件做一做。';}
+      if(phase==='try'){copy.textContent='操作完了？可以试一道新的小题，检查自己是否弄懂。';actions.append(button('用一道题独立检验',()=>render('check')),button('结束本轮帮助',()=>render('declined')));below.textContent='仍有问题时，可以回来继续和知点讨论。';}
       if(phase==='check'){copy.textContent='请自己作答。';actions.append(button('返回演示',()=>render('invite')));below.textContent='独立检验时知点暂时收起，提交后可以继续学习。';}
       if(phase==='declined'){copy.textContent='你可以继续学习。';actions.append(button('重新看看演示',()=>render('invite')));below.textContent='下次需要帮助时，随时点击知点。';}
     }
     demo.append(identityLine,copy,actions,below);render('invite');
     const notes=el('ul',undefined,'guide-help-points');
-    for(const message of ['帮助会显示在题目旁或右侧助教栏。','演示、计算和额外挑战开始前会先询问你。','准备继续时，可以回到课件接着做。'])notes.append(el('li',message));
+    for(const message of ['帮助会显示在题目旁或右侧知点栏。','演示、计算和额外挑战开始前会先询问你。','准备继续时，可以回到课件接着做。'])notes.append(el('li',message));
     demo.append(notes);
     return demo;
   }
@@ -181,7 +181,7 @@
     };
     panel.querySelector('[data-guide-back]').onclick=()=>{if(!saving&&step){step--;draw();}};
     const pause=panel.querySelector('[data-guide-pause]');pause.textContent=requiredTour?'保存并退出学习':'关闭';pause.onclick=()=>{const required=requiredTour;if(saving)return;close(false);if(required&&typeof switchView==='function')switchView('home');};
-    document.body.classList.add('operation-guide-active');panel.showModal();draw();
+    document.body.classList.add('operation-guide-active');panel.showModal();global.Rehearsal?.trackStage(panel,'guide');draw();
     log('started',{required,unitId:typeof currentUnitId==='string'?currentUnitId:''});
     return new Promise(resolve=>finish=resolve);
   }

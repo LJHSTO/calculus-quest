@@ -74,7 +74,7 @@ async function main(){
       return p.evaluate(()=>{const s=KnowledgeAssistant.designSpaceSnapshot();return {decisionId:s.offer.decisionId,kind:s.offer.kind,cycle:s.supportCycle?.status||null}});
     }
     async function closeCue(p,cue){
-      const close=p.getByRole('button',{name:'收起这条提示',exact:true}).filter({visible:true}).first();
+      const close=p.getByRole('button',{name:'结束本轮帮助',exact:true}).filter({visible:true}).first();
       if(!await close.count()){const floating=p.locator('#zhidi-floating-companion:visible');if(await floating.count())await floating.click();}
       await close.waitFor({state:'visible'});
       const closeResponse=p.waitForResponse(r=>r.url().endsWith(`/api/learning/proactive/${cue.decisionId}/resolution`)&&r.request().postDataJSON()?.resolution==='cue_closed');

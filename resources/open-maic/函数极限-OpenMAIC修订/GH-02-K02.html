@@ -6,13 +6,13 @@
     <title>诊断挑战：改点值能修好这个跳跃吗</title>
     <style>
         :root {
-            --primary: #4a90e2;
-            --secondary: #f39c12;
-            --success: #2ecc71;
-            --danger: #e74c3c;
-            --bg: #f0f4f8;
-            --card: #ffffff;
-            --text: #2c3e50;
+            --primary: var(--cq-primary);
+            --secondary: var(--cq-warn);
+            --success: var(--cq-success);
+            --danger: var(--cq-danger);
+            --bg: var(--cq-bg);
+            --card: var(--cq-surface);
+            --text: var(--cq-ink);
         }
 
         body {
@@ -50,7 +50,7 @@
 
         /* UI Elements */
         h1 { font-size: 1.5rem; margin: 0 0 8px 0; color: var(--primary); }
-        p { line-height: 1.6; color: #666; }
+        p { line-height: 1.6; color: var(--cq-muted); }
 
         .btn {
             background: var(--primary);
@@ -65,7 +65,7 @@
             width: 100%;
         }
 
-        .btn:hover { background: #357abd; transform: translateY(-2px); }
+        .btn:hover { background: var(--cq-primary-hover); transform: translateY(-2px); }
         .btn:active { transform: translateY(0); }
 
         .btn-secondary { background: #95a5a6; }
@@ -73,8 +73,8 @@
 
         /* Graph Area */
         .graph-container {
-            background: #f9f9f9;
-            border: 2px solid #eee;
+            background: var(--cq-bg);
+            border: 2px solid var(--cq-border);
             border-radius: 12px;
             height: 200px;
             position: relative;
@@ -92,7 +92,7 @@
 
         input[type="number"] {
             padding: 10px;
-            border: 2px solid #ddd;
+            border: 2px solid var(--cq-border);
             border-radius: 8px;
             font-size: 1.1rem;
             width: 100%;
@@ -102,7 +102,7 @@
 
         /* Data Display */
         .data-card {
-            background: #eef2f7;
+            background: var(--cq-surface-subtle);
             padding: 12px;
             border-radius: 8px;
             font-family: monospace;
@@ -118,16 +118,16 @@
         }
 
         .option {
-            background: #f8f9fa;
-            border: 2px solid #ddd;
+            background: var(--cq-bg);
+            border: 2px solid var(--cq-border);
             padding: 12px;
             border-radius: 10px;
             cursor: pointer;
             transition: all 0.2s;
         }
 
-        .option:hover { border-color: var(--primary); background: #f0f7ff; }
-        .option.selected { border-color: var(--primary); background: #e3f2fd; }
+        .option:hover { border-color: var(--primary); background: var(--cq-primary-soft); }
+        .option.selected { border-color: var(--primary); background: var(--cq-primary-soft); }
 
         /* Feedback */
         .feedback {
@@ -136,14 +136,14 @@
             font-size: 0.9rem;
             display: none;
         }
-        .feedback.error { background: #fff5f5; color: var(--danger); border: 1px solid #ffcccc; display: block; }
-        .feedback.success { background: #f0fff4; color: var(--success); border: 1px solid #ccffcc; display: block; }
+        .feedback.error { background: var(--cq-danger-soft); color: var(--danger); border: 1px solid #ffcccc; display: block; }
+        .feedback.success { background: var(--cq-success-soft); color: var(--success); border: 1px solid #ccffcc; display: block; }
 
         /* Progress Bar */
         .progress-container {
             width: 100%;
             height: 6px;
-            background: #eee;
+            background: var(--cq-border);
             position: absolute;
             top: 0;
             left: 0;
@@ -245,7 +245,7 @@ document.addEventListener("DOMContentLoaded", function() {
   document.addEventListener('click',e=>{ const b=e.target.closest?.('button'); if(b && (b.id==='hint-btn'||b.id==='btn-hint'||/showHint\s*\(/.test(b.getAttribute('onclick')||'')||/^(提示|查看提示|显示提示|提示一下|💡\s*提示)$/.test(b.textContent.trim()))) CQ.hint(); },true);
 })();
 </script>
-<script>window.alert=function(message){let n=document.getElementById('cq-notice');if(!n){n=document.createElement('aside');n.id='cq-notice';n.setAttribute('role','status');n.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;max-width:90vw;background:#fff;color:#172f37;border:2px solid #537d78;border-radius:12px;padding:14px 18px;box-shadow:0 6px 22px #0002;display:flex;gap:12px;align-items:center';n.innerHTML='<span></span><button type="button" aria-label="关闭提示">关闭</button>';n.querySelector('button').onclick=()=>n.remove();document.body.append(n);}n.querySelector('span').textContent=message;};</script><script type="application/json" id="openmaic-semantic-contract" data-openmaic-semantic-contract="1">{"schema_version":"openmaic.semantic-contract.v1","contract_revision":"functions-limits-integrated-r10-20261106","course_version":"functions-limits-integrated-r10-20261106","chapter_id":"V14-C1","chapter_title":"函数与极限","module_id":"GH-02","module_title":"极限与连续：直觉探索","knowledge_point_id":"GH-02-K02","concept_tag":"图像上的左右极限","scene_type":"game","resource_id":"GH-02-K02:game","resource_title":"诊断挑战：改点值能修好这个跳跃吗","learning_objective":"分别使用两侧规则，先检查各侧有限趋近，再比较共同值；区分跳跃、无界与不收敛。","misconception":"左右说的是输入从哪侧靠近；比较的是两侧输出趋近的值。","observable_evidence":"先诊断为什么只改点值不能改变跳跃。第二轮分别记录左右极限和原点值，只判断共同极限，不提前做下一知识点的连续修复。","evidence_events":["scene_entered","scene_completed","attempt_submitted","challenge_result","independent_check_completed"],"capabilities":{"widget_type":"game","controls":["number","select","button"],"reports_attempt":true,"reports_challenge":true,"reports_hint":false,"reports_reset":false,"judges_correctness":false,"requires_webgl":false,"requires_network":false,"keeps_local_state":false},"safe_entry_points":{"open_at_start":true,"deep_link_supported":false,"resume_supported":false,"reentry_after_help":"restart_scene"},"assessment_restrictions":{"independent_evidence_allowed":false,"independent_requires":"该场景不判定对错，不能作为独立掌握证据","counts_toward_mastery":false,"mastery_source":"platform_verification_items"},"completion_semantics":{"success_requires":"由关卡真实判定函数产生 is_correct=true，不能由点击次数或打开页面代替","independent_requires":"游戏结果只作辅助行为记录，independent=false；掌握度必须使用平台独立验证题","failure_is_evidence":true},"independent_evidence_allowed":false}</script><link rel="stylesheet" href="课件布局.css"><style>.r8-figure{display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;width:0;height:100%;margin:0;overflow:hidden}.r8-figure.r8-column{width:100%;height:0}
+<script type="application/json" id="openmaic-semantic-contract" data-openmaic-semantic-contract="1">{"schema_version":"openmaic.semantic-contract.v1","contract_revision":"functions-limits-integrated-r10-20261106","course_version":"functions-limits-integrated-r10-20261106","chapter_id":"V14-C1","chapter_title":"函数与极限","module_id":"GH-02","module_title":"极限与连续：直觉探索","knowledge_point_id":"GH-02-K02","concept_tag":"图像上的左右极限","scene_type":"game","resource_id":"GH-02-K02:game","resource_title":"诊断挑战：改点值能修好这个跳跃吗","learning_objective":"分别使用两侧规则，先检查各侧有限趋近，再比较共同值；区分跳跃、无界与不收敛。","misconception":"左右说的是输入从哪侧靠近；比较的是两侧输出趋近的值。","observable_evidence":"先诊断为什么只改点值不能改变跳跃。第二轮分别记录左右极限和原点值，只判断共同极限，不提前做下一知识点的连续修复。","evidence_events":["scene_entered","scene_completed","attempt_submitted","challenge_result","independent_check_completed"],"capabilities":{"widget_type":"game","controls":["number","select","button"],"reports_attempt":true,"reports_challenge":true,"reports_hint":false,"reports_reset":false,"judges_correctness":false,"requires_webgl":false,"requires_network":false,"keeps_local_state":false},"safe_entry_points":{"open_at_start":true,"deep_link_supported":false,"resume_supported":false,"reentry_after_help":"restart_scene"},"assessment_restrictions":{"independent_evidence_allowed":false,"independent_requires":"该场景不判定对错，不能作为独立掌握证据","counts_toward_mastery":false,"mastery_source":"platform_verification_items"},"completion_semantics":{"success_requires":"由关卡真实判定函数产生 is_correct=true，不能由点击次数或打开页面代替","independent_requires":"游戏结果只作辅助行为记录，independent=false；掌握度必须使用平台独立验证题","failure_is_evidence":true},"independent_evidence_allowed":false}</script><link rel="stylesheet" href="课件布局.css"><style>.r8-figure{display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;width:0;height:100%;margin:0;overflow:hidden}.r8-figure.r8-column{width:100%;height:0}
 html body[data-exploration-scene] .r8-figure>.r8-graphic{position:relative!important;inset:auto!important;flex:1 1 0!important;min-width:0!important;min-height:0!important;width:100%!important;height:0!important;max-height:none!important;max-width:none!important;order:0!important}
 .r8-guidance{box-sizing:border-box;flex:0 0 auto;min-width:0;margin:0;padding:9px 14px;border-top:1px solid #7d8d9d44;font:13px/1.65 "Microsoft YaHei",sans-serif;text-align:left;overflow-wrap:anywhere}.r8-guidance p{font:inherit;margin:0}.r8-guidance p+p,.r8-guidance aside+.r7-guide{margin-top:5px}.r8-guidance .r8-current{color:#f472b6}.r8-guidance .r8-history{color:#fbbf24}.r8-guidance aside{font:inherit}.r8-actions{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:30;padding:5px 0 8px;flex:0 0 auto;background:#1e293b}.r8-actions button{flex:1;min-width:0;min-height:40px!important;margin:0!important}.r8-actions :focus-visible{outline:3px solid #f3b641;outline-offset:2px}
 html body[data-exploration-scene="visualization3d"] #info.r8-space-caption{display:block!important;position:relative!important;inset:auto!important;transform:none!important;order:1!important;flex:0 0 auto!important;width:100%!important;max-width:none!important;max-height:none!important;height:auto!important;margin:0!important;padding:7px 14px!important;border-radius:0!important;box-sizing:border-box;overflow:visible!important}
@@ -363,20 +363,21 @@ html,body{overflow-x:clip}</style></head>
         <h1>第二步：实验观察</h1>
         <p>对照自己的预测和两侧的数据，再试着改变 f(1)，观察哪些位置会移动。</p>
         <p id="prediction-feedback" role="status"></p>
-        <svg id="limit-comparison-graph" viewBox="0 0 380 200" style="display:block;width:min(100%,380px);height:auto;margin:0 auto" role="img" aria-label="在输入 1 的两侧，蓝线和橙线靠近不同的高度，红点是该处实际取值。">
-          <path d="M45 164H349 M65 178V17" fill="none" stroke="#667788" stroke-width="1.5"/>
+        <svg class="cq-coordinate-plot" id="limit-comparison-graph" viewBox="0 0 380 200" style="display:block;width:min(100%,380px);height:auto;margin:0 auto" role="img" aria-label="在输入 1 的两侧，靛蓝线和橙线靠近不同的高度，红点是该处实际取值。">
+          <path d="M65 32H345 M65 54H345 M65 76H345 M65 98H345 M65 120H345 M65 142H345 M130 17V164 M195 17V164 M260 17V164 M325 17V164" fill="none" stroke="#E2E8F0"/>
+          <path d="M45 164H349 M65 178V17" fill="none" stroke="#64748B" stroke-width="1.5"/>
           <g fill="#34485a" font-size="12">
             <text x="54" y="180">0</text><text x="192" y="180">1</text><text x="323" y="180">2</text>
             <text x="44" y="122">2</text><text x="44" y="78">4</text><text x="44" y="34">6</text>
             <text x="344" y="180">x</text><text x="72" y="20">y</text>
           </g>
           <path d="M195 31V163" stroke="#b1bdc5" stroke-dasharray="3 4"/>
-          <path d="M65 142L195 120" stroke="#2166a6" stroke-width="3"/>
-          <path d="M195 76L325 54" stroke="#995314" stroke-width="3"/>
-          <circle cx="195" cy="120" r="5" fill="white" stroke="#2166a6" stroke-width="2"/>
-          <circle cx="195" cy="76" r="5" fill="white" stroke="#995314" stroke-width="2"/>
-          <circle id="point-marker" cx="195" cy="120" r="4" fill="#b62350"/>
-          <text id="offscreen-marker" x="204" fill="#9b1841" font-size="13"></text>
+          <path d="M65 142L195 120" stroke="#4F46E5" stroke-width="3"/>
+          <path d="M195 76L325 54" stroke="#EA580C" stroke-width="3"/>
+          <circle cx="195" cy="120" r="5" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+          <circle cx="195" cy="76" r="5" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+          <circle id="point-marker" cx="195" cy="120" r="4" fill="#DC2626" stroke="#0F172A"/>
+          <text id="offscreen-marker" x="204" fill="#0F172A" font-size="13"></text>
         </svg>
         <div class="data-card" id="data-display">
             左侧: f(0.9)=1.9, f(0.99)=1.99<br>
@@ -761,7 +762,7 @@ document.head.appendChild(style);
    panel.prepend(bar);for(const parent of parents)if(parent!==panel&&!parent.children.length&&!parent.id)parent.remove();
    const bg=getComputedStyle(panel).backgroundColor;if(bg!=='rgba(0, 0, 0, 0)')bar.style.backgroundColor=bg;
   }
-  const clearOldFeedback=()=>{const mirror=document.getElementById('cq-visible-feedback');if(mirror)mirror.hidden=true;};
+  const clearOldFeedback=()=>{const notice=document.getElementById('cq-notice');if(notice)notice.hidden=true;};
   window.R7Continue=function(next){const current=panel.querySelector('.screen.active')||panel;const feedback=[...current.querySelectorAll('[id*="feedback"],.feedback')].find(e=>!e.closest('.r7-learning')&&e.getBoundingClientRect().height>0);const host=feedback||current;host.querySelector('.r7-continue')?.remove();const button=document.createElement('button');button.className='r7-continue';button.type='button';button.textContent='读完反馈，继续';button.addEventListener('click',()=>{button.remove();next();clearOldFeedback();},{once:true});host.append(button);};
   if(activity.game){let active=panel.querySelector('.screen.active');const observer=new MutationObserver(()=>{const next=panel.querySelector('.screen.active');if(next!==active){active=next;clearOldFeedback();}});panel.querySelectorAll('.screen').forEach(screen=>observer.observe(screen,{attributes:true,attributeFilter:['class']}));}
   if(activity.game&&typeof window.startGame==='function'){if(!window.__cqGameProgressRestored)window.startGame();const reset=window.resetGame;if(reset)window.resetGame=function(){reset();window.startGame();};}

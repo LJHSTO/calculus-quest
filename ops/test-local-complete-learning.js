@@ -37,7 +37,7 @@ async function main(){
   await page.waitForFunction(()=>Boolean(KnowledgeAssistant.designSpaceSnapshot().supportCycle?.exposure),null,{timeout:10000});
   await host.getByRole('button',{name:'我先试一试',exact:true}).click();
   await host.getByText('反馈与下一步',{exact:true}).click();await host.getByRole('button',{name:'有帮助',exact:true}).click();await host.getByRole('button',{name:'保存反馈',exact:true}).click();
-  const end=host.getByRole('button',{name:'结束这轮帮助',exact:true});if(await end.isVisible())await end.click();
+  const end=host.getByRole('button',{name:'结束本轮帮助',exact:true});if(await end.isVisible())await end.click();
  }
  try{
   await page.goto(base);await page.locator('#app-loader.hidden').waitFor({state:'attached'});await page.locator('[data-auth-mode=register]').click();await page.locator('#nickname').fill(credentials.nickname);await page.locator('#register-password').fill(credentials.password);await page.locator('#register-password-confirm').fill(credentials.password);await page.locator('#login-submit').click();await page.locator('#auth-gate').waitFor({state:'hidden'});

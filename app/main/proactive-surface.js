@@ -1,6 +1,6 @@
 (function initProactiveSurface(global) {
   "use strict";
-  const labels = { inline: "任务内", sidebar: "助教栏", tip: "提示", example: "例子", interactive: "动手试", chat: "对话" };
+  const labels = { inline: "任务内", sidebar: "右侧知点栏", tip: "提示", example: "例子", interactive: "动手试", chat: "对话" };
   const examples = {
     "GH-01-K01": { title: "输入如何对应输出", rule: "y = 2x + 1", question: "改变输入后，输出如何变化？同一个输入能否同时对应两个不同输出？", value: x => 2 * x + 1 },
     "GH-01-K02": { title: "把坐标放回函数规则", rule: "y = x + 3", question: "点的第一个数是输入。试着写出一个满足规则的有序对。", value: x => x + 3 },
@@ -69,7 +69,7 @@
     if(draft)drafts.set(shell.dataset.scopeKey||next?.scopeKey,draft.value);
     // Do not leave an old independent-check marker in a hidden tray; the
     // classroom's protection rule also matches hidden descendants.
-    shell.hidden=true;shell.replaceChildren();renderKey='';
+    shell.hidden=true;shell.classList.remove('is-collapsed');shell.replaceChildren();renderKey='';
   }
   function observeOffer(next) {
     const target = next.offer && shell?.querySelector(".knowledge-proactive-inline-offer");
@@ -279,12 +279,17 @@
     const cycleActive=global.SupportCycleUI?.active(next.supportCycle);
     shell.dataset.cycle=String(Boolean(cycleActive));
     header.append(node("strong", "", "知点"));
-    shell.classList.remove('is-collapsed');
-    const close = node("button", "support-surface-collapse", "收起"); close.type = "button";
+    if(ownerChanged || !sameScope || next.check)shell.classList.remove('is-collapsed');
+    const close = node('button', 'support-surface-collapse'); close.type = 'button';
     close.title = "暂时收起这条帮助，可以重新展开";
-    close.setAttribute('aria-expanded','true');
-    close.addEventListener("click", () => {const collapsed=shell.classList.toggle('is-collapsed');close.textContent=collapsed?'展开帮助':'收起';close.setAttribute('aria-expanded',String(!collapsed));record(collapsed?'dismissed':'opened', { reason: "surface_collapsed" });});
-    if(!cycleActive&&!next.offer)header.append(close); shell.append(header);
+    function syncFoldControl(){
+      const folded=shell.classList.contains('is-collapsed');
+      close.textContent=folded?'展开帮助':'先收起 ▾';
+      close.setAttribute('aria-expanded',String(!folded));
+    }
+    syncFoldControl();
+    close.addEventListener('click', () => {shell.classList.toggle('is-collapsed');syncFoldControl();});
+    if(!next.check)header.append(close); shell.append(header);
     const content = node("div", "support-surface-content");
     content.append(global.KnowledgeAssistant.createSupportContent()); shell.append(content);
     global.TaskSupport?.appendConversation(content,next);

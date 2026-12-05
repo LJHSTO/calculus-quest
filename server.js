@@ -1549,7 +1549,7 @@ function assistantProviderInfo() {
     wireApi: runtime.wireApi || "",
     credentialSource: runtime.credentialSource || "",
     verification: live ? "pending" : "local",
-    label: live ? "AI 助教" : "课程提示"
+    label: live ? "知点" : "课程提示"
   };
 }
 
@@ -8006,6 +8006,10 @@ async function handleApi(req, res, url) {
             }
           : lifecycleState
       }));
+      if (preference === "off") {
+        const user = auth.participant.id;
+        supportCycles.retractInquiry(user, scopeKey, db.currentLearningGeneration(user), "student_or_protocol_disabled");
+      }
       db.insertEvent({
         id: crypto.randomUUID(),
         user_id: auth.participant.id,
@@ -10907,7 +10911,7 @@ async function handleApi(req, res, url) {
         const summary = kg.summariseQuizResults(filtered);
         const planResult = coach.plan({ chapterId, currentUnitId, quizSummary: summary });
         let narration = "", provider = "fallback";
-        try { const out = await coach.explain(planResult, { studentName: auth.participant.nickname || "同学" }); narration = out.narration; provider = out.provider; } catch { narration = "（AI 助教暂时离线，下面是基于规则的建议。）"; }
+        try { const out = await coach.explain(planResult, { studentName: auth.participant.nickname || "同学" }); narration = out.narration; provider = out.provider; } catch { narration = "（知点暂时离线，下面是基于规则的建议。）"; }
         const fallbackEvidence = body.interactionEvidence && typeof body.interactionEvidence === "object" ? body.interactionEvidence : null;
         let decisionId = "";
         let decisionCreatedAt = "";

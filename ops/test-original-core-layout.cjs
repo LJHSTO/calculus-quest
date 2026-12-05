@@ -91,7 +91,7 @@ async function main(){
       await page.getByRole('button',{name:'回到当前任务',exact:true}).first().click();
       assert(await page.evaluate(()=>document.querySelector('[data-original-core-task] iframe[data-core-scene=true]')===window.__layoutOriginalFrame),'return must focus the same native frame');
       await page.evaluate(()=>TaskSupport.locate());
-      await page.getByRole('button',{name:'结束这轮帮助',exact:true}).click();
+      await page.getByRole('button',{name:'结束本轮帮助',exact:true}).click();
       await page.waitForFunction(()=>!SupportCycleUI.active(KnowledgeAssistant.designSpaceSnapshot().supportCycle));
     }
     await enter('GH-02-K01');

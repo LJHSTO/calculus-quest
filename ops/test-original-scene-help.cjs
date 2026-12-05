@@ -56,7 +56,7 @@ async function main(){
     assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.id),offer.id);
     // End only this round, then open the B review with the actual original task.
     await page.locator('#zhidi-floating-companion:visible').click();
-    await page.getByRole('button',{name:'结束这轮帮助',exact:true}).first().click();
+    await page.getByRole('button',{name:'结束本轮帮助',exact:true}).first().click();
     await page.waitForFunction(()=>!SupportCycleUI.active(KnowledgeAssistant.designSpaceSnapshot().supportCycle));
     await page.getByLabel('体验环节').selectOption('review-mid');
     await page.getByRole('button',{name:'进入环节',exact:true}).click();

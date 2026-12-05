@@ -285,7 +285,7 @@
       busy: Boolean(global.FirstSessionBudget?.closed) || proactiveChoiceSaving || proactiveCheckSubmitting || isAsking || Boolean(preparingTaskQuestion),
       responsePending: Boolean(activeRequest),
       responseStatus: activeRequest ? messages.filter(message=>message.role==='assistant'&&message.streaming).at(-1)?.streamingStatus || '' : '',
-      providerLabel: provider.live ? "AI 助教" : "课程提示",
+      providerLabel: provider.live ? "知点" : "课程提示",
       assistantOpen: isOpen
     };
   }
@@ -363,12 +363,13 @@ const proactiveJustificationDrafts = new Map();
           <p data-knowledge-proactive-body></p>
           <div class="knowledge-proactive-actions" role="group" aria-label="回应知点邀请" data-knowledge-proactive-actions>
             <button type="button" data-knowledge-proactive-accept>带我看看</button>
-            <button type="button" data-knowledge-proactive-snooze>稍后</button>
+            <button type="button" data-knowledge-proactive-snooze>5 分钟后再看</button>
+            <button type="button" data-knowledge-proactive-decline hidden>我先自己试</button>
           </div>
           <div class="knowledge-proactive-justify-slot" data-knowledge-proactive-justify-slot hidden></div>
           <div class="knowledge-proactive-secondary-actions">
             <button type="button" data-knowledge-proactive-alternative>换一种帮助</button>
-            <button type="button" data-knowledge-proactive-mute>关闭此知识点提醒</button>
+            <button type="button" data-knowledge-proactive-mute>本节免打扰</button>
           </div>
         </div>
       </aside>
@@ -394,10 +395,10 @@ const proactiveJustificationDrafts = new Map();
         </div>
         <div class="knowledge-assistant-header-actions">
           <span class="knowledge-provider-badge review-only" data-knowledge-provider>课程提示</span>
-          <button type="button" class="knowledge-icon-button knowledge-dock-toggle" data-knowledge-dock-toggle aria-label="将知点靠边收起" title="将知点靠边收起" aria-pressed="false">⇥</button>
+          <button type="button" class="knowledge-icon-button knowledge-dock-toggle" data-knowledge-dock-toggle aria-label="将知点图标贴边" title="将知点图标贴边" aria-pressed="false">⇥</button>
           <button type="button" class="knowledge-icon-button knowledge-new-chat" data-knowledge-new-conversation aria-label="创建新对话" title="创建新对话">＋</button>
           <button type="button" class="knowledge-icon-button knowledge-history-toggle" data-knowledge-history-toggle aria-label="查看历史对话" title="查看历史对话" aria-pressed="false">↶</button>
-          <button type="button" class="knowledge-icon-button" data-knowledge-close aria-label="关闭知点侧栏">×</button>
+          <button type="button" class="knowledge-panel-fold" data-knowledge-close aria-label="先收起 ▾">先收起 ▾</button>
         </div>
       </header>
 
@@ -434,9 +435,10 @@ const proactiveJustificationDrafts = new Map();
 
         <section class="knowledge-proactive-preference" data-knowledge-proactive-preference hidden>
           <div>
-            <strong>当前知识点提醒已关闭</strong>
+            <strong data-knowledge-proactive-preference-title>主动提醒</strong>
             <small data-knowledge-proactive-preference-status>恢复后，知点会按当前学习设置提供提醒。</small>
           </div>
+          <button type="button" class="knowledge-proactive-scope-restore" data-knowledge-scope-mute>本节免打扰</button>
           <button type="button" class="knowledge-proactive-scope-restore" data-knowledge-proactive-scope-restore>恢复当前知识点提醒</button>
         </section>
 
@@ -594,6 +596,7 @@ const proactiveJustificationDrafts = new Map();
     proactiveActions: root.querySelector("[data-knowledge-proactive-actions]"),
     proactiveJustifySlot: root.querySelector("[data-knowledge-proactive-justify-slot]"),
     proactiveSnooze: root.querySelector("[data-knowledge-proactive-snooze]"),
+    proactiveDecline: root.querySelector("[data-knowledge-proactive-decline]"),
     proactiveAlternative: root.querySelector("[data-knowledge-proactive-alternative]"),
     proactiveMute: root.querySelector("[data-knowledge-proactive-mute]"),
     panel: root.querySelector("[data-knowledge-assistant-panel], #knowledge-assistant-panel"),
@@ -608,6 +611,8 @@ const proactiveJustificationDrafts = new Map();
     unitDetail: root.querySelector("[data-knowledge-unit-detail]"),
     proactivePreference: root.querySelector("[data-knowledge-proactive-preference]"),
     proactivePreferenceStatus: root.querySelector("[data-knowledge-proactive-preference-status]"),
+    proactivePreferenceTitle: root.querySelector("[data-knowledge-proactive-preference-title]"),
+    scopeMute: root.querySelector("[data-knowledge-scope-mute]"),
     proactiveScopeRestore: root.querySelector("[data-knowledge-proactive-scope-restore]"),
     proactiveParticipation: root.querySelector("[data-knowledge-study-participation]"),
     proactiveParticipationTitle: root.querySelector("[data-knowledge-study-participation-title]"),
@@ -1363,9 +1368,9 @@ const proactiveJustificationDrafts = new Map();
     const wording={
       paused:'知点 · 独立作答中',
       thinking:'知点 · 正在回应',
-      offer:snapshot.view.placement==='sidebar'&&sidebarOpen?'收起知点':'知点 · 有新建议',
-      active:snapshot.view.placement==='sidebar'&&sidebarOpen?'收起知点':'知点 · 查看当前帮助',
-      idle:companionChatVisible()?'收起知点':'向知点提问'
+      offer:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'知点 · 有新建议',
+      active:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'知点 · 查看当前帮助',
+      idle:companionChatVisible()?'先收起 ▾':'向知点提问'
     }[status];
     root.dataset.companionState=status;
     for(const host of [els.launcher, root.querySelector('.knowledge-assistant-brand')]){
@@ -1436,7 +1441,7 @@ const proactiveJustificationDrafts = new Map();
     if(els.dockToggle){
       els.dockToggle.setAttribute('aria-pressed',String(isDocked));
       els.dockToggle.textContent=isDocked?'⇤':'⇥';
-      const toggleLabel=isDocked?'恢复知点浮动位置':'将知点靠边收起';
+      const toggleLabel=isDocked?'恢复知点浮动位置':'将知点图标贴边';
       els.dockToggle.setAttribute('aria-label',toggleLabel);
       els.dockToggle.title=toggleLabel;
     }
@@ -1810,6 +1815,12 @@ const proactiveJustificationDrafts = new Map();
     }
   }
 
+  function canToggleProactiveScope(meta) {
+    return proactiveStudyManaged(meta) && proactiveStudy.loaded && proactiveStudy.assignment
+      && proactiveStudy.participation?.status === 'enrolled' && isSignedInNow()
+      && proactiveStudy.studentPreference !== 'off' && meta.unitType === 'knowledge';
+  }
+
   async function updateProactiveScopePreference(
     preference,
     meta = courseMeta()
@@ -1863,7 +1874,7 @@ const proactiveJustificationDrafts = new Map();
       }
       setStatus(
         nextPreference === "off"
-          ? "当前知识点的主动提醒已关闭；你仍可随时主动提问。"
+          ? "本节免打扰已开启，你仍可向知点提问。"
           : "当前知识点的主动提醒已恢复。",
         ""
       );
@@ -3696,20 +3707,22 @@ const proactiveJustificationDrafts = new Map();
     els.proactiveBody.hidden = !els.proactiveBody.textContent;
     els.proactiveAccept.textContent = suggestion.followupConfirmationRequired?'我还需要，再帮一次':confirmFirst?'看看知点的提示':suggestion.actionLabel || "带我看看";
     const directCue=suggestion.authority?.level==='A2'&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation';
-    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'收起提示':'稍后再看';
+    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'结束本轮帮助':'5 分钟后再看';
+    els.proactiveDecline.hidden = !confirmFirst || suggestion.followupConfirmationRequired || directCue;
     const options = suggestion.learnerOptions || {};
     els.proactiveAlternative.hidden = options.canRequestAlternative !== true;
     els.proactiveMute.hidden = options.canMuteScope !== true;
     [
       els.proactiveAccept,
       els.proactiveSnooze,
+      els.proactiveDecline,
       els.proactiveAlternative,
       els.proactiveMute
     ].forEach((button) => {
       button.disabled = proactiveChoiceSaving;
     });
     // 理由输入：需要理由的提示被展开时，主操作行让位给输入框；
-    // 次级操作行（换一种帮助 / 关闭此知识点提醒）始终保留，学生任何时候都有退路。
+    // 次级操作行（换一种帮助 / 本节免打扰）始终保留，学生任何时候都有退路。
     const justifyOpen = proactiveJustificationOpen && proactiveJustificationRequired(suggestion);
     const justifyKey = String(suggestion.decisionId || suggestion.id || "");
     if (els.proactiveJustifySlot) {
@@ -3851,6 +3864,12 @@ const proactiveJustificationDrafts = new Map();
     }
   }
 
+  function announceProactiveSnooze() {
+    const message = '已暂缓提醒：接下来 5 分钟内不再主动弹出，你随时可点知点提问。';
+    setStatus(message);
+    global.LearningWorkspace?.announceSupportAction(message);
+  }
+
   function snoozeProactiveSuggestion() {
     const presented = proactiveDecision;
     if (presented) markProactiveSuggestionShown(presented, { interaction: "snooze" });
@@ -3865,7 +3884,7 @@ const proactiveJustificationDrafts = new Map();
     proactiveCandidateId = "";
     resetProactiveJustification();
     render();
-    setStatus("知点会在这个知识点暂停主动提醒15分钟。", "");
+    announceProactiveSnooze();
     track("knowledge_proactive_suggestion_snoozed", {
       suggestionId: presented?.id || resolution.id || "",
       decisionId: presented?.decisionId || "",
@@ -4833,16 +4852,16 @@ const proactiveJustificationDrafts = new Map();
       || (provider.live ? "pending" : "local");
     els.provider.textContent = provider.label
       || (verification === "verified"
-        ? "AI 助教"
+        ? "知点"
         : provider.live
-          ? "AI 助教"
+          ? "知点"
           : "本地引导");
     els.provider.dataset.live = provider.live ? "true" : "false";
     els.provider.dataset.verification = verification;
     els.provider.title = verification === "verified"
       ? "本次回答已由真实模型服务生成"
       : provider.live
-        ? "已配置在线助教；连接状态以实际提问结果为准"
+        ? "在线知点 · 连接状态以实际提问结果为准"
         : "当前提供课程预设提示";
   }
 
@@ -5203,7 +5222,7 @@ const proactiveJustificationDrafts = new Map();
       returnButton.addEventListener('click',()=>global.TaskSupport?.returnToTask());
       const dismiss = document.createElement("button");
       dismiss.type = "button";
-      dismiss.textContent = "结束这轮帮助";
+      dismiss.textContent = "结束本轮帮助";
       dismiss.addEventListener("click", async () => {
         if (prompt?.sourceMessageId) {
           const sourceMessage = messages.find((message) => message.id === prompt.sourceMessageId);
@@ -5410,7 +5429,7 @@ const proactiveJustificationDrafts = new Map();
       && suggestion.action !== 'switch_representation';
     const dismiss = document.createElement("button");
     dismiss.type = "button";
-    dismiss.textContent = suggestion.followupConfirmationRequired?'我先自己试':"这次先不看";
+    dismiss.textContent = isCue ? '结束本轮帮助' : '我先自己试';
     dismiss.addEventListener("click", () => {
       dismissProactiveSuggestion(isCue ? "cue_closed" : "dismiss");
     });
@@ -5418,7 +5437,7 @@ const proactiveJustificationDrafts = new Map();
     if(isCue){
       const back=document.createElement('button');back.type='button';back.className='is-primary';
       back.textContent=enrichmentCue?'试试延伸挑战':'回课件试一试';
-      accept.classList.remove('is-primary');dismiss.textContent='收起提示';
+      accept.classList.remove('is-primary');
       back.addEventListener('click',()=>{
         const currentSnapshot=designSpaceSnapshot();
         if(enrichmentCue){
@@ -5431,9 +5450,8 @@ const proactiveJustificationDrafts = new Map();
       });
       actions.removeAttribute('aria-label');actions.prepend(back);
       if(enrichmentCue||!recordShown)accept.remove();
-    }else if(confirmFirst&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation'){
-      dismiss.textContent='我先自己试';
-      const later=document.createElement('button');later.type='button';later.textContent='稍后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
+    }else if(!suggestion.followupConfirmationRequired){
+      const later=document.createElement('button');later.type='button';later.textContent='5 分钟后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
     }
     article.append(heading);
     const challenge=enrichmentCue&&global.CoreAdvancedChallengeContent?.tasks[suggestion.unitId||proactiveScopeKey(courseMeta())];
@@ -5482,8 +5500,8 @@ const proactiveJustificationDrafts = new Map();
       if (learnerOptions.canMuteScope === true) {
         const mute = document.createElement("button");
         mute.type = "button";
-        mute.textContent = "关闭本知识点主动提醒";
-        mute.title = "仅关闭本知识点的主动提醒；仍可自己提问，也可在助教栏恢复。";
+        mute.textContent = "本节免打扰";
+        mute.title = "仍可主动提问，也可在右侧知点栏恢复主动提醒。";
         mute.disabled = proactiveChoiceSaving;
         mute.addEventListener("click", () => {
           if (!markProactiveSuggestionShown(suggestion, { interaction: "mute_scope" })) return;
@@ -5849,7 +5867,7 @@ const proactiveJustificationDrafts = new Map();
       const choices=taskMessageActions(message);
       if(choices)return choices;
       const finish=document.createElement('button');
-      finish.type='button';finish.textContent='结束本次讨论';
+      finish.type='button';finish.textContent='结束本轮帮助';
       finish.onclick=()=>requestQuizReviewAction(message,'stop',panel);
       panel.append(finish);
       return panel;
@@ -5931,7 +5949,7 @@ const proactiveJustificationDrafts = new Map();
     const checkQuestionId=s.policyState?.checkContext?.questionId||s.prompt?.questionId||s.offer?.questionId||'';
     const policyCheck=(life.phase==='accepted_pending_response'||s.offer?.authority?.level==='A2'&&s.offer.serverIssued)&&(!meta.isQuiz||checkQuestionId===questionId);
     if(policyCheck){const check=add('用一道题独立检验',()=>global.KnowledgeAssistant.startTaskCheck());check.className='task-check-action';check.dataset.taskCheckAction='';}
-    if(!s.offer)add('结束本次讨论',()=>global.KnowledgeAssistant.finishTaskDiscussion());
+    if(!s.offer)add('结束本轮帮助',()=>global.KnowledgeAssistant.finishTaskDiscussion());
     panel.append(actions,actionStatus);
     return panel;
   }
@@ -6392,22 +6410,15 @@ const proactiveJustificationDrafts = new Map();
       : conversationLimited
         ? "本段对话已满，请新建对话继续"
         : "围绕选中内容询问知点";
-    const scopePreferenceAvailable = Boolean(
-      proactiveStudyManaged(meta)
-      && proactiveStudy.loaded
-      && proactiveStudy.assignment
-      && proactiveStudy.participation?.status === "enrolled"
-      && isSignedInNow()
-    );
-    const preference = ["standard", "reduced", "off"].includes(
-      proactiveStudy.studentPreference
-    )
-      ? proactiveStudy.studentPreference
-      : "standard";
-    const scopeMuted = preference !== "off" && proactiveScopeMuted(meta);
-    els.proactivePreference.hidden = !scopePreferenceAvailable || !scopeMuted;
-    els.proactivePreferenceStatus.textContent = "恢复后，知点会按当前学习设置提供提醒。";
-    els.proactiveScopeRestore.hidden = !scopePreferenceAvailable || !scopeMuted;
+    const scopeMuted = proactiveScopeMuted(meta);
+    const scopeToggleAvailable = canToggleProactiveScope(meta) && !measurementBlocked;
+    els.proactivePreference.hidden = !scopeToggleAvailable;
+    els.proactivePreferenceTitle.textContent = scopeMuted ? '本节免打扰已开启' : '主动提醒';
+    els.proactivePreferenceStatus.textContent = scopeMuted
+      ? '你仍可向知点提问。' : '免打扰只在本节生效，你仍可向知点提问。';
+    els.scopeMute.hidden = scopeMuted;
+    els.scopeMute.disabled = proactiveChoiceSaving;
+    els.proactiveScopeRestore.hidden = !scopeMuted;
     els.proactiveScopeRestore.disabled = proactiveChoiceSaving;
     renderProactiveParticipation();
     renderProactiveOutcomeEntry();
@@ -7504,7 +7515,7 @@ const proactiveJustificationDrafts = new Map();
     }
   });
   els.close.addEventListener("click", () => {
-    setOpen(false);
+    setOpen(false, { focus: false, collapseTools: true });
     requestAnimationFrame(()=>(floatingCompanion&&!floatingCompanion.hidden?floatingCompanion:els.launcher).focus({ preventScroll: true }));
   });
   els.newConversation.addEventListener("click", () => createNewConversation());
@@ -7576,11 +7587,13 @@ const proactiveJustificationDrafts = new Map();
     if(suggestion?.authority?.level==='A2'&&suggestion.action!=='switch_representation')return dismissProactiveSuggestion('cue_closed');
     return snoozeProactiveSuggestion();
   });
+  els.proactiveDecline.addEventListener("click", () => dismissProactiveSuggestion());
   els.proactiveAlternative.addEventListener("click", requestProactiveAlternative);
   els.proactiveMute.addEventListener("click", () => {
     if (proactiveDecision) markProactiveSuggestionShown(proactiveDecision, { interaction: "mute_scope" });
     updateProactiveScopePreference("off");
   });
+  els.scopeMute.addEventListener("click", () => updateProactiveScopePreference("off"));
   els.proactiveScopeRestore.addEventListener("click", () => {
     updateProactiveScopePreference("standard");
   });
@@ -7868,6 +7881,7 @@ const proactiveJustificationDrafts = new Map();
       const cycle=result.data.cycle;
       if((cycle?.status==='closed'||cycle?.status==='postponed') && cycle.revision!==s.supportCycle?.revision)
         proactiveCoach?.supportResolved?.(cycle.closeReason||cycle.status);
+      if (action.action === 'postpone') announceProactiveSnooze();
       if(["report","start_check"].includes(action.action)){
         if((proactiveDecision?.decisionId||'')===decisionAtStart)proactiveDecision=null;
         if((pendingProactivePrompt?.interventionId||'')===promptAtStart)pendingProactivePrompt=null;
@@ -7961,6 +7975,13 @@ const proactiveJustificationDrafts = new Map();
       if(snapshot.unitType==="knowledge" && snapshot.researchControls?.enabled) {
         const content=global.SupportCycleUI?.render(snapshot);if(content)fragment.append(content);
         if(global.SupportCycleUI?.active(snapshot.supportCycle)){
+          if(snapshot.supportCycle.status==='awaiting_confirmation' && !snapshot.muted && canToggleProactiveScope(courseMeta())){
+            const mute=document.createElement('button');
+            mute.type='button';mute.className='support-quiet-action';mute.textContent='本节免打扰';
+            mute.disabled=snapshot.busy||snapshot.supportBusy;
+            mute.onclick=()=>updateProactiveScopePreference('off');
+            fragment.append(mute);
+          }
           return fragment;
         }
       }
@@ -8022,7 +8043,7 @@ const proactiveJustificationDrafts = new Map();
       const cycleId=meta.unitType==='knowledge'&&['offered','engaged'].includes(s.supportCycle?.status)?s.supportCycle.id:'';
       questionId=questionId||s.prompt?.questionId||s.offer?.questionId||(meta.isQuiz?global.TaskSupport?.selectedQuestion:'')||'';
       if(questionId&&global.TaskSupport?.canSwitchQuestion&&!global.TaskSupport.canSwitchQuestion(questionId)){
-        setStatus('请先把当前题的帮助告一段落，再看另一题；也可以明确结束本次讨论。','warning');
+        setStatus('请先把当前题的帮助告一段落，再看另一题；也可以明确结束本轮帮助。','warning');
         global.TaskSupport.locate();return false;
       }
       if(questionId){

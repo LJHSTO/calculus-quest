@@ -216,7 +216,7 @@
       const sceneType = compactText(event.data?.sceneType || event.sceneType, 80);
       if (currentUnit.sceneType === sceneType) return null;
       practiceFailures.clear();
-      cooldowns.delete(currentUnit.unitId); snoozedUnit='';
+      if (snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
       currentUnit = { ...currentUnit, sceneType };
       enteredAt = at;
       activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
@@ -556,7 +556,7 @@
             practiceFailures.set(key,recent);
             return createSuggestion('task_difficulty',at,{
               attemptId:id,sourceEventType:eventType,contextMode:'unit',
-              title:'老师可以帮你看这一步',body:'一起看看刚才提交的这一步。'
+              title:'知点可以陪你核对这一步',body:'一起看看刚才提交的这一步。'
             },{bypassCooldown:true});
           }
           return null;

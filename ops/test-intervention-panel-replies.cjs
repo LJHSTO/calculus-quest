@@ -264,6 +264,44 @@ async function quizCase(browser,placement,authority,legacy=false,fromInvitation=
     assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().replyQuestionId),offer.questionId);
   }finally{await page.close();}
 }
+async function invitationControls(browser){
+  for(const [name,expected,placement] of [
+    ['我先自己试','student_declined','sidebar'],
+    ['5 分钟后再看','inquiry_postponed','inline'],
+    ['本节免打扰','student_or_protocol_disabled','inline']
+  ]){
+    const page=await learner(browser,placement,'ask');
+    try{
+      const host=await coreIntervention(page,'ask',placement);
+      const active=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
+      const heading=host.locator('.task-support-heading,.support-surface-header');
+      await button(heading,'先收起 ▾').click();
+      await host.locator('.support-inquiry').waitFor({state:'hidden'});
+      assert.deepEqual(await page.evaluate(()=>{
+        const c=KnowledgeAssistant.designSpaceSnapshot().supportCycle;return [c.id,c.status,c.blockedUntil];
+      }),[active.id,active.status,active.blockedUntil]);
+      await button(heading,'展开帮助').click();
+      await button(host,name).click();
+      await page.waitForFunction(reason=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.closeReason===reason,expected);
+      const after=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
+      if(expected==='student_declined')assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),90000);
+      if(expected==='inquiry_postponed'){
+        assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),300000);
+        await page.getByText('已暂缓提醒：接下来 5 分钟内不再主动弹出，你随时可点知点提问。',{exact:true}).filter({visible:true}).first().waitFor();
+      }
+      if(expected==='student_or_protocol_disabled')await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
+      if(expected!=='student_declined'){
+        await page.evaluate(()=>KnowledgeAssistant.open({focus:false}));
+        const chat=page.locator('.knowledge-assistant-panel:visible');
+        const question='为什么同一个输入只能有一个输出？';
+        await chat.locator('[data-knowledge-input]').fill(question);
+        await turn(page,chat,chat.locator('[data-knowledge-send]'),question,'ask');
+      }
+
+    }finally{await page.close();}
+  }
+}
+
 async function manualCase(browser){
   const page=await learner(browser,'sidebar','cue');
   try{
@@ -356,6 +394,7 @@ if(require.main===module)(async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
     const cases={manual:()=>manualCase(browser),opening:()=>askCase(browser,'inline','opening','这步还是不太懂，再拆细一点',true),hint:()=>askCase(browser,'sidebar','这道题怎么入手','看个简单数字例子对照',true),steps:()=>askCase(browser,'inline','帮我拆成小步骤','看个简单数字例子对照',false),example:()=>askCase(browser,'sidebar','看个简单例子对照','这步还是不太懂，再拆细一点',false),cueInline:()=>cueCase(browser,'inline'),cueSidebar:()=>cueCase(browser,'sidebar')};
+    cases.invitationControls=()=>invitationControls(browser);
     cases.quizAsk=()=>quizCase(browser,'inline','ask');
     cases.quizCue=()=>quizCase(browser,'sidebar','cue',true);
     cases.quizAskSidebar=()=>quizCase(browser,'sidebar','ask',false,true);

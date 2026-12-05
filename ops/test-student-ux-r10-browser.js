@@ -56,11 +56,11 @@ async function main(){
    await support.getByRole('button',{name:'收起简短提示',exact:true}).click();
   }
   if(point==='GH-01-K01'){
-   await support.getByRole('button',{name:'这次先不看',exact:true}).click();await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().offer);
+   await support.getByRole('button',{name:'我先自己试',exact:true}).click();await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().offer);
    await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().muted),false,'稍后只推迟本条，不关闭知识点');return;
   }
   if(point==='GH-01-K03'){
-   await support.getByRole('button',{name:'关闭本知识点主动提醒',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
+   await support.getByRole('button',{name:'本节免打扰',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
    await teacher.getByRole('button',{name:'恢复本知识点提醒',exact:true}).click();await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().muted);return;
   }
   await support.locator('.knowledge-proactive-inline-offer footer .is-primary').click();
@@ -294,7 +294,7 @@ async function main(){
    const conversation=await support.locator('.has-task-conversation').evaluate(n=>{const h=n.querySelector('.task-conversation-scroll'),input=n.querySelector('textarea').getBoundingClientRect();return {bottom:h.scrollHeight-h.scrollTop-h.clientHeight,inputBottom:input.bottom,panelBottom:n.getBoundingClientRect().bottom};});
    assert.ok(conversation.bottom<3&&conversation.inputBottom<=conversation.panelBottom,'新回复自动进入视野，输入框保持可见：'+JSON.stringify(conversation));
    assert.equal(await page.locator('#study-experience-prompt:visible').count(),0,'继续交流时体验邀请保持抑制');
-   await shot('全屏老师讲解');await support.getByRole('button',{name:'结束这轮帮助',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='closed');
+   await shot('全屏老师讲解');await support.getByRole('button',{name:'结束本轮帮助',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='closed');
    assert.equal(await page.evaluate(()=>Boolean(document.fullscreenElement)),true,'关闭帮助本身不退出全屏');
    await page.locator('[data-classroom-action=fullscreen]').click();await page.waitForFunction(()=>!document.fullscreenElement);
    await page.locator('[data-workspace-canvas=slide]').click();await closeProbe();

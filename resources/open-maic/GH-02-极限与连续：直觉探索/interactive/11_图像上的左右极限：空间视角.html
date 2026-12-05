@@ -39,8 +39,8 @@ let sessionStorage = window.__openMaicSessionStorage;
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #0a0a1a;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #F8FAFC;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
     }
     #canvas-container { width: 100%; height: 100%; position: relative; }
     canvas { display: block; }
@@ -48,7 +48,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     #loading {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: #0a0a1a;
+      background: #F8FAFC;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -58,8 +58,8 @@ let sessionStorage = window.__openMaicSessionStorage;
     }
     #loading .spinner {
       width: 40px; height: 40px;
-      border: 3px solid #333;
-      border-top-color: #6366f1;
+      border: 3px solid #F1F5F9;
+      border-top-color: #4F46E5;
       border-radius: 50%;
       animation: spin 1s linear infinite;
       margin: 0 auto 16px;
@@ -70,7 +70,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       position: absolute;
       top: 16px;
       left: 16px;
-      background: rgba(15, 15, 30, 0.9);
+      background: #FFFFFF;
       backdrop-filter: blur(12px);
       padding: 16px;
       border-radius: 12px;
@@ -80,7 +80,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     }
     #info h2 {
       font-size: 16px;
-      color: #fbbf24;
+      color: #92400E;
       margin-bottom: 8px;
     }
     #info p {
@@ -98,7 +98,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       position: absolute;
       top: 16px;
       right: 16px;
-      background: rgba(15, 15, 30, 0.9);
+      background: #FFFFFF;
       backdrop-filter: blur(12px);
       padding: 14px 18px;
       border-radius: 12px;
@@ -129,7 +129,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       bottom: 0;
       left: 0;
       right: 0;
-      background: rgba(15, 15, 30, 0.92);
+      background: #FFFFFF;
       backdrop-filter: blur(12px);
       padding: 14px 16px 24px;
       display: flex;
@@ -159,7 +159,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       height: 6px;
       -webkit-appearance: none;
       appearance: none;
-      background: #2a2a3a;
+      background: #F1F5F9;
       border-radius: 3px;
       cursor: pointer;
       outline: none;
@@ -168,7 +168,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       -webkit-appearance: none;
       width: 22px;
       height: 22px;
-      background: #6366f1;
+      background: #4F46E5;
       border-radius: 50%;
       cursor: pointer;
       box-shadow: 0 0 6px rgba(99,102,241,0.5);
@@ -176,7 +176,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     input[type="range"]::-moz-range-thumb {
       width: 22px;
       height: 22px;
-      background: #6366f1;
+      background: #4F46E5;
       border-radius: 50%;
       cursor: pointer;
       border: none;
@@ -186,7 +186,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       padding: 10px 16px;
       border: none;
       border-radius: 8px;
-      background: #2a2a3a;
+      background: #F1F5F9;
       color: white;
       cursor: pointer;
       font-size: 13px;
@@ -198,11 +198,11 @@ let sessionStorage = window.__openMaicSessionStorage;
       justify-content: center;
       white-space: nowrap;
     }
-    button:hover { background: #3a3a4a; }
+    button:hover { background: #E2E8F0; }
     button:active { transform: scale(0.95); }
-    button.primary { background: #6366f1; }
-    button.primary:hover { background: #5558e8; }
-    button.active { background: #6366f1; box-shadow: 0 0 10px rgba(99,102,241,0.4); }
+    button.primary { background: #4F46E5; }
+    button.primary:hover { background: #4338CA; }
+    button.active { background: #4F46E5; box-shadow: 0 0 10px rgba(99,102,241,0.4); }
 
     .zoom-btns {
       display: flex;
@@ -230,7 +230,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     #tooltip-3d {
       position: absolute;
       pointer-events: none;
-      background: rgba(15,15,30,0.95);
+      background: #FFFFFF;
       border: 1px solid rgba(255,255,255,0.2);
       border-radius: 8px;
       padding: 8px 12px;
@@ -378,7 +378,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
 }
 
 </style>
-</head>
+<style>button.primary, button.active, button.danger, button.success { color: #FFFFFF; } input, select, .value { font-variant-numeric: tabular-nums; }</style></head>
 <body>
   <div id="loading">
     <div style="text-align:center;">
@@ -463,8 +463,8 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
 
         // Scene
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0a0a1a);
-        scene.fog = new THREE.Fog(0x0a0a1a, 30, 60);
+        scene.background = new THREE.Color(0xffffff);
+        scene.fog = new THREE.Fog(0xffffff, 30, 60);
 
         // Camera
         const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 200);
@@ -556,7 +556,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
         scene.add(groups.axes);
 
         // === Grid plane ===
-        const gridHelper = new THREE.GridHelper(12, 24, 0x1a1a2a, 0x1a1a2a);
+        const gridHelper = new THREE.GridHelper(12, 24, 0x64748b, 0xe2e8f0);
         gridHelper.position.y = 0;
         scene.add(gridHelper);
 

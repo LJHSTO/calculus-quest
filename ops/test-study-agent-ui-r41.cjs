@@ -60,7 +60,7 @@ async function main() {
     await tool.getByText('帮我计算一个例子',{exact:true}).click();
     assert.equal(await p.locator('.support-assistance-result').count(),0);
     assert.deepEqual(await p.evaluate(()=>receipts),[]);
-    await tool.getByRole('button',{name:'先自己试',exact:true}).click();
+    await tool.getByRole('button',{name:'我先自己试',exact:true}).click();
     assert.equal(await p.locator('.support-assistance-result').count(),0);
     assert.equal(await p.evaluate(()=>receipts.at(-1).operation),'decline');
     await tool.getByRole('button',{name:'允许这一次',exact:true}).click();

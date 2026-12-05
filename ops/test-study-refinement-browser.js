@@ -25,7 +25,7 @@ async function main(){
   await page.getByRole('button',{name:'我先试一试',exact:true}).click();assert.match(await page.locator('[role=status]').innerText(),/正在保存/);await page.evaluate(()=>window.finishRequest());
   await page.getByText('再看这条帮助',{exact:true}).waitFor();assert.equal(await page.locator('[data-support-body]').isVisible(),false,'自己尝试时正文折叠');
   await page.getByText('再看这条帮助',{exact:true}).click();assert.equal(await page.locator('[data-support-body]').isVisible(),true,'正文可重新打开');
-  await page.getByRole('button',{name:'结束这轮帮助',exact:true}).click();assert.match(await page.locator('[role=status]').innerText(),/正在结束/);assert.doesNotMatch(await page.locator('[role=status]').innerText(),/老师正在准备/);await page.evaluate(()=>window.finishRequest());
+  await page.getByRole('button',{name:'结束本轮帮助',exact:true}).click();assert.match(await page.locator('[role=status]').innerText(),/正在结束/);assert.doesNotMatch(await page.locator('[role=status]').innerText(),/老师正在准备/);await page.evaluate(()=>window.finishRequest());
   assert.deepEqual(errors,[]);passed=true;console.log('通过：成就仅完成后可见、边界点提示、真实步长、尝试后折叠可再看、保存与结束文案。');
  }finally{fs.writeFileSync(path.join(dir,'验收结果.json'),JSON.stringify({passed,errors},null,2));await browser.close();console.log(dir);}
 }

@@ -1,12 +1,12 @@
+@import url("../../../app/main/platform-theme.css");
+
 *{box-sizing:border-box}
-body{display:block!important;margin:0!important;padding:8px!important;height:auto!important;min-height:100dvh!important;background:#f6f8fc!important;color:#24334b;font-family:'Microsoft YaHei','PingFang SC',sans-serif}
-#cq-course-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;position:relative;z-index:1;background:#fff;border-bottom:1px solid #dbe1ed;padding:8px 12px;font-size:14px}
+body{display:block!important;margin:0!important;padding:8px 8px 14px!important;height:auto!important;min-height:100dvh!important;background:var(--cq-bg)!important;color:var(--cq-ink);font-family:var(--cq-font-sans)}
+#cq-course-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;position:relative;z-index:1;background:#fff;border-bottom:1px solid var(--cq-border);padding:8px 12px;font-size:14px}
 #cq-course-actions strong{flex:1;min-width:180px}
-#cq-course-actions button{font:inherit;min-height:36px;padding:6px 12px;border:1px solid #b7aadd;border-radius:7px;background:#f4f0ff;color:#513c95;cursor:pointer}
+#cq-course-actions button{font:inherit;min-height:36px;padding:6px 12px;border:1px solid var(--cq-border);border-radius:7px;background:var(--cq-surface);color:var(--cq-ink);cursor:pointer}
 #cq-course-actions button{flex:0 0 auto}
-#cq-visible-feedback{position:relative;z-index:1;margin:0;padding:10px 14px;border-left:4px solid #7863cd;background:#f2eeff;color:#29344b;font:15px/1.6 'Microsoft YaHei',sans-serif;max-height:144px;overflow:auto}
-#cq-visible-feedback[hidden]{display:none}
-#game-container{width:100%!important;max-width:1100px!important;margin:0 auto!important;border-radius:10px!important;box-shadow:none!important;min-height:0!important;height:auto!important;overflow:visible!important}
+#game-container{width:100%!important;max-width:1100px!important;margin:0 auto!important;border:1px solid var(--cq-border);border-radius:var(--cq-radius-md)!important;background:var(--cq-surface);box-shadow:var(--cq-shadow-card)!important;min-height:0!important;height:auto!important;overflow:visible!important}
 .screen{padding:16px!important;min-height:0!important;max-height:none!important}
 .screen.active{gap:8px}
 .achievement-popup:not(.show){visibility:hidden;pointer-events:none}
@@ -17,7 +17,7 @@ body{display:block!important;margin:0!important;padding:8px!important;height:aut
 .btn-main{padding:9px 18px!important;font-size:16px!important;min-height:40px;border-radius:8px!important}
 button,input,select{font-family:inherit;max-width:100%}
 input[type=number]{min-width:0}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7457c4;outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--cq-primary);outline-offset:2px}
 .input-grid button{min-height:36px;padding:7px!important}
 .controls{margin-top:8px!important}
 .point-card{padding:10px!important}
@@ -67,9 +67,39 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-button{transform:none!important;transition:background-color .12s,color .12s!important}button:active{transform:none!important}.point-card .toggle-opt{border-width:2px!important}.r8-guidance{font-size:15px!important;line-height:1.75!important}.r10-explanation{margin:10px 0} .r10-explanation>summary{cursor:pointer;color:#57449b;font-weight:600;padding:10px 0}
+button{transform:none!important;transition:background-color .12s,color .12s!important}button:active{transform:none!important}.point-card .toggle-opt{border-width:2px!important}.r8-guidance{font-size:15px!important;line-height:1.75!important}.r10-explanation{margin:10px 0} .r10-explanation>summary{cursor:pointer;color:var(--cq-primary-hover);font-weight:600;padding:10px 0}
 /* Keep the coordinate, calculation and decision readable in each card. */
 html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .point-card{display:flex!important;flex-direction:column!important;gap:10px!important;align-items:stretch!important;padding:12px!important}
 html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .coord-text{text-align:center;font-size:19px!important;margin:0!important}
 html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .input-group{width:100%;grid-template-columns:minmax(90px,1fr) 65px!important;font-size:14px!important}
 html body[data-activity-point="GH-01-K02"][data-activity-type="game"] .toggle-btn{width:100%;display:flex!important}
+
+#cq-course-actions button:hover, #cq-notice button:hover { background: var(--cq-bg); border-color: #CBD5E1; }
+#game-container :is(.btn, .btn-main) { border-radius: var(--cq-radius-sm); }
+#game-container :is(.btn, .btn-main):not(.btn-secondary, .btn-hint, .btn-reset) { background: var(--cq-primary); color: var(--cq-surface); }
+#game-container :is(.btn, .btn-main):not(.btn-secondary, .btn-hint, .btn-reset):hover { background: var(--cq-primary-hover); }
+#game-container .btn-secondary { background: var(--cq-surface); border: 1px solid var(--cq-border); color: var(--cq-ink); }
+#game-container .btn-secondary:hover { background: var(--cq-bg); border-color: #CBD5E1; }
+#game-container .canvas-wrapper, .cq-coordinate-plot { background: var(--cq-surface); border: 1px solid var(--cq-border); }
+#game-container .screen.active { padding-bottom: max(14px, env(safe-area-inset-bottom)) !important; }
+#game-container [role=status] { overflow-wrap: anywhere; }
+#cq-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: fixed;
+  inset: auto 12px 14px;
+  z-index: 9999;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--cq-primary-border);
+  border-radius: var(--cq-radius-md);
+  background: var(--cq-surface);
+  color: var(--cq-ink);
+  box-shadow: inset 3px 0 var(--cq-primary), var(--cq-shadow-card);
+  overflow-wrap: anywhere;
+}
+#cq-notice[hidden] { display: none; }
+#cq-notice button { flex: none; padding: 6px 10px; border: 1px solid var(--cq-border); border-radius: var(--cq-radius-sm); background: var(--cq-surface); color: var(--cq-ink); }

@@ -70,22 +70,22 @@
 })();
 </script>
 
-    <link rel="stylesheet" href="styles.css?v=20260922-stage-scroll-v3" />
-    <link rel="stylesheet" href="app/main/knowledge-assistant.css?v=20260922-hint-justification-v1" />
+    <link rel="stylesheet" href="styles.css?v=calm-academic" />
+    <link rel="stylesheet" href="app/main/knowledge-assistant.css?v=calm-academic" />
     <link rel="stylesheet" href="app/main/pilot-study.css?v=20261022" />
-    <link rel="stylesheet" href="app/main/learner-setup.css?v=20261024" />
+    <link rel="stylesheet" href="app/main/learner-setup.css?v=calm-academic" />
     <link rel="stylesheet" href="app/main/first-session-budget.css?v=r11" />
     <link rel="stylesheet" href="app/main/regulation-transfer.css?v=r11" />
-    <link rel="stylesheet" href="app/main/learning-workspace.css?v=20261014-workspace-v4" />
+    <link rel="stylesheet" href="app/main/learning-workspace.css?v=calm-academic" />
     <link rel="stylesheet" href="app/main/core-learning-activity.css?v=20261125" />
     <link rel="stylesheet" href="app/main/core-advanced-challenge.css?v=20261125" />
     <link rel="stylesheet" href="app/main/openmaic-classroom.css?v=20261014-course-space-v8" />
     <link rel="stylesheet" href="app/main/system-announcements.css?v=20260726-announcements-v5" />
     <link rel="stylesheet" href="lib/katex.min.css?v=0.17.0" />
-    <link rel="stylesheet" href="app/main/platform-theme.css?v=20260917-loading" />
+    <link rel="stylesheet" href="app/main/platform-theme.css?v=calm-academic" />
     <link rel="stylesheet" href="app/main/textbook-reading.css?v=20260909" />
     <link rel="stylesheet" href="app/main/proactive-hud.css?v=20261017-comfort-v2" />
-  <link rel="stylesheet" href="app/main/rehearsal.css" />
+    <link rel="stylesheet" href="app/main/rehearsal.css?v=calm-academic" />
   </head>
   <body class="pilot-single-chapter">
     <div id="app-loader" aria-label="加载中">
@@ -313,7 +313,7 @@
             <p>
               从读懂函数图像开始，学习极限与连续。
             </p>
-            <p class="home-introduction">在互动课件中动手探索，在练习与反馈中检验理解。遇到不懂的地方，可以和 AI 学习伙伴“知点”一起梳理思路。</p>
+            <p class="home-introduction">在互动课件中动手探索，在练习与反馈中检验理解。遇到不懂的地方，可以和知点（AI 学习伙伴）一起梳理思路。</p>
             <div class="hero-actions">
               <button class="button primary" type="button" data-view="learn">开始学习 <span aria-hidden="true">→</span></button>
               <button class="button secondary review-only" type="button" data-view="progress">查看学习记录</button>
@@ -387,7 +387,7 @@
                 <span class="lesson-module-summary-copy"><strong>后续学习任务</strong></span>
               </summary>
               <div class="chapter-outcome-heading" hidden>
-                <small data-proactive-outcomes-summary>完成章后测后开放；作答期间学习助手暂时关闭。</small>
+                <small data-proactive-outcomes-summary>完成章后测后开放；作答期间知点暂时关闭。</small>
               </div>
               <div class="lesson-module-steps chapter-outcome-path-stages" data-proactive-outcomes-path-stages></div>
               <button class="button soft" type="button" data-proactive-outcomes-open hidden>查看独立任务</button>
@@ -405,7 +405,7 @@
                 <button class="button soft" type="button" id="pilot-entry-button">预试</button>
                 <button class="button soft" type="button" id="learner-preferences-button">学习偏好</button>
                 <button class="button soft" id="workspace-coach-toggle" type="button" aria-controls="agentic-coach-panel" aria-expanded="false" hidden>待确认选择</button>
-                <button class="classroom-icon-button" id="workspace-tools-toggle" type="button" aria-controls="workspace-tools-body" aria-expanded="true" aria-label="收起知点" title="收起知点"><span>知点 AI</span><img src="assets/classroom-icons/PanelRightClose.svg" alt="" /></button>
+                <button class="classroom-icon-button" id="workspace-tools-toggle" type="button" aria-controls="workspace-tools-body" aria-expanded="true" aria-label="先收起 ▾" title="先收起 ▾"><span>知点</span><img src="assets/classroom-icons/PanelRightClose.svg" alt="" /></button>
               </div>
             </div>
             <div id="agentic-coach-panel" class="agentic-coach-panel" aria-live="polite"></div>
@@ -444,9 +444,9 @@
               <button id="workspace-tab-map" class="review-only" role="tab" type="button" data-workspace-tab="map" aria-selected="false" aria-controls="workspace-pane-map" tabindex="-1">知识路径</button>
             </div>
             <section id="workspace-pane-chat" class="workspace-tool-pane workspace-chat-pane" role="tabpanel" aria-labelledby="workspace-tab-chat">
-              <aside id="knowledge-assistant-root" class="knowledge-assistant-root" aria-label="知点学习侧栏"></aside>
+              <aside id="knowledge-assistant-root" class="knowledge-assistant-root" aria-label="右侧知点栏"></aside>
               <div class="workspace-companion-rest">
-                <h2>知点学习助教</h2>
+                <h2>知点</h2>
                 <p id="workspace-current-task">等待课程加载</p>
                 <div class="workspace-quiet-state" id="workspace-assistant-state" role="status">准备就绪</div>
               </div>

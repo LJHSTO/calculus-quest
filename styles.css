@@ -7507,3 +7507,13 @@ body.knowledge-outcomes-open .learning-action-dock {
 
 .study-learner .review-only,
 .study-learner #announcement-banner { display: none !important; }
+
+body { font-family: var(--cq-font-sans); }
+:where(table, input[type="number"], output, .countdown) { font-variant-numeric: tabular-nums; }
+.button:is(.primary, .secondary, .soft) { border-radius: var(--cq-radius-sm); }
+.button.primary { background: var(--cq-primary); border-color: var(--cq-primary); color: var(--cq-surface); }
+.button.primary:hover { background: var(--cq-primary-hover); border-color: var(--cq-primary-hover); }
+.button.secondary { background: var(--cq-surface); border: 1px solid var(--cq-border); color: var(--cq-ink); }
+.button.secondary:hover { background: var(--cq-bg); border-color: #CBD5E1; }
+.button.soft, .button.ghost { background: var(--cq-surface-subtle); color: var(--cq-muted); border-radius: 999px; }
+.button.soft:hover, .button.ghost:hover { background: var(--cq-border); }

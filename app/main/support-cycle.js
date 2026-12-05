@@ -3,7 +3,7 @@
   const goalNames = { cognitive:"弄清概念和步骤",metacognitive:"检查理解、安排下一步",motivational:"找到继续学习的理由",emotional:"缓一缓再继续",behavioral:"安排学习、选择资料" };
   const strategyNames = {concept_hint:"给一个线索",counterexample:"看一个不符合条件的例子",self_check:"核对自己的理解",plan_monitor:"定一个小目标并检查进展",value_connection:"联系你在意的用途",progress_feedback:"回看已经完成的小进步",cost_reduction:"先做更小的一步",acknowledge_reframe:"一起看看这次困难",calm_choice:"选择继续或休息",study_plan:"安排接下来几分钟",resource_navigation:"找到合适的课件或提问入口"};
   const needs = {concept:"概念或步骤没弄懂",monitoring:"不知道自己是否理解",clarify_concept:"想解释其中一个概念",reflection:"想整理刚才的探索发现",enrichment:"想试试更深入的挑战",value:"不清楚学这个有什么用",confidence:"担心自己学不会",cost:"现在觉得投入太多",frustration:"有些挫败或紧张",planning:"不知道接下来怎么安排",uncertain:"暂时说不清",none:"暂时不需要帮助"};
-  const statuses = {queued:"等待合适时机",offered:"已提供支持",engaged:"由你继续尝试",awaiting_check:"独立检查中",postponed:"稍后再说",closed:"本轮已结束",expired:"需要已过期，请重新确认"};
+  const statuses = {queued:"等待合适时机",offered:"已提供支持",engaged:"由你继续尝试",awaiting_check:"独立检查中",postponed:"已暂缓提醒",closed:"本轮已结束",expired:"需要已过期，请重新确认"};
   let owner="", snapshot=null, busy=false, error="", lastPoll=0, exposureMonitor=null, manualScope="";
   let requestSequence=0, pendingAction="", pendingNote="", pendingReportId="";
   const drafts=new Map(), sentExposure=new Set(), opened=new Map(), presentedInquiries=new Set(),presentedCues=new Set();
@@ -227,7 +227,7 @@
       }else{
         const controls=el('div');controls.className='support-assistance-permission';
         const authorize=button('允许这一次',()=>send('authorize'));
-        const decline=button('先自己试',()=>send('decline'));
+        const decline=button('我先自己试',()=>send('decline'));
         controls.append(authorize,decline);details.append(controls);
         if(receipt?.status==='declined')details.append(el('small','已选择自己尝试。需要时可以再允许。'));
         if(receipt?.status==='undone')details.append(el('small','结果已收起，可以重新演示。'));
@@ -308,7 +308,7 @@
     if(cognitive&&!enrichment){const check=button("用一道题独立检验",()=>request({action:"start_check",id:c.id}));check.dataset.taskCheckAction='';actions.append(check);}
     nextSteps.append(actions);
     const more=el('div');more.className='support-message-actions support-secondary-actions';
-    const close=button("结束本次讨论",()=>request({action:"close",id:c.id}));close.className='support-quiet-action';if(!busy)close.disabled=false;more.append(close);nextSteps.append(more);
+    const close=button("结束本轮帮助",()=>request({action:"close",id:c.id}));close.className='support-quiet-action';if(!busy)close.disabled=false;more.append(close);nextSteps.append(more);
     section.append(nextSteps);
     if(assistance||alternate){
       const options=el('details');options.className='support-optional-tools';
@@ -359,7 +359,7 @@
       });
       actions.setAttribute('role','group');actions.setAttribute('aria-label','回应知点邀请');
       start.className='support-primary-action';
-      actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('稍后再看',()=>request({action:'postpone',id:c.id})));
+      actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('5 分钟后再看',()=>request({action:'postpone',id:c.id})));
       const more=checkin(next,false,c.id);more.querySelector('summary').textContent='我需要其他帮助';
       card.append(heading,body,actions,more);
       const opening=global.KnowledgeAssistant.createOpeningQuestions?.();if(opening)card.append(opening);
@@ -379,7 +379,7 @@
         const reason = c.lastGate === "waiting_for_boundary" ? "完成手上的操作后，知点会接着讲。" : c.lastGate === "waiting_for_due_time" ? "稍后继续这次讲解。" : "知点正在准备这一步的讲解…";
         const seconds=Math.max(0,Math.ceil((Date.parse(c.dueAt||'')-Date.now())/1000));
         root.append(el('strong',c.rounds?'已安排补充帮助':'正在准备帮助'),el('p',seconds>0?`按照你的提醒间隔，约 ${seconds} 秒后，在你完成当前操作时继续。`:reason));
-        root.append(button('取消这次安排',()=>request({action:'close',id:c.id})));
+        root.append(button('结束本轮帮助',()=>request({action:'close',id:c.id})));
 
       }else if(c?.checkResult){ /* Saved results are rendered by the shared feedback/history view. */ }
       else if(c?.status === "expired") root.append(el("p",c.lastGate === "context_changed" ? "学习位置已变化，这次未交付的帮助已取消。需要时可在当前任务重新求助。" : "这次帮助未在有效时限内交付，或设置已变化；没有记为已收到。需要时可重新选择帮助。"));
@@ -387,7 +387,7 @@
       if(manualScope===next.scopeKey)root.append(checkin(next,true),button('收起求助入口',()=>{manualScope="";global.KnowledgeAssistant.refreshSupportSurface();}));
     }
     const generating=busy&&['report','advance','followup'].includes(pendingAction);
-    const status=el("p",busy?(generating?"知点正在根据你刚才的选择准备讲解…":pendingAction==='close'?"正在结束这轮帮助…":"正在保存…"):error);status.setAttribute("role","status");if(!busy&&!error)status.hidden=true;
+    const status=el("p",busy?(generating?"知点正在根据你刚才的选择准备讲解…":pendingAction==='close'?"正在结束本轮帮助…":"正在保存…"):error);status.setAttribute("role","status");if(!busy&&!error)status.hidden=true;
     if(generating){
       const waiting=el('section');waiting.className='support-turn-pending';
       if(pendingNote){const asked=el('p','你刚才问：'+pendingNote);asked.className='task-student-message';waiting.append(asked);}

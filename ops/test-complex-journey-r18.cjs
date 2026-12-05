@@ -97,7 +97,7 @@ async function journey(browser,arm){
    let before=row.replies.length;await page.getByRole('button',{name:/下一题：讲解第|请知点讲第 2 题/}).first().click();await completed(before);
    if(live)assert.equal(row.replies.at(-1).audit.contextAudit.retainedHistoryMessages,0,'新题不得混入旧题历史');
    await send('这道题和上一题的关键条件有什么不同？请只根据现在这道题完整说明，不要沿用上一道检查题。');
-   await page.getByRole('button',{name:'结束本次讨论',exact:true}).click();assert.equal(await page.locator('.task-response-form textarea:visible').count(),0);assert.equal(await page.locator('#workspace-tools-toggle').getAttribute('aria-expanded'),'false','结束讨论后收起侧栏');step(point+' 错题多轮、独立检查'+['答错并继续帮助','答对','暂不检查'][index%3]+'、换题、退出');
+   await page.getByRole('button',{name:'结束本轮帮助',exact:true}).click();assert.equal(await page.locator('.task-response-form textarea:visible').count(),0);assert.equal(await page.locator('#workspace-tools-toggle').getAttribute('aria-expanded'),'false','结束讨论后收起侧栏');step(point+' 错题多轮、独立检查'+['答错并继续帮助','答对','暂不检查'][index%3]+'、换题、退出');
    await primary.click();
    if(index===2){await dialog.waitFor();if(arm!=='A')await dialog.getByLabel('先保持当前设置').check();await dialog.getByRole('button',{name:'保存回顾并继续',exact:true}).click({timeout:210000});await dialog.waitFor({state:'hidden'});step('完成中段回顾与设置确认');}
   }

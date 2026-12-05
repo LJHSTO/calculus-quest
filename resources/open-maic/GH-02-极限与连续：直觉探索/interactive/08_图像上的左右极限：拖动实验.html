@@ -36,9 +36,9 @@ let sessionStorage = window.__openMaicSessionStorage;
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: #0f172a;
-    color: #e2e8f0;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
+    background: #F8FAFC;
+    color: #0F172A;
     overflow-x: hidden;
   }
   .app-container {
@@ -51,7 +51,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     min-height: 300px;
     position: relative;
     width: 100%;
-    background: #1e293b;
+    background: #FFFFFF;
   }
   #simCanvas {
     display: block;
@@ -72,7 +72,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     gap: 8px;
   }
   .hud-panel {
-    background: rgba(15, 23, 42, 0.88);
+    background: #FFFFFF;
     backdrop-filter: blur(8px);
     border: 1px solid rgba(148, 163, 184, 0.2);
     border-radius: 10px;
@@ -82,7 +82,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     min-width: 120px;
   }
   .hud-panel .label {
-    color: #94a3b8;
+    color: #475569;
     font-size: 11px;
     margin-bottom: 2px;
   }
@@ -91,9 +91,9 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-size: 16px;
     font-weight: 700;
   }
-  .hud-panel .value.left-color { color: #38bdf8; }
-  .hud-panel .value.right-color { color: #f472b6; }
-  .hud-panel .value.center-color { color: #fbbf24; }
+  .hud-panel .value.left-color { color: #4F46E5; }
+  .hud-panel .value.right-color { color: #EA580C; }
+  .hud-panel .value.center-color { color: #92400E; }
   .status-badge {
     display: inline-block;
     padding: 2px 10px;
@@ -101,16 +101,16 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-size: 12px;
     font-weight: 600;
   }
-  .status-badge.idle { background: #334155; color: #94a3b8; }
-  .status-badge.running { background: #065f46; color: #6ee7b7; }
-  .status-badge.paused { background: #78350f; color: #fcd34d; }
-  .status-badge.ended-meet { background: #065f46; color: #6ee7b7; }
-  .status-badge.ended-miss { background: #7f1d1d; color: #fca5a5; }
+  .status-badge.idle { background: #E2E8F0; color: #475569; }
+  .status-badge.running { background: #F0FDF4; color: #166534; }
+  .status-badge.paused { background: #FFFBEB; color: #92400E; }
+  .status-badge.ended-meet { background: #F0FDF4; color: #166534; }
+  .status-badge.ended-miss { background: #FEF2F2; color: #B91C1C; }
 
   .controls-panel {
     width: 100%;
-    background: #1e293b;
-    border-top: 1px solid #334155;
+    background: #FFFFFF;
+    border-top: 1px solid #E2E8F0;
     padding: 12px 14px 16px;
     overflow-y: auto;
     max-height: 45vh;
@@ -123,8 +123,8 @@ let sessionStorage = window.__openMaicSessionStorage;
     margin: 0 auto;
   }
   .control-group {
-    background: #0f172a;
-    border: 1px solid #334155;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
     border-radius: 10px;
     padding: 10px 12px;
   }
@@ -133,7 +133,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .control-group h3 {
     font-size: 12px;
-    color: #94a3b8;
+    color: #475569;
     margin-bottom: 8px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -148,14 +148,14 @@ let sessionStorage = window.__openMaicSessionStorage;
   .slider-row label {
     font-size: 13px;
     min-width: 80px;
-    color: #cbd5e1;
+    color: #475569;
   }
   .slider-row input[type="range"] {
     flex: 1;
     height: 6px;
     -webkit-appearance: none;
     appearance: none;
-    background: #334155;
+    background: #E2E8F0;
     border-radius: 3px;
     outline: none;
     min-height: 44px;
@@ -165,7 +165,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: #8b5cf6;
+    background: #4F46E5;
     cursor: pointer;
     border: 2px solid #c4b5fd;
   }
@@ -173,7 +173,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: #8b5cf6;
+    background: #4F46E5;
     cursor: pointer;
     border: 2px solid #c4b5fd;
   }
@@ -183,7 +183,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-weight: 700;
     min-width: 40px;
     text-align: right;
-    color: #e2e8f0;
+    color: #0F172A;
   }
   .btn-row {
     display: flex;
@@ -208,23 +208,24 @@ let sessionStorage = window.__openMaicSessionStorage;
     gap: 6px;
   }
   .btn-primary {
-    background: #8b5cf6;
+    background: #4F46E5;
     color: white;
     flex: 1;
   }
-  .btn-primary:hover { background: #7c3aed; }
+  .btn-primary:hover { background: #4338CA; }
   .btn-primary:active { transform: scale(0.97); }
   .btn-secondary {
-    background: #334155;
-    color: #e2e8f0;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    color: #0F172A;
   }
-  .btn-secondary:hover { background: #475569; }
+  .btn-secondary:hover { background: #F8FAFC; border-color: #CBD5E1; }
   .preset-btn {
     padding: 8px 14px;
-    border: 1px solid #475569;
+    border: 1px solid #64748B;
     border-radius: 8px;
-    background: #1e293b;
-    color: #cbd5e1;
+    background: #FFFFFF;
+    color: #475569;
     font-size: 13px;
     cursor: pointer;
     min-height: 44px;
@@ -232,27 +233,27 @@ let sessionStorage = window.__openMaicSessionStorage;
     touch-action: manipulation;
     transition: all 0.2s;
   }
-  .preset-btn:hover { background: #334155; border-color: #8b5cf6; }
-  .preset-btn.active { border-color: #8b5cf6; background: #2e1065; color: #c4b5fd; }
+  .preset-btn:hover { background: #E2E8F0; border-color: #4F46E5; }
+  .preset-btn.active { border-color: #4F46E5; background: #EEF2FF; color: #4338CA; }
   .toggle-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 6px 0;
   }
-  .toggle-row label { font-size: 13px; color: #cbd5e1; }
+  .toggle-row label { font-size: 13px; color: #475569; }
   .toggle-switch {
     position: relative;
     width: 48px;
     height: 28px;
-    background: #334155;
+    background: #E2E8F0;
     border-radius: 14px;
     cursor: pointer;
     transition: background 0.3s;
     min-width: 48px;
     min-height: 44px;
   }
-  .toggle-switch.active { background: #8b5cf6; }
+  .toggle-switch.active { background: #4F46E5; }
   .toggle-switch .toggle-knob {
     position: absolute;
     top: 3px;
@@ -290,7 +291,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     right: 10px;
     top: 50%;
     transform: translateY(-50%);
-    background: rgba(15, 23, 42, 0.92);
+    background: #FFFFFF;
     backdrop-filter: blur(8px);
     border: 1px solid rgba(148, 163, 184, 0.2);
     border-radius: 12px;
@@ -301,10 +302,10 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .reading-panel h4 {
     font-size: 12px;
-    color: #94a3b8;
+    color: #475569;
     margin-bottom: 8px;
     text-align: center;
-    border-bottom: 1px solid #334155;
+    border-bottom: 1px solid #E2E8F0;
     padding-bottom: 6px;
   }
   .reading-row {
@@ -314,7 +315,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     padding: 4px 0;
     font-size: 13px;
   }
-  .reading-row .r-label { color: #94a3b8; }
+  .reading-row .r-label { color: #475569; }
   .reading-row .r-value {
     font-family: monospace;
     font-weight: 700;
@@ -322,7 +323,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .reading-divider {
     border: none;
-    border-top: 1px dashed #475569;
+    border-top: 1px dashed #64748B;
     margin: 6px 0;
   }
 
@@ -1017,7 +1018,44 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
-</style><style>.message-banner.observed{color:#edf5ff;background:#223952;border:1px solid #6083a8}</style><script src="../../主动探索证据/native-task-observation.js"></script></head>
+</style><style>.message-banner.observed{color:#edf5ff;background:#223952;border:1px solid #6083a8}</style><script src="../../主动探索证据/native-task-observation.js"></script><style>
+html body:has(#cq-limit-simulation):has(#simCanvas) { height: auto !important; max-height: none !important; overflow-y: auto !important; }
+html body:has(#simCanvas) #cq-limit-simulation {
+  display: flex !important;
+  flex-direction: column !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 8px 8px 14px;
+  gap: 8px;
+}
+html body:has(#simCanvas) #cq-limit-simulation #canvasWrapper {
+  width: 100% !important;
+  height: clamp(220px, 44dvh, 460px) !important;
+  max-height: none !important;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+}
+html body:has(#simCanvas) #cq-limit-simulation .r8-figure {
+  display: block !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0;
+}
+html body:has(#simCanvas) #cq-limit-simulation .controls-panel { width: 100% !important; max-height: none !important; padding-bottom: 14px !important; }
+.hud-overlay { position: static; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.hud-panel, #readingPanel { min-width: 0; background: #FFFFFF; border: 1px solid #E2E8F0; font-variant-numeric: tabular-nums; }
+.plot-and-readings { display: grid; gap: 8px; align-items: start; min-width: 0; }
+#readingPanel { position: static; transform: none; width: 100%; max-height: none; }
+#messageBanner { display: none; position: static; transform: none; white-space: normal; }
+#messageBanner.show { display: block; }
+#messageBanner.success { background: #F0FDF4; color: #166534; }
+#messageBanner.fail { background: #FEF2F2; color: #B91C1C; }
+#messageBanner.info { background: #EEF2FF; color: #4338CA; }
+@media (min-width: 720px) { .plot-and-readings { grid-template-columns: minmax(0, 1fr) minmax(190px, 22%); } }
+@media (max-width: 500px) { .hud-overlay { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style></head>
 <body>
 
 <script type="application/json" id="widget-config">
@@ -1100,10 +1138,7 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
 }
 </script>
 
-<div class="app-container">
-  <div class="canvas-wrapper" id="canvasWrapper">
-    <canvas id="simCanvas"></canvas>
-
+<div class="app-container" id="cq-limit-simulation">
     <div class="hud-overlay">
       <div class="hud-panel">
         <div class="label">状态</div>
@@ -1122,7 +1157,10 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
         <div id="breakpointDisplay" class="value center-color">0.00</div>
       </div>
     </div>
-
+  <div class="plot-and-readings">
+    <div class="canvas-wrapper" id="canvasWrapper">
+      <canvas id="simCanvas"></canvas>
+    </div>
     <div class="reading-panel" id="readingPanel">
       <h4>📋 极限读数面板</h4>
       <div class="reading-row">
@@ -1149,12 +1187,11 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
       </div>
       <div class="reading-row">
         <span class="r-label">结论</span>
-        <span class="r-value" id="conclusionVal" style="color:#94a3b8;">—</span>
+        <span class="r-value" id="conclusionVal" style="color:#475569;">—</span>
       </div>
     </div>
-
-    <div class="message-banner" id="messageBanner"></div>
   </div>
+  <div class="message-banner" id="messageBanner" role="status"></div>
 
   <div class="controls-panel">
     <div class="controls-grid">
@@ -1262,20 +1299,19 @@ const wrapper = document.getElementById('canvasWrapper');
 let W, H, dpr;
 function resizeCanvas() {
   dpr = window.devicePixelRatio || 1;
-  const rect = wrapper.getBoundingClientRect();
-  W = rect.width;
-  H = rect.height;
+  W = wrapper.clientWidth;
+  H = wrapper.clientHeight;
   canvas.width = W * dpr;
   canvas.height = H * dpr;
   canvas.style.width = W + 'px';
   canvas.style.height = H + 'px';
-  if (ctx) if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   draw();
 }
-window.addEventListener('resize', resizeCanvas);
+new ResizeObserver(resizeCanvas).observe(wrapper);
 
 // ====== Coordinate System ======
-const graphMargin = { top: 70, bottom: 40, left: 50, right: 180 };
+const graphMargin = { top: 26, bottom: 30, left: 34, right: 36 };
 const xRange = [-6, 6];
 const yRange = [-6, 6];
 
@@ -1427,7 +1463,7 @@ function draw() {
   const type = state.functionType;
 
   // Background
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
 
   // Graph area background
@@ -1435,11 +1471,11 @@ function draw() {
   const gy = graphMargin.top;
   const gw = W - graphMargin.left - graphMargin.right;
   const gh = H - graphMargin.top - graphMargin.bottom;
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(gx, gy, gw, gh);
 
   // Grid
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1;
   for (let x = Math.ceil(xRange[0]); x <= Math.floor(xRange[1]); x++) {
     ctx.beginPath();
@@ -1455,7 +1491,7 @@ function draw() {
   }
 
   // Axes
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = '#64748B';
   ctx.lineWidth = 2;
   // X axis
   ctx.beginPath();
@@ -1483,7 +1519,7 @@ function draw() {
   }
 
   // Breakpoint vertical dashed line
-  ctx.strokeStyle = '#fbbf2466';
+  ctx.strokeStyle = '#92400E66';
   ctx.lineWidth = 1.5;
   ctx.setLineDash([6, 4]);
   ctx.beginPath();
@@ -1493,7 +1529,7 @@ function draw() {
   ctx.setLineDash([]);
 
   // Breakpoint label
-  ctx.fillStyle = '#fbbf24';
+  ctx.fillStyle = '#0F172A';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('x = a = ' + (Number.isFinite(Number(a)) ? Number(a) : 0).toFixed(1), toCanvasX(a), gy - 6);
@@ -1505,7 +1541,7 @@ function draw() {
 
   // Left curve (x < a)
   ctx.beginPath();
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = '#4F46E5';
   ctx.lineWidth = 2.5;
   let started = false;
   for (let x = xRange[0]; x < a - 0.05; x += step) {
@@ -1519,7 +1555,7 @@ function draw() {
 
   // Right curve (x > a)
   ctx.beginPath();
-  ctx.strokeStyle = '#f472b6';
+  ctx.strokeStyle = '#EA580C';
   ctx.lineWidth = 2.5;
   started = false;
   for (let x = xRange[1]; x > a + 0.05; x -= step) {
@@ -1533,7 +1569,7 @@ function draw() {
 
   // Limit approach lines (dashed)
   if (leftLimit !== null && isFinite(leftLimit) && leftLimit >= yRange[0] && leftLimit <= yRange[1]) {
-    ctx.strokeStyle = '#38bdf844';
+    ctx.strokeStyle = '#4F46E544';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -1545,15 +1581,15 @@ function draw() {
     // Open circle at left limit
     ctx.beginPath();
     ctx.arc(toCanvasX(a), toCanvasY(leftLimit), 6, 0, Math.PI * 2);
-    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.fillStyle = '#0f172a';
-    ctx.fill();
   }
 
   if (rightLimit !== null && isFinite(rightLimit) && rightLimit >= yRange[0] && rightLimit <= yRange[1]) {
-    ctx.strokeStyle = '#f472b644';
+    ctx.strokeStyle = '#EA580C44';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -1565,11 +1601,11 @@ function draw() {
     // Open circle at right limit
     ctx.beginPath();
     ctx.arc(toCanvasX(a), toCanvasY(rightLimit), 6, 0, Math.PI * 2);
-    ctx.strokeStyle = '#f472b6';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.fillStyle = '#0f172a';
-    ctx.fill();
   }
 
   // f(a) point if defined
@@ -1577,32 +1613,32 @@ function draw() {
   if (fa !== null && isFinite(fa) && fa >= yRange[0] && fa <= yRange[1]) {
     ctx.beginPath();
     ctx.arc(toCanvasX(a), toCanvasY(fa), 6, 0, Math.PI * 2);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#DC2626';
     ctx.fill();
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#0F172A';
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('f(a)=' + (Number.isFinite(Number(fa)) ? Number(fa) : 0).toFixed(2), toCanvasX(a) + 10, toCanvasY(fa) - 8);
   } else if (type === 0 || type === 2) {
     // Show "undefined" marker
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#0F172A';
     ctx.font = '10px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('f(a) 无定义', toCanvasX(a), gy + gh - 10);
   }
 
   // Draw ants
-  drawAnt(toCanvasX(state.leftAntX), toCanvasY(f_eval(state.leftAntX, a, type)), '#38bdf8', '左', -1);
-  drawAnt(toCanvasX(state.rightAntX), toCanvasY(f_eval(state.rightAntX, a, type)), '#f472b6', '右', 1);
+  drawAnt(toCanvasX(state.leftAntX), toCanvasY(f_eval(state.leftAntX, a, type)), '#4F46E5', '左', -1);
+  drawAnt(toCanvasX(state.rightAntX), toCanvasY(f_eval(state.rightAntX, a, type)), '#EA580C', '右', 1);
 
   // Draw epsilon band
   ctx.fillStyle = 'rgba(139, 92, 246, 0.08)';
   const ep = state.epsilon;
-  ctx.fillRect(toCanvasX(a - ep), gy, 2 * toCanvasX(ep) > 0 ? 2 * toCanvasX(ep) : toCanvasX(a + ep) - toCanvasX(a - ep), gh);
+  ctx.fillRect(toCanvasX(a - ep), gy, toCanvasX(a + ep) - toCanvasX(a - ep), gh);
 
   // Border around graph area
   ctx.strokeStyle = '#334155';
@@ -1775,7 +1811,7 @@ function updateReadingPanel() {
 
   if (state.ended) {
     document.getElementById('conclusionVal').textContent = reveal?limitObservation(leftL, rightL).label:'请根据图像判断';
-    document.getElementById('conclusionVal').style.color = '#c4ddff';
+    document.getElementById('conclusionVal').style.color = '#4338CA';
   }
 }
 
@@ -1882,7 +1918,7 @@ function resetSimulation() {
   document.getElementById('rightYVal').textContent = '—';
   document.getElementById('fAtAVal').textContent = '—';
   document.getElementById('conclusionVal').textContent = '—';
-  document.getElementById('conclusionVal').style.color = '#94a3b8';
+  document.getElementById('conclusionVal').style.color = '#475569';
 
   updateHUD();
   draw();
@@ -2157,6 +2193,8 @@ CQSimulationState.install('GH-02-K02',{
 </script>
 <script id="openmaic-courseware-layout-runtime-v52">
 (function () {
+  // This scene lays out its readouts and controls around the plot in CSS.
+  if (document.getElementById("cq-limit-simulation")) return;
   var desktopMinWidth = 900;
   var panelSelector = [
     ".controls-panel",

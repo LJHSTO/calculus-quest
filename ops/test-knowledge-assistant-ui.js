@@ -28,7 +28,7 @@ const envExample = read(".env.example");
 
 assert.match(
   indexHtml,
-  /app\/main\/knowledge-assistant\.css\?v=20260922-hint-justification-v1/
+  /app\/main\/knowledge-assistant\.css\?v=calm-academic/
 );
 assert.match(
   indexHtml,
@@ -84,7 +84,7 @@ assert.match(assistantSource, /data-knowledge-new-conversation/);
 assert.match(assistantSource, /data-knowledge-quota/);
 assert.match(
   serverSource,
-  /verification:\s*live \? "pending" : "local"[\s\S]*?label:\s*live \? "AI 助教" : "课程提示"/,
+  /verification:\s*live \? "pending" : "local"[\s\S]*?label:\s*live \? "知点" : "课程提示"/,
   "助教名称不应显示为不可用；连接验证仍保持 pending"
 );
 assert.match(
@@ -520,7 +520,7 @@ assert.match(assistantCss, /\.knowledge-proactive-nudge\s*\{/);
 assert.match(assistantCss, /\.knowledge-assistant-root\.is-open \.knowledge-proactive-nudge/);
 assert.match(
   indexHtml,
-  /knowledge-assistant\.css\?v=20260922-hint-justification-v1/,
+  /knowledge-assistant\.css\?v=calm-academic/,
   "the proactive verification UI must ship behind a fresh stylesheet cache key"
 );
 assert.doesNotMatch(

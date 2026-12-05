@@ -49,10 +49,12 @@ async function main(){
     const challenge=page.locator('[data-core-advanced-challenge]:visible');await challenge.waitFor();
     assert.match(await challenge.innerText(), /g\(x\).*h\(x\)/s);
     const help=page.locator('.task-support-panel:visible');
-    await help.getByRole('button',{name:'靠边收起图标'}).click();
-    await page.waitForFunction(()=>Boolean(document.querySelector('#zhidi-floating-companion').dataset.dockedEdge));
-    await help.getByRole('button',{name:'恢复浮动图标'}).click();
-    await page.waitForFunction(()=>!document.querySelector('#zhidi-floating-companion').dataset.dockedEdge);
+    const activeCycle=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.id);
+    await help.getByRole('button',{name:'先收起 ▾',exact:true}).click();
+    await help.locator('.task-support-content').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.id),activeCycle);
+    await help.getByRole('button',{name:'展开帮助',exact:true}).click();
+    await help.locator('.task-support-content').waitFor({state:'visible'});
     await page.locator('#auth-menu-toggle').click();
     await page.getByRole('button',{name:'查看知点设置'}).click();
     const settings=page.locator('#learner-setup[open] .learner-settings-overview');

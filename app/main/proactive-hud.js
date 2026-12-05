@@ -3,7 +3,7 @@
   // Explicit engineering view only. This flag controls presentation, not access
   // to private study data; authenticated server endpoints retain that boundary.
   const explicitlyRequested = new URLSearchParams(global.location.search).get("research") === "1";
-  const names = { inline: "任务内", sidebar: "助教栏", tip: "提示", example: "例子", interactive: "动手试", chat: "对话",
+  const names = { inline: "任务内", sidebar: "右侧知点栏", tip: "提示", example: "例子", interactive: "动手试", chat: "对话",
     simulation: "模拟探索", game: "闯关游戏", mindMap: "概念图", visualization3d: "三维视图",
     silent: "保持沉默", wait: "等待自然边界", boundary: "自然边界介入", immediate: "当前窗口介入",
     cancel: "取消过时建议", delayed: "暂缓投递", confirmation:"已主动询问，等待确认",

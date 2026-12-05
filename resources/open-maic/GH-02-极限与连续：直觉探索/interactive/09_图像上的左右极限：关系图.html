@@ -36,9 +36,9 @@ let sessionStorage = window.__openMaicSessionStorage;
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-    background: #0d1117;
-    color: #e6edf3;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
+    background: #F8FAFC;
+    color: #0F172A;
     overflow: hidden;
     height: 100vh;
     display: flex;
@@ -63,7 +63,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   .node-group { cursor: pointer; }
   .node-group .node-bg {
     fill: #ffffff;
-    stroke: #30363d;
+    stroke: #CBD5E1;
     stroke-width: 2;
     rx: 12;
     ry: 12;
@@ -123,7 +123,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     stroke-width: 3;
   }
   .edge-label-bg {
-    fill: #161b22;
+    fill: #FFFFFF;
     rx: 4;
     ry: 4;
   }
@@ -136,7 +136,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .edge-path.active ~ .edge-label-group .edge-label,
   .edge-path.highlight-path ~ .edge-label-group .edge-label {
-    fill: #e6edf3;
+    fill: #0F172A;
   }
 
   .node-group.hidden, .edge-group.hidden {
@@ -152,8 +152,8 @@ let sessionStorage = window.__openMaicSessionStorage;
   #sidebar {
     width: 340px;
     min-width: 340px;
-    background: #161b22;
-    border-left: 1px solid #30363d;
+    background: #FFFFFF;
+    border-left: 1px solid #CBD5E1;
     display: flex;
     flex-direction: column;
     transition: transform 0.3s, min-width 0.3s, width 0.3s;
@@ -171,9 +171,9 @@ let sessionStorage = window.__openMaicSessionStorage;
     right: 0;
     top: 12px;
     z-index: 200;
-    background: #21262d;
-    border: 1px solid #30363d;
-    color: #e6edf3;
+    background: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #0F172A;
     padding: 8px 10px;
     cursor: pointer;
     border-radius: 6px 0 0 6px;
@@ -185,10 +185,10 @@ let sessionStorage = window.__openMaicSessionStorage;
 
   .sidebar-header {
     padding: 16px;
-    border-bottom: 1px solid #30363d;
+    border-bottom: 1px solid #CBD5E1;
     font-size: 16px;
     font-weight: 700;
-    color: #e6edf3;
+    color: #0F172A;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -201,8 +201,8 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
 
   .detail-card {
-    background: #0d1117;
-    border: 1px solid #30363d;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
     border-radius: 10px;
     padding: 14px;
     margin-bottom: 12px;
@@ -222,11 +222,11 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .detail-card .math {
     display: inline-block;
-    background: #161b22;
+    background: #FFFFFF;
     padding: 2px 8px;
     border-radius: 4px;
     font-family: "Cambria Math", "Times New Roman", serif;
-    color: #e6edf3;
+    color: #0F172A;
     font-size: 13px;
     margin: 2px 0;
   }
@@ -254,15 +254,15 @@ let sessionStorage = window.__openMaicSessionStorage;
   /* Controls */
   .controls {
     padding: 12px 16px;
-    border-top: 1px solid #30363d;
+    border-top: 1px solid #CBD5E1;
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
   }
   .controls button {
-    background: #21262d;
-    border: 1px solid #30363d;
-    color: #e6edf3;
+    background: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #0F172A;
     padding: 8px 14px;
     border-radius: 6px;
     cursor: pointer;
@@ -272,7 +272,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     flex: 1;
     min-width: 80px;
   }
-  .controls button:hover { background: #30363d; }
+  .controls button:hover { background: #CBD5E1; }
   .controls button:disabled {
     opacity: 0.4;
     cursor: not-allowed;
@@ -285,8 +285,8 @@ let sessionStorage = window.__openMaicSessionStorage;
 
   /* Simulation Panel */
   .sim-panel {
-    background: #0d1117;
-    border: 1px solid #30363d;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
     border-radius: 10px;
     padding: 14px;
     margin-bottom: 12px;
@@ -309,9 +309,9 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .sim-row input {
     flex: 1;
-    background: #161b22;
-    border: 1px solid #30363d;
-    color: #e6edf3;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    color: #0F172A;
     padding: 6px 10px;
     border-radius: 6px;
     font-size: 13px;
@@ -358,7 +358,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     padding: 8px;
     font-size: 12px;
     color: #484f58;
-    border-top: 1px solid #30363d;
+    border-top: 1px solid #CBD5E1;
   }
 
   /* Observable Evidence Badge */
@@ -372,7 +372,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     line-height: 1.6;
     color: #d2a8ff;
   }
-  .evidence-badge strong { color: #e6edf3; }
+  .evidence-badge strong { color: #0F172A; }
 
   /* Mobile */
   @media (max-width: 768px) {

@@ -36,28 +36,28 @@ let sessionStorage = window.__openMaicSessionStorage;
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-    background: #0d1117;
-    color: #e6edf3;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
+    background: #F8FAFC;
+    color: #0F172A;
     height: 100vh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
   .header {
-    background: #161b22;
+    background: #FFFFFF;
     padding: 10px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid #30363d;
+    border-bottom: 1px solid #CBD5E1;
     flex-shrink: 0;
     z-index: 10;
   }
   .header h1 {
     font-size: 16px;
     font-weight: 600;
-    color: #f0f6fc;
+    color: #0F172A;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -69,9 +69,9 @@ let sessionStorage = window.__openMaicSessionStorage;
     align-items: center;
   }
   .btn {
-    background: #21262d;
-    color: #e6edf3;
-    border: 1px solid #30363d;
+    background: #F1F5F9;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
     padding: 6px 14px;
     border-radius: 6px;
     cursor: pointer;
@@ -82,7 +82,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     align-items: center;
     gap: 4px;
   }
-  .btn:hover { background: #30363d; }
+  .btn:hover { background: #CBD5E1; }
   .btn:active { background: #484f58; }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
   .btn-primary {
@@ -107,8 +107,8 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .sidebar {
     width: 320px;
-    background: #161b22;
-    border-left: 1px solid #30363d;
+    background: #FFFFFF;
+    border-left: 1px solid #CBD5E1;
     overflow-y: auto;
     transition: transform 0.3s ease, width 0.3s ease;
     flex-shrink: 0;
@@ -125,13 +125,13 @@ let sessionStorage = window.__openMaicSessionStorage;
     right: 320px;
     top: 8px;
     z-index: 6;
-    background: #161b22;
-    border: 1px solid #30363d;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
     border-right: none;
     border-radius: 6px 0 0 6px;
     padding: 6px 8px;
     cursor: pointer;
-    color: #e6edf3;
+    color: #0F172A;
     font-size: 16px;
     transition: right 0.3s ease;
   }
@@ -145,7 +145,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .sidebar-content h2 {
     font-size: 15px;
-    color: #f0f6fc;
+    color: #0F172A;
     margin-bottom: 12px;
     display: flex;
     align-items: center;
@@ -158,8 +158,8 @@ let sessionStorage = window.__openMaicSessionStorage;
     margin-bottom: 10px;
   }
   .sidebar-content .detail-block {
-    background: #0d1117;
-    border: 1px solid #30363d;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
     border-radius: 8px;
     padding: 12px;
     margin-bottom: 12px;
@@ -196,7 +196,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #30363d;
+    background: #CBD5E1;
     transition: background 0.3s;
   }
   .step-dot.active {
@@ -233,11 +233,11 @@ let sessionStorage = window.__openMaicSessionStorage;
     pointer-events: none;
   }
   .node-label {
-    fill: #0d1117;
+    fill: #F8FAFC;
     font-size: 13px;
     font-weight: 600;
     text-anchor: middle;
-    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
     pointer-events: none;
   }
   .node-icon {
@@ -249,7 +249,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     fill: #57606a;
     font-size: 10.5px;
     text-anchor: middle;
-    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
     pointer-events: none;
   }
   .edge-path {
@@ -275,7 +275,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     fill: #8b949e;
     font-size: 11px;
     text-anchor: middle;
-    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
     transition: fill 0.3s, opacity 0.3s;
   }
   .edge-label.revealed {
@@ -332,7 +332,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   .tooltip {
     position: absolute;
     background: #1c2128;
-    border: 1px solid #30363d;
+    border: 1px solid #CBD5E1;
     border-radius: 8px;
     padding: 10px 14px;
     font-size: 12px;
@@ -345,7 +345,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .tooltip .tt-title {
     font-weight: 600;
-    color: #f0f6fc;
+    color: #0F172A;
     margin-bottom: 4px;
     display: flex;
     align-items: center;

@@ -104,7 +104,7 @@ async function main(){
     // Block an attempted cross-unit transition; active help and data remain.
     assert.equal(await page.evaluate(()=>selectUnit('GH-01-K02')),false);
     assert.equal((await snapshot()).unit,'GH-01-K01');assert.equal((await snapshot()).id,before.id);
-    await page.getByRole('button',{name:'结束这轮帮助',exact:true}).first().click();
+    await page.getByRole('button',{name:'结束本轮帮助',exact:true}).first().click();
     await page.waitForFunction(()=>!SupportCycleUI.active(KnowledgeAssistant.designSpaceSnapshot().supportCycle));
     assert.deepEqual((await snapshot()).core.comparison,before.core.comparison);
     assert.deepEqual(errors,[]);

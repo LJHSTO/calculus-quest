@@ -15,8 +15,8 @@
     const description = document.createElement('p');
     const timing=budget?.excludesConfiguration?'查看和选择设置会单独计时。':'这段时间包括签到和设置。';
     description.textContent = expired
-      ? '今天的学习时间到了。你的作答和草稿都已保留。三天后还有一次练习，现场老师会告诉你怎么参加。'
-      : `今天的学习约 90 分钟。${timing}请为最后的小测、回顾和问卷留出约 20 分钟。需要帮助可以找现场老师。三天后的练习约 30 分钟。`;
+      ? '今天的学习时间到了。你的作答和草稿都已保留。三天后还有一次练习，现场研究人员会告诉你怎么参加。'
+      : `今天的学习约 90 分钟。${timing}请为最后的小测、回顾和问卷留出约 20 分钟。需要帮助可以找现场研究人员。三天后的练习约 30 分钟。`;
     const close = document.createElement('button'); close.type = 'button'; close.textContent = expired ? '知道了，查看已保存内容' : '继续当前学习'; close.onclick = () => notice.close();
     notice.append(title, description, close); document.body.append(notice); notice.showModal();
   }
@@ -26,7 +26,7 @@
     if (closed() && !warned.has(runId)) { warned.add(runId); global.dispatchEvent(new CustomEvent('cq:first-session-closed', { detail: { runId } })); explain(true); }
     if (!budget.completed && !closed() && elapsedNow() >= budget.posttestReserveFromSeconds && !reminded.has(runId)) {
       reminded.add(runId);reminder = document.createElement('section');reminder.className = 'first-session-budget-reminder';
-      const text = document.createElement('p');text.setAttribute('role','status');text.textContent = '请留出约 20 分钟完成最后的小测、回顾和问卷。如果还在做前面的任务，可以找现场老师一起安排。';
+      const text = document.createElement('p');text.setAttribute('role','status');text.textContent = '请留出约 20 分钟完成最后的小测、回顾和问卷。如果还在做前面的任务，可以找现场研究人员一起安排。';
       const dismiss = document.createElement('button');dismiss.type = 'button';dismiss.textContent = '知道了';dismiss.onclick = () => { reminder?.remove(); reminder = null; };
       reminder.append(text,dismiss);document.body.append(reminder);
     }

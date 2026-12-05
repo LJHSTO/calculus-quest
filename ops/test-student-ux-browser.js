@@ -52,11 +52,11 @@ async function main(){
    await support.getByRole('button',{name:'收起简短提示',exact:true}).click();
   }
   if(point==='GH-01-K01'){
-   await support.getByRole('button',{name:'这次先不看',exact:true}).click();await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().offer);
+   await support.getByRole('button',{name:'我先自己试',exact:true}).click();await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().offer);
    await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().muted),false,'稍后只推迟本条，不关闭知识点');return;
   }
   if(point==='GH-01-K03'){
-   await support.getByRole('button',{name:'关闭本知识点主动提醒',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
+   await support.getByRole('button',{name:'本节免打扰',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
    await teacher.getByRole('button',{name:'恢复本知识点提醒',exact:true}).click();await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().muted);return;
   }
   await support.locator('.knowledge-proactive-inline-offer footer .is-primary').click();
@@ -321,7 +321,7 @@ async function main(){
    assert.equal(await support.getByRole('textbox',{name:'继续交流（选填）',exact:true}).inputValue(),'','发送成功后清空草稿并保留工作区对话');
    const conversation=await support.locator('.has-task-conversation').evaluate(n=>{const h=n.querySelector('.task-conversation-scroll'),input=n.querySelector('textarea').getBoundingClientRect();return {bottom:h.scrollHeight-h.scrollTop-h.clientHeight,inputBottom:input.bottom,panelBottom:n.getBoundingClientRect().bottom};});
    assert.ok(conversation.bottom<3&&conversation.inputBottom<=conversation.panelBottom,'新回复自动进入视野，输入框保持可见：'+JSON.stringify(conversation));
-   await shot('全屏老师讲解');await support.getByRole('button',{name:'结束这轮帮助',exact:true}).click();await closeProbe();
+   await shot('全屏老师讲解');await support.getByRole('button',{name:'结束本轮帮助',exact:true}).click();await closeProbe();
    const retryAt=Date.now();for(let i=0;i<2;i++){await games.wrong(frame,'GH-01-K01');await page.waitForTimeout(350);}
    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='awaiting_confirmation');timings.push({arm,event:'结束帮助后新的连续错误再次询问',ms:Date.now()-retryAt});
    await support.getByRole('button',{name:'我先自己试',exact:true}).click();

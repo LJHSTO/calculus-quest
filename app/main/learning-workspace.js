@@ -292,6 +292,19 @@
   manualHelp.type='button';manualHelp.className='button soft';manualHelp.hidden=true;manualHelp.textContent='向知点求助';
   manualHelp.addEventListener('click',()=>global.SupportCycleUI?.openManual());
   $('.classroom-footer').append(noticeStatus,supportNotice,manualHelp);
+  const supportActionStatus = document.createElement('p');
+  supportActionStatus.className = 'workspace-support-action-status';
+  supportActionStatus.setAttribute('role', 'status');
+  supportActionStatus.hidden = true;
+  $('.player-top').append(supportActionStatus);
+  let supportActionTimer;
+  function announceSupportAction(message) {
+    clearTimeout(supportActionTimer);
+    supportActionStatus.hidden = !message;
+    supportActionStatus.textContent = message;
+    if (message) supportActionTimer = setTimeout(() => announceSupportAction(''), 8000);
+  }
+
   let pendingSnapshot = null;
   let announcedHelp="";
   let collapsedHelpId="";
@@ -406,7 +419,7 @@
     button.classList.toggle("has-pending-support", toolsCollapsed && pending);
     button.title = toolsCollapsed
       ? snapshot?.locked ? "知点 · 独立作答中" : pending ? "查看知点的帮助" : "向知点提问"
-      : "收起知点面板";
+      : "先收起 ▾";
     button.querySelector("span").textContent=button.title;
     button.setAttribute("aria-label", button.title);
   }
@@ -416,7 +429,7 @@
     shell.classList.toggle("tools-collapsed", toolsCollapsed);
     const button = $("#workspace-tools-toggle");
     button.setAttribute("aria-expanded", String(!toolsCollapsed));
-    button.title = toolsCollapsed ? "展开知点" : "收起知点";
+    button.title = toolsCollapsed ? "展开知点" : "先收起 ▾";
     button.setAttribute("aria-label", button.title);
     button.querySelector("img").src = `assets/classroom-icons/PanelRight${toolsCollapsed ? "Open" : "Close"}.svg`;
     updateToolsIndicator();
@@ -1365,7 +1378,7 @@
     syncIndependentNavigationLock();
     syncKnowledgePrimaryAction();
   });
-  global.LearningWorkspace = Object.freeze({ sync, syncPlayback, hasCommonTableTask, knowledgePrimaryAction, advanceKnowledge, regulationCourseProtected, resumeRegulationTask,
+  global.LearningWorkspace = Object.freeze({ announceSupportAction, sync, syncPlayback, hasCommonTableTask, knowledgePrimaryAction, advanceKnowledge, regulationCourseProtected, resumeRegulationTask,
     openCore,openCoreExtension,openAlternate: showCoreOrAlternate,refreshCoreTaskGate:syncKnowledgePrimaryAction,
     openGuide,
     showCoach: () => {

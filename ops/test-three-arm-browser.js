@@ -70,7 +70,7 @@ async function nativeLesson(page,id,arm,{openQuiz=true}={}){
       for(const wrong of [4,6]){await fill('#out-b',wrong);await click('button[onclick="submitComparison()"]');}
       const invite=page.locator('.support-inquiry:visible');await invite.waitFor({timeout:35000});await button(invite,'请知点点拨一下').click();
       const help=page.locator('.support-goal-message:not(.support-inquiry):visible');await help.locator('[data-support-body]').waitFor();
-      await button(help,'结束本次讨论').click();await help.waitFor({state:'hidden'});
+      await button(help,'结束本轮帮助').click();await help.waitFor({state:'hidden'});
     }
     await fill('#out-b',7);await click('button[onclick="submitComparison()"]');await click(frame.locator('#options-container button').first());await click('.r7-continue:visible');
     await click(frame.locator('#input-grid button').filter({hasText:/^0$/}));await fill('#out-a',-1);await fill('#out-b',1);await click('button[onclick="submitComparison()"]');await click(frame.locator('#options-container button').first());

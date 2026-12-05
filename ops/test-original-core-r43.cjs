@@ -219,7 +219,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
           await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().sceneType==='game');
           await frame.waitForFunction(()=>document.activeElement.id==='out-a');
           assert.deepEqual(await active(),before,'real support return preserves exact incorrect level and draft');
-          const end=page.getByRole('button',{name:'结束这轮帮助',exact:true}).first();
+          const end=page.getByRole('button',{name:'结束本轮帮助',exact:true}).first();
           if(!await end.isVisible())await page.locator('#zhidi-floating-companion:visible').click();
           await end.click();
           await page.waitForFunction(()=>!SupportCycleUI.active(KnowledgeAssistant.designSpaceSnapshot().supportCycle));
@@ -374,7 +374,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
           await skipSuggestion.first().waitFor({state:'hidden'});
         }
       }
-      const pendingHelp=page.getByRole('button',{name:/^(我先自己试|继续当前学习|收起这条提示)$/}).filter({visible:true});
+      const pendingHelp=page.getByRole('button',{name:/^(我先自己试|继续当前学习|结束本轮帮助)$/}).filter({visible:true});
       if(await pendingHelp.count()){
         await pendingHelp.first().click();
         await pendingHelp.first().waitFor({state:'hidden'});

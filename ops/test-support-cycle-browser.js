@@ -31,7 +31,7 @@ async function main(){
   const offered=()=>page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='offered'&&!SupportCycleUI.busy);
   const cycle=()=>page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
   const command=(action,fields={})=>page.evaluate(input=>KnowledgeAssistant.supportCycleRequest({id:KnowledgeAssistant.designSpaceSnapshot().supportCycle.id,...input}).then(r=>r.cycle),{action,...fields});
-  const close=async()=>{await host.getByRole('button',{name:'结束本次讨论',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='closed'&&!SupportCycleUI.busy);};
+  const close=async()=>{await host.getByRole('button',{name:'结束本轮帮助',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='closed'&&!SupportCycleUI.busy);};
   const setPlacement=value=>page.evaluate(async value=>{
     const headers={Authorization:'Bearer '+state.authToken,'Content-Type':'application/json'},url='api/learning/learner-preferences';
     const prior=(await (await fetch(url,{headers})).json()).data.record,answers=LearnerPreferences.defaults();

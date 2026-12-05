@@ -218,7 +218,7 @@
   function explainUnsentDraft(draft){
     if(!draft.text.trim())return false;
     const status=draft.field?.closest('form')?.querySelector('.task-response-status');
-    if(status)status.textContent='这里还有未发送的内容。可以先发送或清空；选择“结束本次讨论”也会保留草稿。';
+    if(status)status.textContent='这里还有未发送的内容。可以先发送或清空；选择“结束本轮帮助”也会保留草稿。';
     draft.field?.focus({preventScroll:true});return true;
   }
   function questionSettled(next,questionId){
@@ -291,6 +291,13 @@
       const status=el('span',reviewState(next,questionId),'question-review-state');status.dataset.questionReviewState=questionId;details.append(status,button);card.append(details);
     }
   }
+  function setPanelFolded(folded){
+    const button=panel?.querySelector('[data-task-support-fold]');
+    panel?.classList.toggle('is-collapsed',folded);
+    if(!button)return;
+    button.setAttribute('aria-expanded',String(!folded));
+    button.textContent=folded?'展开帮助':'先收起 ▾';
+  }
   function showPanel(){
     if(!source)return;
     if(typeof getUnit==='function'&&getUnit()?.id!==snapshot.unitId)return;
@@ -322,15 +329,14 @@
     }else if(panel.parentElement!==host)host.append(panel);
     if(source.parentElement!==panel){
       const bar=el('header',null,'task-support-heading');bar.append(el('strong',snapshot.check?'独立检查':snapshot.unitType==='quiz'&&!questionCard?'知点 · 本次检测的整体帮助':'知点'));
-      if(snapshot.unitType==='knowledge'&&!snapshot.check){
-        const dock=el('button','靠边收起图标');dock.type='button';dock.dataset.taskCompanionDock='';
-        dock.onclick=()=>global.KnowledgeAssistant.toggleCompanionDock();bar.append(dock);
+      if(!snapshot.check){
+        const fold=el('button','先收起 ▾');fold.type='button';fold.dataset.taskSupportFold='';
+        fold.onclick=()=>setPanelFolded(!panel.classList.contains('is-collapsed'));bar.append(fold);
       }
       if(snapshot.unitType==='quiz'&&questionCard&&!snapshot.check){const target=el('button','查看第 '+(cards.indexOf(questionCard)+1)+' 题');target.type='button';target.onclick=()=>questionCard.scrollIntoView({block:'start',behavior:'instant'});bar.append(target);}
       panel.replaceChildren(bar,source);
     }
-    const dock=panel.querySelector('[data-task-companion-dock]');
-    if(dock)dock.textContent=global.KnowledgeAssistant.companionDocked?'恢复浮动图标':'靠边收起图标';
+    setPanelFolded(!snapshot.check && panel.classList.contains('is-collapsed'));
     panel.hidden=false;
     scheduleQuizSize();
     if(snapshot.offer)global.KnowledgeAssistant.observeSupportOffer(source.querySelector('.knowledge-proactive-inline-offer'),snapshot.offer);
@@ -489,7 +495,7 @@
   function locate(){
     if(frame?.isConnected&&!unavailable){locateRequested=!frameMounted;frame.scrollIntoView({block:'nearest'});message('cq:task-locate');return true;}
     if(snapshot?.view?.placement==='inline'&&source){global.LearningWorkspace?.showTask?.();showPanel();}
-    if(panel?.isConnected&&panel.getClientRects().length){panel.tabIndex=-1;if(!panel.closest('.has-advanced-challenge')||innerWidth>1180)panel.scrollIntoView({block:'nearest',behavior:'instant'});else panel.closest('.has-advanced-challenge').querySelector('.core-advanced-challenge')?.scrollIntoView({block:'start',behavior:'instant'});panel.focus({preventScroll:true});return true;}
+    if(panel?.isConnected&&panel.getClientRects().length){setPanelFolded(false);panel.tabIndex=-1;if(!panel.closest('.has-advanced-challenge')||innerWidth>1180)panel.scrollIntoView({block:'nearest',behavior:'instant'});else panel.closest('.has-advanced-challenge').querySelector('.core-advanced-challenge')?.scrollIntoView({block:'start',behavior:'instant'});panel.focus({preventScroll:true});return true;}
     if(snapshot?.view?.placement==='sidebar')global.LearningWorkspace?.showHelp?.();
     const surface=document.querySelector('.learning-support-surface:not([hidden])')||document.querySelector('.knowledge-assistant-root.is-open .knowledge-assistant-panel');
     if(surface){surface.tabIndex=-1;surface.scrollIntoView({block:'nearest',behavior:'instant'});surface.focus({preventScroll:true});return true;}
@@ -569,7 +575,7 @@
       explicitLeaveTarget=targetUnitId;
       if(!selectUnit(targetUnitId)){
         explicitLeaveTarget='';
-        showNavigationWarning('暂时无法打开对应知识点课件。请结束这轮帮助后再试。');
+        showNavigationWarning('暂时无法打开对应知识点课件。请结束本轮帮助后再试。');
         return false;
       }
       const targetIsInteractive=typeof coreLearningTaskEnabled==='function'
@@ -675,7 +681,7 @@
     const directOffer=Boolean(next.offer)&&(visible('.knowledge-proactive-inline-offer')||next.policyState?.lifecycle?.phase==='accepted_pending_response');
     const requested=next.responsePending||global.SupportCycleUI?.busy&&Boolean(cycle)&&cycle.status!=='queued';
     if(!checking&&!inquiry&&!accepted&&!quizDiscussion&&!directOffer&&!requested&&!next.prompt)return true;
-    showNavigationWarning(checking?'请先提交或结束独立检查，再继续下一个学习内容。':inquiry?'先回应知点的邀请，再继续下一个学习内容。':requested?'正在处理这轮帮助。你可以等它完成，或结束这轮后继续。':'请先结束这轮帮助，再进入下一个学习内容。');return false;
+    showNavigationWarning(checking?'请先提交或结束独立检查，再继续下一个学习内容。':inquiry?'先回应知点的邀请，再继续下一个学习内容。':requested?'正在处理这轮帮助。你可以等它完成，或结束这轮后继续。':'请先结束本轮帮助，再进入下一个学习内容。');return false;
   }
   global.TaskSupport=Object.freeze({canLeaveUnit,canSwitchScene,sync,clear,locate,returnToTask,visibleProbeId,appendConversation,hasConversation,canSwitchQuestion,keepUnsentQuestion,captureScroll,replyPosition,revealReply,revealInPanel,reattach(){if(source&&snapshot?.active&&snapshot.view.placement==='inline'){if(!snapshot.check&&deferringPanelRender()){panelDeferredSync=snapshot;return;}showPanel();}},get layoutInteractionHeld(){return deferringPanelRender();},
     openConversation(questionId=''){if(!snapshot||snapshot.locked||snapshot.check||!canSwitchQuestion(questionId))return false;selectedQuestion=questionId;replyContext=contextKey(snapshot);persistDrafts();key='';revision++;global.KnowledgeAssistant.refreshSupportSurface();return true;},

@@ -501,7 +501,7 @@ async function main() {
     );
     // 次级操作（换一种帮助 / 关闭此知识点提醒）必须始终留着，学生任何时候都有退路。
     assert.equal(
-      await (embeddedMode?initialOffer.getByRole('button',{name:'关闭本知识点主动提醒',exact:true}):page.locator("[data-knowledge-proactive-mute]")).isVisible(),
+      await (embeddedMode?initialOffer.getByRole('button',{name:'本节免打扰',exact:true}):page.locator("[data-knowledge-proactive-mute]")).isVisible(),
       true,
       "问理由不能变成把学生困住的死路"
     );

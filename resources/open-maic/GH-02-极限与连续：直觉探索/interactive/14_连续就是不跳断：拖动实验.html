@@ -36,9 +36,9 @@ let sessionStorage = window.__openMaicSessionStorage;
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: #0f172a;
-    color: #e2e8f0;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", Inter, system-ui, sans-serif;
+    background: #F8FAFC;
+    color: #0F172A;
     overflow-x: hidden;
   }
   .app-container {
@@ -49,18 +49,18 @@ let sessionStorage = window.__openMaicSessionStorage;
   .header {
     text-align: center;
     padding: 12px 16px 8px;
-    background: linear-gradient(135deg, #1e293b, #0f172a);
-    border-bottom: 1px solid #334155;
+    background: linear-gradient(135deg, #FFFFFF, #F8FAFC);
+    border-bottom: 1px solid #E2E8F0;
   }
   .header h1 {
     font-size: 1.25rem;
     font-weight: 700;
-    color: #f8fafc;
+    color: #0F172A;
     margin-bottom: 2px;
   }
   .header p {
     font-size: 0.8rem;
-    color: #94a3b8;
+    color: #475569;
   }
   .main-content {
     display: flex;
@@ -75,7 +75,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #0f172a;
+    background: #F8FAFC;
   }
   canvas {
     display: block;
@@ -94,8 +94,8 @@ let sessionStorage = window.__openMaicSessionStorage;
     z-index: 10;
   }
   .hud-panel {
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid #334155;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
     border-radius: 10px;
     padding: 10px 14px;
     backdrop-filter: blur(8px);
@@ -112,11 +112,11 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-family: "SF Mono", "Fira Code", "Consolas", monospace;
     font-size: 1rem;
     font-weight: 600;
-    color: #f8fafc;
+    color: #0F172A;
   }
-  .hud-value.limit-val { color: #fbbf24; }
+  .hud-value.limit-val { color: #92400E; }
   .hud-value.f-val { color: #34d399; }
-  .hud-value.match-val { color: #a78bfa; }
+  .hud-value.match-val { color: #4F46E5; }
   .status-indicator {
     display: inline-flex;
     align-items: center;
@@ -136,8 +136,8 @@ let sessionStorage = window.__openMaicSessionStorage;
     box-shadow: 0 0 8px #22c55e;
   }
   .controls-panel {
-    background: #1e293b;
-    border-top: 1px solid #334155;
+    background: #FFFFFF;
+    border-top: 1px solid #E2E8F0;
     padding: 12px 16px;
     max-height: 40vh;
     overflow-y: auto;
@@ -155,12 +155,12 @@ let sessionStorage = window.__openMaicSessionStorage;
     font-size: 0.85rem;
   }
   .control-label .label-text {
-    color: #cbd5e1;
+    color: #475569;
     font-weight: 500;
   }
   .control-label .label-value {
     font-family: "SF Mono", "Fira Code", monospace;
-    color: #fbbf24;
+    color: #92400E;
     font-size: 0.85rem;
     font-weight: 600;
   }
@@ -170,7 +170,7 @@ let sessionStorage = window.__openMaicSessionStorage;
     width: 100%;
     height: 8px;
     border-radius: 4px;
-    background: #334155;
+    background: #E2E8F0;
     outline: none;
     touch-action: manipulation;
   }
@@ -180,18 +180,18 @@ let sessionStorage = window.__openMaicSessionStorage;
     width: 28px;
     height: 28px;
     border-radius: 50%;
-    background: #818cf8;
+    background: #4F46E5;
     cursor: pointer;
-    border: 3px solid #c7d2fe;
+    border: 3px solid #4338CA;
     box-shadow: 0 2px 8px rgba(129,140,248,0.4);
   }
   input[type="range"]::-moz-range-thumb {
     width: 28px;
     height: 28px;
     border-radius: 50%;
-    background: #818cf8;
+    background: #4F46E5;
     cursor: pointer;
-    border: 3px solid #c7d2fe;
+    border: 3px solid #4338CA;
     box-shadow: 0 2px 8px rgba(129,140,248,0.4);
   }
   .btn-row {
@@ -218,7 +218,7 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .btn:active { transform: scale(0.96); }
   .btn-primary {
-    background: linear-gradient(135deg, #6366f1, #818cf8);
+    background: linear-gradient(135deg, #4F46E5, #4F46E5);
     color: white;
     box-shadow: 0 4px 12px rgba(99,102,241,0.3);
   }
@@ -229,13 +229,13 @@ let sessionStorage = window.__openMaicSessionStorage;
     box-shadow: 0 4px 12px rgba(5,150,105,0.3);
   }
   .btn-secondary {
-    background: #334155;
-    color: #cbd5e1;
+    background: #E2E8F0;
+    color: #475569;
   }
-  .btn-secondary:hover { background: #475569; }
+  .btn-secondary:hover { background: #64748B; }
   .btn-check {
-    background: linear-gradient(135deg, #d97706, #fbbf24);
-    color: #1e293b;
+    background: linear-gradient(135deg, #d97706, #92400E);
+    color: #FFFFFF;
     font-weight: 700;
     box-shadow: 0 4px 12px rgba(217,119,6,0.3);
   }
@@ -247,10 +247,10 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .preset-btn {
     padding: 8px 14px;
-    border: 1px solid #475569;
+    border: 1px solid #64748B;
     border-radius: 8px;
-    background: #1e293b;
-    color: #94a3b8;
+    background: #FFFFFF;
+    color: #475569;
     font-size: 0.78rem;
     cursor: pointer;
     transition: all 0.2s;
@@ -259,8 +259,8 @@ let sessionStorage = window.__openMaicSessionStorage;
     display: flex;
     align-items: center;
   }
-  .preset-btn:hover { border-color: #818cf8; color: #c7d2fe; background: #2d3a52; }
-  .preset-btn.active { border-color: #818cf8; color: #c7d2fe; background: rgba(129,140,248,0.15); }
+  .preset-btn:hover { border-color: #4F46E5; color: #4338CA; background: #EEF2FF; }
+  .preset-btn.active { border-color: #4F46E5; color: #4338CA; background: rgba(129,140,248,0.15); }
   .feedback-banner {
     position: relative;
     display: none;
@@ -284,25 +284,25 @@ let sessionStorage = window.__openMaicSessionStorage;
   }
   .info-text {
     font-size: 0.78rem;
-    color: #cbd5e1;
+    color: #475569;
     line-height: 1.5;
     margin-bottom: 12px;
     padding: 8px 12px;
-    background: rgba(51,65,85,0.4);
+    background: #FFFFFF;
     border-radius: 8px;
-    border-left: 3px solid #6366f1;
+    border-left: 3px solid #4F46E5;
   }
   .drag-hint {
     position: absolute;
     bottom: 10px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(15,23,42,0.8);
-    border: 1px solid #334155;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
     border-radius: 8px;
     padding: 6px 14px;
     font-size: 0.72rem;
-    color: #94a3b8;
+    color: #475569;
     pointer-events: none;
     z-index: 10;
   }
@@ -329,7 +329,7 @@ let sessionStorage = window.__openMaicSessionStorage;
       width: 320px;
       max-height: 100vh;
       border-top: none;
-      border-left: 1px solid #334155;
+      border-left: 1px solid #E2E8F0;
     }
     .header h1 { font-size: 1.5rem; }
   }
@@ -1014,6 +1014,10 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] .prediction-toggle{margin:0;}
   body[data-activity-point="GH-02-K01"][data-activity-type="game"] :is(.prediction-btn,#submit-point-btn){min-height:40px;padding:7px;margin:0;}
 }
+</style><style>
+#check-btn, #start-btn { background: #4F46E5; color: #FFFFFF; }
+#reset-btn { background: #FFFFFF; color: #0F172A; border: 1px solid #E2E8F0; }
+.controls-panel { padding-bottom: 14px !important; }
 </style></head>
 <body>
 <div class="app-container">
@@ -1245,7 +1249,7 @@ function limitAtHole() {
 // DRAWING FUNCTIONS
 // ============================================================
 function drawGrid() {
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1;
   // Vertical grid lines
   for (let x = 0; x <= 4.5; x += 0.5) {
@@ -1266,7 +1270,7 @@ function drawGrid() {
 }
 
 function drawAxes() {
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = '#64748B';
   ctx.lineWidth = 2;
   // X axis
   const xAxisY = toCanvasY(0);
@@ -1299,7 +1303,7 @@ function drawAxes() {
     ctx.fillText(y, MARGIN_LEFT - 8, cy + 4);
   }
   // Axis names
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#475569';
   ctx.font = 'bold 13px -apple-system, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('x', MARGIN_LEFT + plotW - 5, toCanvasY(0) + 18);
@@ -1307,7 +1311,15 @@ function drawAxes() {
 }
 
 function drawCurve() {
-ctx.strokeStyle='#60a5fa';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(toCanvasX(xMin),toCanvasY(xMin+2));ctx.lineTo(toCanvasX(xMax),toCanvasY(xMax+2));ctx.stroke();const radius=5+state.gap_width*3;ctx.beginPath();ctx.arc(toCanvasX(holeX),toCanvasY(holeY),radius,0,Math.PI*2);ctx.fillStyle='#0f172a';ctx.fill();ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.stroke();
+  ctx.lineWidth = 3;
+  for (const [from, to, color] of [[xMin, holeX, '#4F46E5'], [holeX, xMax, '#EA580C']]) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(toCanvasX(from), toCanvasY(from + 2));
+    ctx.lineTo(toCanvasX(to), toCanvasY(to + 2));
+    ctx.stroke();
+  }
+  const radius=5+state.gap_width*3;ctx.beginPath();ctx.arc(toCanvasX(holeX),toCanvasY(holeY),radius,0,Math.PI*2);ctx.fillStyle='#FFFFFF';ctx.fill();ctx.strokeStyle='#0F172A';ctx.lineWidth=2;ctx.stroke();
 }
 
 function drawIsolatedPoint() {
@@ -1327,12 +1339,12 @@ function drawIsolatedPoint() {
   ctx.fill();
 
   // Main point
-  const mainColor = state.continuous ? '#22c55e' : '#a78bfa';
+  const mainColor = state.continuous ? '#22c55e' : '#4F46E5';
   ctx.beginPath();
   ctx.arc(px, py, r, 0, Math.PI * 2);
   ctx.fillStyle = mainColor;
   ctx.fill();
-  ctx.strokeStyle = state.continuous ? '#86efac' : '#c4b5fd';
+  ctx.strokeStyle = '#0F172A';
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
@@ -1343,7 +1355,7 @@ function drawIsolatedPoint() {
   ctx.fill();
 
   // Label
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#0F172A';
   ctx.font = 'bold 12px -apple-system, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(`f(a) = ${state.point_y_coordinate.toFixed(2)}`, px + r + 8, py + 4);
@@ -1428,7 +1440,8 @@ function drawBackgroundEffect() {
 // MAIN DRAW
 // ============================================================
 function draw() {
-  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
   drawBackgroundEffect();
   drawGrid();
   drawAxes();

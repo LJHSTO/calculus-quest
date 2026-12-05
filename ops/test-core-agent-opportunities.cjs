@@ -50,7 +50,7 @@ async function main(){
       assert.deepEqual(last.map(m=>m.role),['user','assistant']);
       assert.ok(last.every(m=>m.contextRef.supportCycleId===id&&m.contextRef.supportRound===1));
       assert.equal(last[1].contextRef.modelAudit.contextAudit.supportCycleId,id);
-      await page.getByRole('button',{name:'结束这轮帮助',exact:true}).first().click();
+      await page.getByRole('button',{name:'结束本轮帮助',exact:true}).first().click();
       console.log('PASS follow-up request, both stored chat messages and model context linked to same authenticated support cycle');
     }else await inquiry.getByRole('button',{name:purpose==='enrichment_opportunity'?'继续当前学习':'我先自己试',exact:true}).click();
     await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status==='closed');
