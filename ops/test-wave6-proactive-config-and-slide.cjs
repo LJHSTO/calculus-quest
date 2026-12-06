@@ -70,12 +70,12 @@ function checkCooldown() {
   for(const [d2,accepted,decline,repeated] of [['boundary',30,90,180],['quiet',120,180,300]]){
     for(const resolution of ['accepted','cue_closed','student_closed','independent_check_finished','dismissed','declined','snoozed','postponed']){
       const deferred=['snoozed','postponed'].includes(resolution),refused=['dismissed','declined'].includes(resolution);
-      const seconds=deferred?300:refused?decline:accepted;
+      const seconds=deferred?180:refused?decline:accepted;
       assert.equal(responseTiming(resolution,0,d2).cooldownMs,seconds*1000);
       const prior={...evidence,resolution,at:new Date(at).toISOString(),until:new Date(at+seconds*1000).toISOString()};
       assert.equal(responseGate(prior,evidence,'task_difficulty',at+seconds*1000-1),'policy_cooldown_active');
       assert.equal(responseGate(prior,evidence,'task_difficulty',at+seconds*1000),'');
-      assert.equal(responseGate(prior,{...evidence,stageId:'b',lastStageFailureAt:at+1},'task_difficulty',at+2),deferred?'policy_cooldown_active':'stage_progression_unlocked');
+      assert.equal(responseGate(prior,{...evidence,stageId:'b',lastStageFailureAt:at+1},'task_difficulty',at+2),'stage_progression_unlocked');
       if(refused){
         assert.equal(responseTiming(resolution,1,d2).cooldownMs,repeated*1000);
         assert.equal(responseGate(prior,evidence,'quiet_dwell',at+301000),'declined_stage_waiting_for_attempt');

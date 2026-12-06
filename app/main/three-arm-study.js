@@ -679,7 +679,7 @@
       }else intervention.append(el('p','这一轮从我的提问开始。'));
       const exchange=addStep(3,'③ 我的回应与关键提示',round.responseAt||round.helpSeenAt);
       exchange.append(configurationTags(['D3','D6']));
-      const response={accepted:'我接受了帮助',acknowledged:'我结束了本轮帮助',declined:'我选择先自己试',postponed:'我选择5 分钟后再看',pending:'我还没有选择',paused:'我暂停了这个知识点的提醒',disabled:'我关闭了主动提醒'}[round.response];
+      const response={accepted:'我接受了帮助',acknowledged:'我结束了本轮帮助',declined:'我选择先自己试',postponed:'我选择稍后再看',pending:'我还没有选择',paused:'我暂停了这个知识点的提醒',disabled:'我关闭了主动提醒'}[round.response];
       if(response)exchange.append(el('p',response+'。'));
       if(round.helpSeenAt)exchange.append(el('p','我看过这一轮的讲解。'));
       if(round.supportFollowups===0 && round.errorFocus==='slip' && config?.answers?.D6?.value==='adaptive')exchange.append(el('p','这次是细节核对。知点讲到这里，我可以回到课件试一试。'));
@@ -705,7 +705,7 @@
     };
     for(const [i,round] of rounds.entries()){
       const card=el('button');card.type='button';card.dataset.round=round.id;
-      const status=round.initiator==='learner'?'主动提问':{declined:'拒绝帮助',postponed:'5 分钟后再看',accepted:'接受帮助',paused:'关闭本知识点提醒',disabled:'关闭主动提醒'}[round.response]||(round.initiator==='agent_cue'?'直接提示':round.response==='pending'?'等待回应':'没有回应');
+      const status=round.initiator==='learner'?'主动提问':{declined:'拒绝帮助',postponed:'稍后再看',accepted:'接受帮助',paused:'关闭本知识点提醒',disabled:'关闭主动提醒'}[round.response]||(round.initiator==='agent_cue'?'直接提示':round.response==='pending'?'等待回应':'没有回应');
       const hint=round.check==='correct'?'独立检查答对':round.check==='incorrect'?'独立检查答错':round.check==='skipped'?'暂不检查':'';
       card.append(el('span',(i+1)+' · '+reviewTime(round.at)),el('strong',pointName(round)),el('small',[(round.initiator==='learner'?'主动提问':reviewPurpose[round.purpose]),focusLabels[round.errorFocus],status,hint].filter(Boolean).join(' · ')));
       card.onclick=()=>select(round,i,true);nav.append(card);
@@ -740,7 +740,7 @@
       if(r.initiator==='learner')event(r.at,'我','主动提问','', ['这轮讨论由你发起。']);
       else if(r.seen)event(r.offerSeenAt||r.at,'知点','发出邀请',r.triggerText||'',[
         '这次邀请出现在你的学习页上。',!r.responseAt&&roundText.response[r.response]]);
-      if(r.initiator!=='learner'&&r.responseAt&&['accepted','declined','postponed','paused','disabled'].includes(r.response))event(r.responseAt,'我',roundText.response[r.response],'',[{accepted:'打开了这轮帮助。',declined:'收起邀请，继续自己做。',postponed:'选择了5 分钟后再看。',paused:'本知识点的主动提醒已关闭。',disabled:'主动提醒已关闭。'}[r.response]]);
+      if(r.initiator!=='learner'&&r.responseAt&&['accepted','declined','postponed','paused','disabled'].includes(r.response))event(r.responseAt,'我',roundText.response[r.response],'',[{accepted:'打开了这轮帮助。',declined:'收起邀请，继续自己做。',postponed:'选择了稍后再看。',paused:'本知识点的主动提醒已关闭。',disabled:'主动提醒已关闭。'}[r.response]]);
       if(r.helpSeenAt)event(r.helpSeenAt,'知点','显示提示',r.helpExcerpt||'',[roundText.depth[r.depth]]);
       if(r.dialogue?.length)add(r.dialogue[0].at,'对话',prefix+' · 我和知点的对话','',()=>reviewDialogue(r.dialogue),notes,r.id);
       if(r.checkAt&&r.check!=='none')event(r.checkAt,'我',roundText.check[r.check],'',['帮助后的独立检查，与本知识点的两道检测分开记录。']);

@@ -4558,6 +4558,16 @@ body > .knowledge-outcomes-layer .knowledge-outcome-active h4 {font-size:17px;li
 .zhidi-floating-companion.is-dragging {cursor:grabbing;opacity:.92;transition:none!important;}
 .zhidi-floating-companion.is-pressing {transform:none!important;transition:none!important;}
 .zhidi-floating-companion.is-dragging .zhidi-pet-avatar .pet-character {transform:translateY(-5px) rotate(-7deg);}
+.zhidi-floating-companion[data-dock-preview="right"] .zhidi-floating-label {outline:2px solid var(--cq-primary);}
+.zhidi-floating-companion[data-docked-edge="right"]:not(.is-dragging):not(.is-pressing) {
+  transform:translateX(calc(100% - 34px))!important;
+  opacity:.92;
+  transition:transform .18s ease,opacity .18s ease;
+}
+.zhidi-floating-companion[data-docked-edge="right"]:not(.is-dragging):not(.is-pressing):is(:hover,:focus-visible) {
+  transform:translateX(0)!important;
+  opacity:1;
+}
 body.zhidi-drag-in-progress #learn-view iframe {pointer-events:none!important;}
 html:has(body[data-zhidi-visible="true"]),body[data-zhidi-visible="true"],#learn-view .core-learning-workspace:is(:fullscreen,.is-local-fullscreen-target) {overflow-x:clip;}
 .zhidi-floating-companion[data-companion-state="offer"] .zhidi-floating-label {background:#fff0d5;color:#80541e;}
@@ -4574,7 +4584,7 @@ html:has(body[data-zhidi-visible="true"]),body[data-zhidi-visible="true"],#learn
   .zhidi-floating-companion[data-companion-state="offer"] .pet-light {animation:zhidi-light-pulse .7s ease-in-out 3;}
   .zhidi-floating-companion[data-companion-state="thinking"] .pet-thinking {animation:zhidi-light-pulse 1.2s ease-in-out infinite;}
 }
-@media(prefers-reduced-motion:reduce){.zhidi-floating-companion,.zhidi-floating-companion .pet-character{transition:none;}}
+@media(prefers-reduced-motion:reduce){.zhidi-floating-companion,.zhidi-floating-companion .pet-character{transition:none!important;}}
 .zhidi-floating-companion[hidden] {display:none!important;}
 body:has(dialog[open]) .zhidi-floating-companion,body.operation-guide-active .zhidi-floating-companion,
 .zhidi-floating-companion.is-viewport-constrained {visibility:hidden;pointer-events:none;}
@@ -4624,12 +4634,6 @@ body[data-zhidi-visible="true"] #learn-view.active {background:#f4f6f8;}
 }
 .knowledge-assistant-panel .knowledge-panel-fold:hover { background: var(--cq-border); }
 
-.zhidi-floating-companion.is-edge-docked {
-  --zhidi-pet-width: 54px;
-  --zhidi-pet-height: 66px;
-  --zhidi-pet-avatar-width: 50px;
-  --zhidi-pet-avatar-height: 50px;
-}
 #learn-view .task-support-panel:has(>.zhidi-panel-header),
 #learn-view .workspace-chat-pane>.learning-support-surface:has(>.zhidi-panel-header) {
   display: flex;

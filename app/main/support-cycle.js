@@ -437,7 +437,7 @@
       });
       actions.setAttribute('role','group');actions.setAttribute('aria-label','回应知点邀请');
       start.className='support-primary-action';
-      actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('5 分钟后再看',()=>request({action:'postpone',id:c.id})));
+      actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('稍后再看',()=>request({action:'postpone',id:c.id})));
       const more=cycleReasoning(next,c,'support_inquiry');
       more.querySelector('summary').textContent='为什么现在提醒？ · 换个问题问';
       more.classList.add('support-invitation-disclosure');

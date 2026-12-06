@@ -178,9 +178,15 @@
     let enteredAt = 0;
     let activity = timing.start(0), lastFailureAt = null, nextDwellAt = 0;
     let snoozedUnit = '';
+    function unlockStage(previousStage) {
+      if (!activity.stageId || activity.stageId === previousStage) return;
+      cooldowns.delete(currentUnit.unitId);
+      if (snoozedUnit === currentUnit.unitId) snoozedUnit = '';
+    }
     function advanceStage(stageId, at) {
-      if (stageId && stageId !== activity.stageId && snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
+      const previousStage = activity.stageId;
       timing.activity(activity, '', at, {stageId,progress:true});
+      unlockStage(previousStage);
       nextDwellAt=0;
     }
     let activeSuggestion = null;
@@ -244,7 +250,7 @@
 
     function resetActivityBoundary(at) {
       enteredAt = at;
-      activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:1' : ''); nextDwellAt=0;
+      activity = timing.start(at, activity.stageId, {page:activity.page}); nextDwellAt=0;
       activeSuggestion = null;
       commits.clear();
       return null;
@@ -478,7 +484,7 @@
 
       const priorStage = activity.stageId;
       timing.activity(activity,eventType,at,{page:event.data?.page,slide:event.data?.readingMetadata,stageId:event.data?.stageId});
-      if (priorStage !== activity.stageId && snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
+      unlockStage(priorStage);
       if (['interactive_submit','courseware_interaction_complete','support_cycle_closed','support_cycle_check_result'].includes(eventType)) advanceStage(event.data?.stageId,at);
       if (MEANINGFUL_EVENTS.has(eventType)) {
         if (
@@ -639,8 +645,9 @@
       const noClientCooldown = ["outcome-recorded", "not-shown", "ignore", "agent-silent"].includes(reason);
       const cooldownUntil = noClientCooldown
         ? 0
-        : at + (reason === "snooze" ? 300000 : config.cooldownMs);
+        : at + (reason === "snooze" ? timing.snoozeMs : config.cooldownMs);
       if (reason === 'snooze') snoozedUnit=resolved.unitId;
+      else if (snoozedUnit === resolved.unitId) snoozedUnit='';
       if (cooldownUntil) cooldowns.set(resolved.unitId, cooldownUntil);
 
       activeSuggestion = null;
@@ -689,8 +696,10 @@
       supportResolved(reason,at=Date.now()) {
         if(!currentUnit)return;
         advanceStage(activity.stageId,at); activity.pageEnteredAt=at;
-        if(reason==='inquiry_postponed'||reason==='postponed')snoozedUnit=currentUnit.unitId;
-        cooldowns.set(currentUnit.unitId,at+(snoozedUnit===currentUnit.unitId?300000:config.cooldownMs));
+        const snoozed=reason==='inquiry_postponed'||reason==='postponed';
+        if(!snoozed&&snoozedUnit===currentUnit.unitId&&at<cooldowns.get(currentUnit.unitId))return;
+        snoozedUnit=snoozed?currentUnit.unitId:'';
+        cooldowns.set(currentUnit.unitId,at+(snoozed?timing.snoozeMs:config.cooldownMs));
       },
       setProfile(profile){Object.assign(config,timing.thresholds(profile));},
       markPresented(id) {

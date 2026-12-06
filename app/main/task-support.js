@@ -151,8 +151,8 @@
   // A first help insertion (not only re-rendering an existing panel) can move
   // the course controls under a student's finger. Hold layout for the current
   // actual gesture anywhere in the learner workspace, including native frames.
-  document.addEventListener('pointerdown',e=>{if(e.target.closest?.('#learn-view,#zhidi-floating-companion')){layoutPointers.add(e.pointerId);scrollIntent++;clearTimeout(panelReleaseTimer);}},true);
-  for(const ev of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(ev,e=>{if(layoutPointers.delete(e.pointerId))settleLayoutGesture();},true);
+  global.addEventListener('pointerdown',e=>{layoutPointers.add(e.pointerId);scrollIntent++;clearTimeout(panelReleaseTimer);},true);
+  for(const ev of ['pointerup','pointercancel'])global.addEventListener(ev,e=>{if(layoutPointers.delete(e.pointerId))settleLayoutGesture();},true);
   document.addEventListener('click',event=>{
     if(layoutPointers.size||frameGestureHeld()||panelClickGraceUntil<=performance.now())return;
     // The click has reached its intended help control. Its handler can now

@@ -4,6 +4,7 @@
   else root.ProactiveTiming = api;
 })(globalThis, function () {
   'use strict';
+  const snoozeMs = 180000;
   function thresholds(profile = {}) {
     const cautious = profile.interventionFocus === 'cautious_all' || profile.minimumEvidenceFamilies > 1;
     return {
@@ -88,5 +89,5 @@
     if (idle >= timing.dwellThresholdMs) return {dwellSeconds:Math.floor(idle/1000)};
     return null;
   }
-  return {thresholds,slideMetadata,readingThresholdMs,start,activity,dwell,microEvents};
+  return {thresholds,slideMetadata,readingThresholdMs,start,activity,dwell,microEvents,snoozeMs};
 });

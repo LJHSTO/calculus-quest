@@ -366,7 +366,9 @@ for (const invalid of [
   assert.equal(closed.cooldownUntil,91_000);
   assert.equal(coach.tick(180_000).kind,'quiet_dwell');
   const snoozed=coach.resolve('snooze',180_000);
-  assert.equal(snoozed.dismissStreak,0);assert.equal(snoozed.cooldownUntil,480_000);
+  assert.equal(snoozed.dismissStreak,0);assert.equal(snoozed.cooldownUntil,360_000);
+  coach.consume({eventType:'slide_page_view',unitId:snoozed.unitId,data:{page:2}},181_000);
+  assert.equal(coach.getPreference().cooldownUntil,0);
 }
 
 

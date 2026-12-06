@@ -322,14 +322,8 @@
   let collapsedHelpId="";
   let activeHelpId="";
   let fullscreenSupportNotice=null;
-  let noticePointerHeld=false,noticeReleaseTimer=0;
   let supportLayoutDeferred=false;
-  supportNotice.addEventListener('pointerdown',()=>{noticePointerHeld=true;clearTimeout(noticeReleaseTimer);});
-  for(const ev of ['pointerup','pointercancel'])global.addEventListener(ev,()=>{
-    if(!noticePointerHeld)return;
-    noticePointerHeld=false;clearTimeout(noticeReleaseTimer);
-    noticeReleaseTimer=setTimeout(updateSupportLocator,20);
-  },true);
+  let supportLocatorFrame=0;
   function holdSupportLayout(next=pendingSnapshot) {
     // Independent/closed contexts must immediately remove or lock help, even
     // if an old course control is still pressed. Ordinary help layout can wait.
@@ -337,27 +331,32 @@
       &&(next.unitType==='knowledge'||next.unitType==='quiz'&&next.quizSubmitted)
       &&global.TaskSupport?.layoutInteractionHeld);
   }
-  function updateSupportLocator(force=false) {
-    if(force!==true&&holdSupportLayout()){supportLayoutDeferred=true;return;}
-    const visible=[...document.querySelectorAll('.task-support-panel,.learning-support-surface,.support-inquiry,.knowledge-proactive-inline-offer,.knowledge-proactive-verification')].some(node=>{
-      if(node.closest('[hidden],[inert],[aria-hidden="true"],details:not([open])'))return false;
-      if(node.checkVisibility&&!node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return false;
-      const full=document.fullscreenElement;
-      if(full&&!full.contains(node))return false;
-      const rect=node.getBoundingClientRect();
-      if(rect.width<=0||rect.height<=0)return false;
-      let left=Math.max(0,rect.left),right=Math.min(innerWidth,rect.right),top=Math.max(0,rect.top),bottom=Math.min(innerHeight,rect.bottom);
-      for(let p=node.parentElement;p&&p!==document.body;p=p.parentElement){
-        const style=getComputedStyle(p),bounds=p.getBoundingClientRect();
-        if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,bounds.left);right=Math.min(right,bounds.right);}
-        if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,bounds.top);bottom=Math.min(bottom,bounds.bottom);}
-      }
-      const width=Math.max(0,right-left),height=Math.max(0,bottom-top);
-      return width*height/(rect.width*rect.height)>=.5;
-    });
-    const nextHidden=!supportNotice.textContent||visible||!ongoingSupport.hidden;
-    if(!noticePointerHeld||!nextHidden||!supportNotice.textContent)supportNotice.hidden=nextHidden;
-    if(visible&&fullscreenSupportNotice)fullscreenSupportNotice.remove();
+  function supportVisibleRatio(node, full) {
+    if(node.closest('[hidden],[inert],[aria-hidden="true"],details:not([open]),:is(.task-support-panel,.learning-support-surface).is-collapsed')
+      ||full&&!full.contains(node))return 0;
+    if(node.checkVisibility&&!node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return 0;
+    const rect=node.getBoundingClientRect();
+    if(rect.width<=0||rect.height<=0)return 0;
+    let left=Math.max(0,rect.left),right=Math.min(innerWidth,rect.right),top=Math.max(0,rect.top),bottom=Math.min(innerHeight,rect.bottom);
+    for(let p=node.parentElement;p&&p!==document.body;p=p.parentElement){
+      const style=getComputedStyle(p),bounds=p.getBoundingClientRect();
+      if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,bounds.left);right=Math.min(right,bounds.right);}
+      if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,bounds.top);bottom=Math.min(bottom,bounds.bottom);}
+    }
+    const width=Math.max(0,right-left),height=Math.max(0,bottom-top);
+    return width*height/(rect.width*rect.height);
+  }
+  function updateSupportLocator() {
+    if(global.TaskSupport?.layoutInteractionHeld)return;
+    const full=document.fullscreenElement||document.querySelector('.is-local-fullscreen-target');
+    const targets=document.querySelectorAll('.task-support-panel,.learning-support-surface,.support-inquiry,.knowledge-proactive-inline-offer,.knowledge-proactive-verification,#workspace-support-capsule');
+    const threshold=supportNotice.hidden?0.25:0.60;
+    const nextHidden=!supportNotice.textContent||[...targets].some(node=>supportVisibleRatio(node,full)>=threshold);
+    if(supportNotice.hidden!==nextHidden){
+      supportNotice.hidden=nextHidden;
+      updateToolsIndicator();
+    }
+    if(fullscreenSupportNotice?.isConnected&&fullscreenSupportNotice.hidden!==nextHidden)fullscreenSupportNotice.hidden=nextHidden;
   }
   function syncSupportNotice(next=global.KnowledgeAssistant?.designSpaceSnapshot?.()) {
     const previous=pendingSnapshot;
@@ -366,8 +365,7 @@
     const sameTask=previous&&next&&previous.ownerKey===next.ownerKey&&previous.runId===next.runId
       &&(previous.learningGeneration??previous.generation)===(next.learningGeneration??next.generation)
       &&previous.unitId===next.unitId&&previous.sceneType===next.sceneType&&previous.learningSurface===next.learningSurface;
-    // Inserting a footer locator or folding a chat rail also changes the
-    // course-control position. Wait for the same gesture guard as the panel.
+    // The capsule and chat rail can change the position of course controls.
     if(sameTask&&holdSupportLayout(next)){supportLayoutDeferred=true;return;}
     supportLayoutDeferred=false;
     const eligible=next?.signedIn&&next.active&&!next.locked&&(next.unitType==='knowledge'||next.unitType==='quiz'&&next.quizSubmitted)&&(next.taskReady!==false||next.surfaceReady);
@@ -398,8 +396,9 @@
     const full=document.fullscreenElement||document.querySelector('.is-local-fullscreen-target');
     if(full&&full!==document.documentElement&&!full.contains(supportNotice)&&label){
       if(!fullscreenSupportNotice){fullscreenSupportNotice=document.createElement('button');fullscreenSupportNotice.type='button';fullscreenSupportNotice.className='fullscreen-support-notice';fullscreenSupportNotice.onclick=()=>supportNotice.click();}
+      fullscreenSupportNotice.hidden=supportNotice.hidden;
       if(fullscreenSupportNotice.parentElement!==full)full.append(fullscreenSupportNotice);
-      fullscreenSupportNotice.textContent=label;fullscreenSupportNotice.hidden=false;
+      if(fullscreenSupportNotice.textContent!==label)fullscreenSupportNotice.textContent=label;
     }else if(fullscreenSupportNotice){fullscreenSupportNotice.remove();}
     const helpId=label&&`${next.unitId}:${checking?'check:'+ (next.check?.id||cycle?.check?.id):cycle?.id||next.offer?.id||next.prompt?.id}`;
     activeHelpId=helpId||(sidebarHelp?`${next.unitId}:sidebar`:'');
@@ -408,9 +407,7 @@
       collapsedHelpId="";
       if(next.view.placement==='sidebar'&&!folded&&!compactWorkspace()){setToolsCollapsed(false,false,false);selectTab('chat');}
     }else if(!activeHelpId){collapsedHelpId="";}
-    // Do not briefly insert the footer notice before measuring the visible help.
-    // That relayout can cover the pressed send button before pointerup.
-    updateSupportLocator(true);
+    updateSupportLocator();
     updateToolsIndicator();
   }
   global.addEventListener('cq:support-layout-settled',()=>{if(supportLayoutDeferred)syncSupportNotice(pendingSnapshot);else updateSupportLocator();});
@@ -430,18 +427,18 @@
     if(target){target.tabIndex=-1;target.scrollIntoView({block:'nearest'});target.focus({preventScroll:true});}
   });
   document.addEventListener('fullscreenchange',()=>syncSupportNotice());
-  global.addEventListener('scroll',()=>requestAnimationFrame(updateSupportLocator),true);
+  global.addEventListener('scroll',()=>{
+    if(!supportLocatorFrame)supportLocatorFrame=requestAnimationFrame(()=>{
+      supportLocatorFrame=0;
+      updateSupportLocator();
+    });
+  },true);
 
   function updateToolsIndicator() {
     const snapshot=global.KnowledgeAssistant?.workspaceSnapshot?.();
     const pending = !supportNotice.hidden || snapshot?.pendingSupport === true;
     const button = $("#workspace-tools-toggle");
     button.classList.toggle("has-pending-support", toolsCollapsed && pending);
-    button.title = toolsCollapsed
-      ? snapshot?.locked ? "知点 · 独立作答中" : pending ? "查看知点的帮助" : "向知点提问"
-      : "先收起 ▾";
-    button.querySelector("span").textContent=button.title;
-    button.setAttribute("aria-label", button.title);
   }
 
   function setToolsCollapsed(collapsed, focus = false, persist = true) {
@@ -449,8 +446,6 @@
     shell.classList.toggle("tools-collapsed", toolsCollapsed);
     const button = $("#workspace-tools-toggle");
     button.setAttribute("aria-expanded", String(!toolsCollapsed));
-    button.title = toolsCollapsed ? "展开知点" : "先收起 ▾";
-    button.setAttribute("aria-label", button.title);
     button.querySelector("img").src = `assets/classroom-icons/PanelRight${toolsCollapsed ? "Open" : "Close"}.svg`;
     updateToolsIndicator();
     if (persist) {

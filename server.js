@@ -6671,6 +6671,8 @@ async function handleApi(req, res, url) {
           if(!owned || owned.id!==body.id)throw Object.assign(new Error("帮助记录与当前知识点不匹配"),{status:409});
           if(body.action==='tool'&&owned.profileRevision!==revision)throw Object.assign(new Error('设置已变化，请先打开当前学习帮助。'),{status:409});
           if(body.action==="start_check" && supportCycles.protects(user,generation))throw Object.assign(new Error("请先完成已有的独立检查"),{status:409});
+          if(body.action==='postpone')body.snoozeStageId=proactiveEvidenceForRequest({userId:user,resolved,
+            signal:{kind:'quiet_dwell'},sceneType:body.sceneType,policyState:{},now:Date.now()}).stageId;
           cycle=supportCycles.act(user,body.id,generation,body,{adapter});
           if(cycle.checkResult && finishingCheck)agentRuntime.remember({user,scope,generation,sourceId:`support-cycle:${cycle.id}:${cycle.checkResult.checkId}`,
             outcome:{...cycle.checkResult,success:cycle.checkResult.correct},reviewHours:profile.reviewAfterHours});
@@ -6711,8 +6713,9 @@ async function handleApi(req, res, url) {
               const fresh=supportCycles.current(user,scope,generation), explicit=explicitRequest;
               // A student-confirmed request already supplies the explicit boundary.
               // Only automatic delivery needs to rebuild the courseware evidence.
-              const evidence=explicit?null:proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:"quiet_dwell"},sceneType:body.sceneType,policyState:{},now:Date.now()});
+              const evidence=explicit&&fresh?.status!=='postponed'?null:proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:"quiet_dwell"},sceneType:body.sceneType,policyState:{},now:Date.now()});
               return {protected:protectedNow() || supportCycles.protects(user,generation),
+                stageId:evidence?.stageId,
                 contextKey:(()=>{const raw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;const s=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};return s.currentUnitId||scope;})(),
                 boundaryToken:explicit ? `explicit:${fresh?.id}` : evidence.boundaryToken,
                 profileRevision:researchControlStore.read(user)?.revision||0,

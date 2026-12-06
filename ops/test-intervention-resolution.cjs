@@ -12,10 +12,12 @@ async function main(){
   assert.deepEqual(responseTiming('cue_closed',2,60),{streak:0,cooldownMs:30000});
   assert.deepEqual(responseTiming('ignored',2,60),{streak:2,cooldownMs:0});
   assert.deepEqual(responseTiming('snoozed',2,60),{streak:2,cooldownMs:SNOOZE_MS});
-  const snoozed={resolution:'snoozed',sceneType:'slide',at:iso(at),until:iso(at+SNOOZE_MS)};
+  assert.equal(SNOOZE_MS,180_000);
+  const snoozed={resolution:'snoozed',sceneType:'slide',stageId:'slide:1',at:iso(at),until:iso(at+SNOOZE_MS)};
   const changedScene={sceneType:'game',lastContextChangeAt:at+1000};
   assert.equal(responseGate(snoozed,changedScene,'task_difficulty',at+SNOOZE_MS-1),'policy_cooldown_active');
   assert.equal(responseGate(snoozed,changedScene,'task_difficulty',at+SNOOZE_MS),'');
+  assert.equal(responseGate(snoozed,{sceneType:'slide',stageId:'slide:2'},'quiet_dwell',at+1000),'stage_progression_unlocked');
 
   assert.deepEqual(responseTiming('accepted',2,60),{streak:0,cooldownMs:30000});
   assert.ok(isDirectCue({authority:{level:'A2'},action:'concept_hint'}));

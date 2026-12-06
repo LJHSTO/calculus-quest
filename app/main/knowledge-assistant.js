@@ -365,7 +365,7 @@ const proactiveJustificationDrafts = new Map();
           <p data-knowledge-proactive-body></p>
           <div class="knowledge-proactive-actions" role="group" aria-label="回应知点邀请" data-knowledge-proactive-actions>
             <button type="button" data-knowledge-proactive-accept>带我看看</button>
-            <button type="button" data-knowledge-proactive-snooze>5 分钟后再看</button>
+            <button type="button" data-knowledge-proactive-snooze>稍后再看</button>
             <button type="button" data-knowledge-proactive-decline hidden>我先自己试</button>
           </div>
           <div class="knowledge-proactive-justify-slot" data-knowledge-proactive-justify-slot hidden></div>
@@ -397,7 +397,7 @@ const proactiveJustificationDrafts = new Map();
         </div>
         <div class="knowledge-assistant-header-actions">
           <span class="knowledge-provider-badge review-only" data-knowledge-provider>课程提示</span>
-          <button type="button" class="knowledge-icon-button knowledge-dock-toggle" data-knowledge-dock-toggle aria-label="将知点图标贴边" title="将知点图标贴边" aria-pressed="false">⇥</button>
+          <button type="button" class="knowledge-icon-button knowledge-dock-toggle" data-knowledge-dock-toggle aria-label="将知点收起到最右边" title="将知点收起到最右边" aria-pressed="false">⇥</button>
           <button type="button" class="knowledge-icon-button knowledge-new-chat" data-knowledge-new-conversation aria-label="创建新对话" title="创建新对话">＋</button>
           <button type="button" class="knowledge-icon-button knowledge-history-toggle" data-knowledge-history-toggle aria-label="查看历史对话" title="查看历史对话" aria-pressed="false">↶</button>
           <button type="button" class="knowledge-panel-fold" data-knowledge-close aria-label="先收起 ▾">先收起 ▾</button>
@@ -832,7 +832,7 @@ const proactiveJustificationDrafts = new Map();
   let freeCompanionPlacement=null, activeFloatOwner='', floatingPlacementFrame=0;
   function normalizeFloatPlacement(saved) {
     if(!saved||!Number.isFinite(saved.x)||!Number.isFinite(saved.y))return null;
-    return { x:1, y:Math.max(0,Math.min(1,saved.y)), ...(['left','right'].includes(saved.dock)?{dock:'right'}:{}) };
+    return { x:Math.max(0,Math.min(1,saved.x)), y:Math.max(0,Math.min(1,saved.y)), ...(['left','right'].includes(saved.dock)?{dock:'right'}:{}) };
   }
   function persistFloatingPlacement(value) {
     try{
@@ -892,7 +892,8 @@ const proactiveJustificationDrafts = new Map();
     const x=viewport?.offsetLeft||0, y=viewport?.offsetTop||0;
     const visibleBounds=selector=>{
       const node=document.querySelector(selector);
-      return node?.getClientRects().length ? node.getBoundingClientRect() : null;
+      return node?.getClientRects().length&&(!node.checkVisibility||node.checkVisibility({visibilityProperty:true}))
+        ? node.getBoundingClientRect() : null;
     };
     const fullscreen=document.fullscreenElement||document.querySelector('#learn-view .is-local-fullscreen-target');
     const canvas=visibleBounds('#learn-view .player');
@@ -903,28 +904,33 @@ const proactiveJustificationDrafts = new Map();
     const style=getComputedStyle(floatingCompanion);
     const buttonWidth=parseFloat(style.getPropertyValue('--zhidi-pet-width'))||82;
     const buttonHeight=parseFloat(style.getPropertyValue('--zhidi-pet-height'))||98;
-    const right=Math.floor(Math.min(x+width,canvas?.right??x+width)-16-buttonWidth);
-    const left=Math.ceil(Math.max(x,canvas?.left??x,rail?.right??x)+16);
-    const top=Math.ceil(Math.max(y,header?.bottom??y,nav?.bottom??y)+16);
-    const bottom=Math.floor(Math.min(y+height,dock?.top>y?dock.top:y+height)-16-buttonHeight);
-    return { right,left,top,bottom,height,y,buttonHeight, fits:right>=left&&bottom>=top };
+    const viewportRight=x+width;
+    const right=Math.floor(Math.min(viewportRight,canvas?.right??viewportRight)-12-buttonWidth);
+    const left=Math.ceil(Math.max(x,canvas?.left??x,rail?.right??x)+12);
+    const top=Math.ceil(Math.max(y,header?.bottom??y,nav?.bottom??y)+12);
+    const bottom=Math.floor(Math.min(y+height,dock?.top>y?dock.top:y+height)-12-buttonHeight);
+    return { right,left,top,bottom,viewportRight,height,y,buttonWidth,buttonHeight, fits:right>=left&&bottom>=top };
   }
   function placeFloatingCompanion() {
-    floatingPlacementFrame=0;
-    if(!floatingCompanion||floatingCompanion.hidden)return;
+    if(!floatingCompanion||floatingCompanion.hidden||floatingDrag)return;
     const limits=floatingCompanionLimits();
     floatingCompanion.classList.toggle('is-viewport-constrained',!limits.fits);
     if(!limits.fits)return;
-    const top=floatingDrag ? Math.max(limits.top,Math.min(limits.bottom,floatingDrag.lastTop))
-      : limits.top+(freeCompanionPlacement?.y??1)*(limits.bottom-limits.top);
-    if(floatingDrag)floatingDrag.lastTop=top;
+    const dock=freeCompanionPlacement?.dock;
+    const left=dock==='right'?limits.viewportRight-limits.buttonWidth
+      :Math.round(limits.left+(freeCompanionPlacement?.x??1)*(limits.right-limits.left));
+    const top=limits.top+(freeCompanionPlacement?.y??1)*(limits.bottom-limits.top);
+    if(dock)floatingCompanion.dataset.dockedEdge=dock;
+    else delete floatingCompanion.dataset.dockedEdge;
     floatingCompanion.style.right='auto';
-    floatingCompanion.style.left=limits.right+'px';
+    floatingCompanion.style.left=left+'px';
     floatingCompanion.style.top=Math.round(top)+'px';
-    document.body.dataset.zhidiEdge='right';
   }
   function applyFloatingCompanionPlacement() {
-    if(!floatingPlacementFrame)floatingPlacementFrame=requestAnimationFrame(placeFloatingCompanion);
+    if(!floatingPlacementFrame)floatingPlacementFrame=requestAnimationFrame(()=>{
+      floatingPlacementFrame=0;
+      placeFloatingCompanion();
+    });
   }
   function cancelFloatingDrag() {
     const drag=floatingDrag;
@@ -939,22 +945,24 @@ const proactiveJustificationDrafts = new Map();
     document.body.classList.remove('zhidi-drag-in-progress');
     applyFloatingCompanionPlacement();
   }
-  function updateFloatingPlacement(top, limits, trigger, dock = freeCompanionPlacement?.dock) {
+  function updateFloatingPlacement(left, top, limits, trigger, dock) {
     if(!limits.fits)return;
+    const x=Math.max(limits.left,Math.min(limits.right,left));
     const y=Math.max(limits.top,Math.min(limits.bottom,top));
-    freeCompanionPlacement={x:1,y:(y-limits.top)/Math.max(1,limits.bottom-limits.top),...(dock?{dock:'right'}:{})};
+    freeCompanionPlacement={x:(x-limits.left)/Math.max(1,limits.right-limits.left),y:(y-limits.top)/Math.max(1,limits.bottom-limits.top),...(dock?{dock:'right'}:{})};
     persistFloatingPlacement(freeCompanionPlacement);
-    floatingCompanion?.classList.toggle('is-edge-docked',Boolean(dock));
-    launcherPlacement=Core.normalizeLauncherPlacement({side:'right',topRatio:(y+limits.buttonHeight/2-limits.y)/limits.height});
+    const side=(dock||freeCompanionPlacement.x>=.5)?'right':'left';
+    launcherPlacement=Core.normalizeLauncherPlacement({side,topRatio:(y+limits.buttonHeight/2-limits.y)/limits.height});
     persistLauncherPlacement();
-    track('knowledge_launcher_moved',{side:'right',topRatio:launcherPlacement.topRatio,xRatio:1,yRatio:freeCompanionPlacement.y,dockedEdge:dock||null,trigger});
-    applyFloatingCompanionPlacement();
+    track('knowledge_launcher_moved',{side,topRatio:launcherPlacement.topRatio,xRatio:freeCompanionPlacement.x,yRatio:freeCompanionPlacement.y,dockedEdge:dock||null,trigger});
+    placeFloatingCompanion();
   }
   function toggleEdgeDock() {
     const limits=floatingCompanionLimits();
     const dock=freeCompanionPlacement?.dock?null:'right';
+    const left=limits.left+(freeCompanionPlacement?.x??1)*(limits.right-limits.left);
     const top=limits.top+(freeCompanionPlacement?.y??1)*(limits.bottom-limits.top);
-    updateFloatingPlacement(top,limits,'button',dock);
+    updateFloatingPlacement(left,top,limits,'button',dock);
     return Boolean(dock&&limits.fits);
   }
   function sidebarPanelVisible() {
@@ -996,13 +1004,11 @@ const proactiveJustificationDrafts = new Map();
     });
     button.addEventListener('pointerdown',event=>{
       if(floatingDrag||!event.isPrimary||event.button!==0)return;
-      if(event.pointerType==='touch')document.body.dataset.zhidiTouch='true';
-      else if(event.pointerType==='mouse')delete document.body.dataset.zhidiTouch;
       const rect=button.getBoundingClientRect();
       const snapshot=designSpaceSnapshot();
-      floatingDrag={id:event.pointerId,x:event.clientX,y:event.clientY,dy:event.clientY-rect.top,unitId:snapshot.unitId,sceneType:snapshot.sceneType,
+      floatingDrag={id:event.pointerId,x:event.clientX,y:event.clientY,dx:event.clientX-rect.left,dy:event.clientY-rect.top,unitId:snapshot.unitId,sceneType:snapshot.sceneType,
         ownerKey:snapshot.ownerKey,runId:snapshot.runId,learningGeneration:snapshot.learningGeneration,host:button.parentNode,
-        lastTop:rect.top,moved:false};
+        moved:false};
       // Freeze the visual position while the pointer is held. A newly arriving
       // suggestion may change the reveal state without moving the drag target.
       button.style.left=rect.left+'px';button.style.top=rect.top+'px';
@@ -1012,6 +1018,12 @@ const proactiveJustificationDrafts = new Map();
       document.body.classList.add('zhidi-drag-in-progress');
       try{button.setPointerCapture(event.pointerId);}catch{}
     });
+    function dragPosition(event,drag,limits) {
+      const left=Math.round(Math.max(limits.left,Math.min(limits.right,event.clientX-drag.dx)));
+      const top=Math.round(Math.max(limits.top,Math.min(limits.bottom,event.clientY-drag.dy)));
+      const dock=limits.viewportRight-(left+limits.buttonWidth)<=20||event.clientX>=limits.viewportRight-32?'right':null;
+      return {left,top,dock};
+    }
     button.addEventListener('pointermove',event=>{
       const drag=floatingDrag;
       if(!drag||drag.id!==event.pointerId)return;
@@ -1019,9 +1031,11 @@ const proactiveJustificationDrafts = new Map();
       const limits=floatingCompanionLimits();
       if(!limits.fits)return;
       drag.moved=true;button.classList.add('is-dragging');event.preventDefault();
-      drag.lastTop=Math.round(Math.max(limits.top,Math.min(limits.bottom,event.clientY-drag.dy)));
-      button.style.left=limits.right+'px';
-      button.style.top=drag.lastTop+'px';
+      const {left,top,dock}=dragPosition(event,drag,limits);
+      button.style.left=left+'px';
+      button.style.top=top+'px';
+      if(dock)button.dataset.dockPreview=dock;
+      else delete button.dataset.dockPreview;
     });
     const endDrag=(event,cancelled=false)=>{
       const drag=floatingDrag;
@@ -1032,8 +1046,9 @@ const proactiveJustificationDrafts = new Map();
       document.body.classList.remove('zhidi-drag-in-progress');
       try{if(button.hasPointerCapture(event.pointerId))button.releasePointerCapture(event.pointerId);}catch{}
       if(drag.moved||cancelled)suppressFloatingClickUntil=performance.now()+380;
-      if(drag.moved&&!cancelled&&!button.hidden){
-        updateFloatingPlacement(drag.lastTop,limits,'drag');
+      if(drag.moved&&!cancelled&&!button.hidden&&limits.fits){
+        const {left,top,dock}=dragPosition(event,drag,limits);
+        updateFloatingPlacement(left,top,limits,'drag',dock);
       }else placeFloatingCompanion();
     };
     button.addEventListener('pointerup',endDrag);
@@ -1043,11 +1058,19 @@ const proactiveJustificationDrafts = new Map();
     button.addEventListener('focus',applyFloatingCompanionPlacement);
     button.addEventListener('blur',applyFloatingCompanionPlacement);
     button.addEventListener('keydown',event=>{
-      if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+      if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
       event.preventDefault();event.stopPropagation();
-      const limits=floatingCompanionLimits(), top=button.getBoundingClientRect().top, step=event.shiftKey?64:28;
-      const y=event.key==='Home'?limits.top:event.key==='End'?limits.bottom:event.key==='ArrowUp'?top-step:top+step;
-      updateFloatingPlacement(y,limits,'keyboard');
+      const limits=floatingCompanionLimits(), {top}=button.getBoundingClientRect(), step=event.shiftKey?64:28;
+      let dock=freeCompanionPlacement?.dock;
+      let left=limits.left+(freeCompanionPlacement?.x??1)*(limits.right-limits.left);
+      let y=top;
+      if(event.key==='Home')y=limits.top;
+      if(event.key==='End')y=limits.bottom;
+      if(event.key==='ArrowUp')y-=step;
+      if(event.key==='ArrowDown')y+=step;
+      if(event.key==='ArrowLeft'){left=(dock?limits.right:left)-step;dock=null;}
+      if(event.key==='ArrowRight')left+=step;
+      updateFloatingPlacement(left,y,limits,'keyboard',dock);
     });
     return button;
   }
@@ -1063,7 +1086,7 @@ const proactiveJustificationDrafts = new Map();
       paused:'知点 · 独立作答中',
       thinking:'知点 · 正在回应',
       offer:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'知点 · 有新建议',
-      active:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'知点 · 查看当前帮助',
+      active:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'查看知点的帮助',
       idle:companionChatVisible()?'先收起 ▾':'向知点提问'
     }[status];
     root.dataset.companionState=status;
@@ -1097,8 +1120,10 @@ const proactiveJustificationDrafts = new Map();
       }
       control.dataset.companionState=status;
       const label=control.querySelector('span');
-      if(label&&status!=='idle')label.textContent=wording;
-      if(status!=='idle'){control.setAttribute('aria-label',wording);control.title=wording;}
+      const controlWording=status==='idle'&&control.getAttribute('aria-expanded')==='true'?'先收起 ▾':wording;
+      if(label&&label.textContent!==controlWording)label.textContent=controlWording;
+      if(control.title!==controlWording)control.title=controlWording;
+      if(control.getAttribute('aria-label')!==controlWording)control.setAttribute('aria-label',controlWording);
     }
     if(!floatingCompanion?.isConnected)floatingCompanion=installFloatingCompanion();
     const shell=document.querySelector('#learn-view .core-learning-workspace');
@@ -1113,7 +1138,8 @@ const proactiveJustificationDrafts = new Map();
     // and close/back controls. A floating duplicate would cover the response.
     const mobileNavigation=global.innerWidth<=760&&shell?.querySelector('.workspace-mobile-nav')?.getClientRects().length;
     const supportVisible=[...document.querySelectorAll('.task-support-panel,.learning-support-surface')]
-      .some(panel=>!panel.hidden&&!panel.classList.contains('is-collapsed')&&panel.getClientRects().length);
+      .some(panel=>!panel.hidden&&!panel.classList.contains('is-collapsed')&&panel.getClientRects().length
+        &&(!panel.checkVisibility||panel.checkVisibility({visibilityProperty:true})));
     const panelOpen=supportVisible||companionChatVisible()||isOpen&&els.panel.getClientRects().length>0;
     const visible=Boolean(floatingMode&&!locked&&!mobileNavigation&&!panelOpen&&(snapshot.unitType==='knowledge'||snapshot.quizSubmitted||snapshot.unitType==='interactive'||snapshot.unitType==='slide'));
     if(floatingDrag&&(!visible||floatingDrag.unitId!==snapshot.unitId||floatingDrag.sceneType!==snapshot.sceneType
@@ -1121,11 +1147,13 @@ const proactiveJustificationDrafts = new Map();
       ||floatingDrag.host!==host||document.querySelector('dialog[open]')||global.OperationGuide?.active))cancelFloatingDrag();
     floatingCompanion.hidden=!visible;
     floatingCompanion.dataset.companionState=status;
-    floatingCompanion.classList.toggle('is-edge-docked',Boolean(freeCompanionPlacement?.dock));
     const isDocked=Boolean(freeCompanionPlacement?.dock);
-    floatingCompanion.querySelector('.zhidi-floating-label').textContent=status==='offer'?'新建议':status==='thinking'?'回复中':'知点';
-    floatingCompanion.title=wording+'（沿右侧上下拖动）';
-    floatingCompanion.setAttribute('aria-label',wording+'，可用方向键上下移动');
+    const floatingLabel=floatingCompanion.querySelector('.zhidi-floating-label');
+    const floatingWording=status==='offer'?'新建议':status==='thinking'?'回复中':'知点';
+    const dragWording=wording+'（可自由拖动，拖到最右侧可贴边收起）';
+    if(floatingLabel.textContent!==floatingWording)floatingLabel.textContent=floatingWording;
+    if(floatingCompanion.title!==dragWording)floatingCompanion.title=dragWording;
+    if(floatingCompanion.getAttribute('aria-label')!==dragWording)floatingCompanion.setAttribute('aria-label',dragWording);
     if((continuing||offering)&&snapshot.view.placement!=='sidebar'){
       // The task-side launcher locates a live card rather than opening the
       // sidebar. Docking itself is not a disclosure state.
@@ -1138,9 +1166,9 @@ const proactiveJustificationDrafts = new Map();
     if(els.dockToggle){
       els.dockToggle.setAttribute('aria-pressed',String(isDocked));
       els.dockToggle.textContent=isDocked?'⇤':'⇥';
-      const toggleLabel=isDocked?'恢复知点浮动位置':'将知点图标贴边';
-      els.dockToggle.setAttribute('aria-label',toggleLabel);
-      els.dockToggle.title=toggleLabel;
+      const toggleLabel=isDocked?'恢复知点浮动位置':'将知点收起到最右边';
+      if(els.dockToggle.getAttribute('aria-label')!==toggleLabel)els.dockToggle.setAttribute('aria-label',toggleLabel);
+      if(els.dockToggle.title!==toggleLabel)els.dockToggle.title=toggleLabel;
     }
     document.body.dataset.zhidiMode=floatingMode?'floating':'legacy';
     document.body.dataset.zhidiLocked=String(locked);
@@ -3406,7 +3434,7 @@ const proactiveJustificationDrafts = new Map();
     els.proactiveBody.hidden = !els.proactiveBody.textContent;
     els.proactiveAccept.textContent = suggestion.followupConfirmationRequired?'我还需要，再帮一次':confirmFirst?'看看知点的提示':suggestion.actionLabel || "带我看看";
     const directCue=suggestion.authority?.level==='A2'&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation';
-    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'结束本轮帮助':'5 分钟后再看';
+    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'结束本轮帮助':'稍后再看';
     els.proactiveDecline.hidden = !confirmFirst || suggestion.followupConfirmationRequired || directCue;
     const options = suggestion.learnerOptions || {};
     els.proactiveAlternative.hidden = options.canRequestAlternative !== true;
@@ -3564,7 +3592,7 @@ const proactiveJustificationDrafts = new Map();
   }
 
   function announceProactiveSnooze() {
-    const message = '已暂缓提醒：接下来 5 分钟内不再主动弹出，你随时可点知点提问。';
+    const message = '这一步先不主动提醒；需要时随时可点知点。';
     setStatus(message);
     global.LearningWorkspace?.announceSupportAction(message);
   }
@@ -5220,7 +5248,7 @@ const proactiveJustificationDrafts = new Map();
       if(enrichmentCue||!recordShown)accept.remove();
       if(!recordShown&&!enrichmentCue){actions.dataset.zhidiCueActions='';actions.className='zhidi-footer-actions';dismiss.classList.add('support-quiet-action');}
     }else if(!suggestion.followupConfirmationRequired){
-      const later=document.createElement('button');later.type='button';later.textContent='5 分钟后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
+      const later=document.createElement('button');later.type='button';later.textContent='稍后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
     }
     if(!confirmFirst)article.append(heading);
     const challenge=enrichmentCue&&global.CoreAdvancedChallengeContent?.tasks[suggestion.unitId||proactiveScopeKey(courseMeta())];
@@ -7544,6 +7572,8 @@ const proactiveJustificationDrafts = new Map();
   window.visualViewport?.addEventListener('scroll',applyFloatingCompanionPlacement);
   window.addEventListener('scroll',applyFloatingCompanionPlacement,{passive:true,capture:true});
   window.addEventListener('cq:learning-layout-change',applyFloatingCompanionPlacement);
+  window.addEventListener('cq:learning-layout-change',scheduleDesignSpaceSync);
+  window.addEventListener('cq:support-layout-settled',scheduleDesignSpaceSync);
   window.addEventListener('cq:learning-canvas-layout',()=>{
     const localFull=document.querySelector('#learn-view .core-learning-workspace.is-local-fullscreen-target');
     if(!document.fullscreenElement&&floatingCompanion?.parentNode!==(localFull||document.body))scheduleDesignSpaceSync();

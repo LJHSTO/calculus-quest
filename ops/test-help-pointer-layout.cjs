@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
     const page=await browser.newPage({viewport:{width:960,height:700}}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.setContent(`<style>body{margin:20px}button{height:42px}#learn-view{width:800px}.task-support-panel{height:160px}.learning-support-surface{height:160px}.core-task-section,.workspace-canvas-toolbar{display:block;min-height:42px}.workspace-chat-pane{display:block}</style>
-    <div id="learn-view"><div class="workspace-canvas-toolbar"></div><div class="multi-scene-scene-panel"><div data-core-learning-task>
+    <div id="learn-view"><div class="player-top"></div><div class="workspace-canvas-toolbar"></div><div class="multi-scene-scene-panel"><div data-core-learning-task>
     <section class="core-task-section" data-core-step="prediction">Core prediction</section><section class="core-task-section" data-core-step="exploration"><button id="course-control">Continue this step</button></section>
     </div><iframe data-courseware-frame srcdoc="<button>Frame control</button>" style="height:60px"></iframe></div><div class="workspace-chat-pane"></div><div class="classroom-footer"><span id="notice-status"></span><button id="workspace-support-notice" hidden></button></div><div id="scroll-test" style="height:100px;width:200px;overflow:auto"><div style="height:500px"><div id="scroll-origin">Scroll origin</div></div></div></div>`);
     await page.evaluate(()=>{
@@ -25,7 +25,7 @@ const {chromium}=require('playwright-core');
     const workspaceSource=fs.readFileSync(path.resolve(__dirname,'../app/main/learning-workspace.js'),'utf8');
     const start=workspaceSource.indexOf('  let pendingSnapshot = null;'),end=workspaceSource.indexOf("  supportNotice.addEventListener('click',async()=>",start);
     assert.ok(start>=0&&end>start,'workspace notice harness uses production functions');
-    await page.addScriptTag({content:`(()=>{const global=window,shell=document.querySelector('#learn-view'),manualHelp=document.createElement('button'),supportNotice=document.querySelector('#workspace-support-notice'),noticeStatus=document.querySelector('#notice-status');let toolsCollapsed=false,tab='chat';window.workspaceCollapsed=false;window.layoutChanges=0;const compactWorkspace=()=>false,setMobilePane=()=>{},setToolsCollapsed=value=>{toolsCollapsed=value;window.workspaceCollapsed=value;window.layoutChanges++;},selectTab=value=>{tab=value;},updateToolsIndicator=()=>{};${workspaceSource.slice(start,end)}\nwindow.syncWorkspace=syncSupportNotice;})();`});
+    await page.addScriptTag({content:`(()=>{const global=window,shell=document.querySelector('#learn-view'),$=selector=>shell.querySelector(selector),manualHelp=document.createElement('button'),ongoingSupport=document.createElement('button'),assistantBadge=document.createElement('span'),supportNotice=document.querySelector('#workspace-support-notice'),noticeStatus=document.querySelector('#notice-status');let toolsCollapsed=false,tab='chat';window.workspaceCollapsed=false;window.layoutChanges=0;const compactWorkspace=()=>false,setMobilePane=()=>{},setToolsCollapsed=value=>{toolsCollapsed=value;window.workspaceCollapsed=value;window.layoutChanges++;},selectTab=value=>{tab=value;},updateToolsIndicator=()=>{};${workspaceSource.slice(start,end)}\nwindow.syncWorkspace=syncSupportNotice;})();`});
     const base={ownerKey:'synthetic',generation:1,unitId:'GH-01-K01',scopeKey:'GH-01-K01',sceneType:'game',learningSurface:'interactive',unitType:'knowledge',signedIn:true,active:true,locked:false,taskReady:true,researchControls:{enabled:true},view:{placement:'inline',format:'plain',modality:'tip'},taskMessages:[],assistantOpen:true};
     const offer={id:'offer-a',decisionId:'decision-a',authority:{level:'A1'}};
     const sync=next=>page.evaluate(next=>{window.currentSnapshot=next;window.ProactiveSurface.sync(next);window.syncWorkspace(next);},next);
@@ -41,7 +41,7 @@ const {chromium}=require('playwright-core');
     await page.mouse.up();
     assert.equal(await page.evaluate(()=>pressed),1,'original course click is delivered');
     await page.locator('.task-support-panel').waitFor();
-    assert.equal(await page.evaluate(()=>workspaceCollapsed),true,'inline layout folds rail only after actual course click');
+    await page.waitForFunction(()=>workspaceCollapsed);
     const helpButton=page.getByRole('button',{name:'Help action'}),helpBefore=await helpButton.boundingBox();
     await page.mouse.move(helpBefore.x+helpBefore.width/2,helpBefore.y+helpBefore.height/2);await page.mouse.down();
     await sync({...base,offer,taskError:'new update'});
@@ -63,7 +63,7 @@ const {chromium}=require('playwright-core');
     assert.equal(await page.evaluate(()=>workspaceCollapsed),true,'sidebar auto-expand waits on original course gesture');
     await page.mouse.up();await page.locator('.learning-support-surface').waitFor();
     assert.equal(await page.evaluate(()=>pressed),2);
-    assert.equal(await page.evaluate(()=>workspaceCollapsed),false,'sidebar expands after actual course click');
+    await page.waitForFunction(()=>!workspaceCollapsed);
     await sync(base);
     const actualFrame=page.frames().find(f=>f!==page.mainFrame());
     await actualFrame.evaluate(()=>parent.postMessage({type:'cq:interaction-busy',busy:true},'*'));

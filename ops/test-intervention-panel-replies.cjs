@@ -267,7 +267,7 @@ async function quizCase(browser,placement,authority,legacy=false,fromInvitation=
 async function invitationControls(browser){
   for(const [name,expected,placement] of [
     ['我先自己试','student_declined','sidebar'],
-    ['5 分钟后再看','inquiry_postponed','inline'],
+    ['稍后再看','inquiry_postponed','inline'],
     ['本节免打扰','student_or_protocol_disabled','inline']
   ]){
     const page=await learner(browser,placement,'ask');
@@ -287,8 +287,8 @@ async function invitationControls(browser){
       const after=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
       if(expected==='student_declined')assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),90000);
       if(expected==='inquiry_postponed'){
-        assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),300000);
-        await page.getByText('已暂缓提醒：接下来 5 分钟内不再主动弹出，你随时可点知点提问。',{exact:true}).filter({visible:true}).first().waitFor();
+        assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),180000);
+        await page.getByText('这一步先不主动提醒；需要时随时可点知点。',{exact:true}).filter({visible:true}).first().waitFor();
       }
       if(expected==='student_or_protocol_disabled')await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
       if(expected!=='student_declined'){
