@@ -1,6 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict'),check=require('../lib/assistant-math-check-r18');
 const yes=check.pointFacts('点P(−2,4)是否在y=x²图像上？');assert.equal(yes.onGraph,true);assert.equal(yes.computedY,4);
+const coordinates=check.questionFacts('点 (2, 4) 的横坐标和纵坐标分别对应什么？');
+assert.equal(coordinates.kind,'coordinate_reading');
+assert.equal(check.validateReply(coordinates,check.explanation(coordinates)).valid,true);
+assert.equal(check.validateReply(coordinates,'横坐标对应输出，纵坐标对应输入。').valid,false);
+assert.equal(check.validateReply(coordinates,'约分前后的式子在原定义域上相等。').valid,false);
 const no=check.pointFacts('点Q(4,−2)是否在y=x^2图像上？');assert.equal(no.onGraph,false);assert.equal(no.computedY,16);
 assert.equal(check.pointFacts('点A(−1,8)是否在y=2x^2-3x+3图像上？').onGraph,true);
 for(const q of ['P(2,4)在y=x^2/x图像上吗？','P(2,4)在y=x^2+sin(x)图像上吗？','P(2,4)在y=x^2图像上吗，定义域是x<0？','P(2,4)和Q(1,1)在y=x^2图像上吗？','P(2,4)在y=x^3图像上吗？'])assert.equal(check.pointFacts(q),null,q);

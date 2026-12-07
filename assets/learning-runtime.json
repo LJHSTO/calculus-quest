@@ -1,7 +1,7 @@
 {
   "sourceLineEndings": "lf",
-  "version": "2a7f45ea7579bc7b326c",
-  "indexSha256": "cd2f5ec26483af4e41b80ff7591004a4f59715af72c6f79ea494d2ac0913f6f7",
+  "version": "d1f07dc0ff1abfe0fa35",
+  "indexSha256": "935a798960569db5939b1fecf18b00c850133b8de933535ba001b58597a625d6",
   "scripts": [
     {
       "tag": "<script src=\"app/main/request-coalescing.js?v=20260917\"></script>",
@@ -39,9 +39,9 @@
       "sha256": "1189af9b88c9dcf3c629fd27026d84185a31d89fb86c03e827f8b71a0d3fd24d"
     },
     {
-      "tag": "<script src=\"app/shared/core-learning-task.js?v=20261125-batch2\"></script>",
+      "tag": "<script src=\"app/shared/core-learning-task.js?v=20261206-learning-review\"></script>",
       "file": "app/shared/core-learning-task.js",
-      "sha256": "4490c22984f7bade565b6caf39b978d00f828c61971ed1a0b228d99f9daa7516"
+      "sha256": "38661b0d83da6530162cab1b4f084504252324fdb4669c48b43e30ac7ba10b83"
     },
     {
       "tag": "<script src=\"app/main/knowledge-scene-selection.js?v=20260813-platform-fixes-v1\"></script>",
@@ -59,9 +59,9 @@
       "sha256": "a161837d3ef0ce36c4772edb52741ac91c8c5b9139e3c9f544752ce14dd0f619"
     },
     {
-      "tag": "<script src=\"app/main/courseware-context.js?v=20260909-canvas-v4-batch2\"></script>",
+      "tag": "<script src=\"app/main/courseware-context.js?v=20261206-learning-review\"></script>",
       "file": "app/main/courseware-context.js",
-      "sha256": "1b4407b2e4bd7c8b7bb5ecd7a40bf02b01dba8ef9ed8b9d11e949c9449e8242b"
+      "sha256": "67227a90f4dd50eb452ff3cd59f0d7ad9394d30255d5ce2e87a18ec825d7d40a"
     },
     {
       "tag": "<script src=\"app/main/learning-notes.js?v=20260726-sync-v1\"></script>",
@@ -76,7 +76,7 @@
     {
       "tag": "<script src=\"app/main/core.js?v=20260921-fast-logout-v1\"></script>",
       "file": "app/main/core.js",
-      "sha256": "35f8af3de00c477fe13e52f56f5c0bec92e2068a62302a9aca0982b35f627860"
+      "sha256": "debe5b3ef306e2ecf2aa5692014f4a04a56ea577a4f48f0e0d65bd9dfbcae0c2"
     },
     {
       "tag": "<script src=\"app/main/system-announcements.js?v=20260726-announcements-v7\"></script>",
@@ -96,12 +96,12 @@
     {
       "tag": "<script src=\"app/shared/proactive-timing.js?v=20261206-batch5\"></script>",
       "file": "app/shared/proactive-timing.js",
-      "sha256": "eacccd061161ea704807c7d1ebb1da11996ed3084a2bbe2e73d940da6818ed49"
+      "sha256": "d2a2aba30d3ca75c34974c76ab3fddcf23dbbbdf838cc90f13cbba783a017eaf"
     },
     {
       "tag": "<script src=\"app/main/proactive-learning.js?v=20261206-batch5\"></script>",
       "file": "app/main/proactive-learning.js",
-      "sha256": "9695368b2ef079c70aed6ba787f87373ee210a837063292f4eeee24a9c1634da"
+      "sha256": "ccfd9f14a8e69b5e0ff3bd5a4cdb9567a562637cd515c101e77750ae959c3645"
     },
     {
       "tag": "<script src=\"lib/active-time-policy.js?v=20260818-active-time-v1\"></script>",
@@ -119,9 +119,9 @@
       "sha256": "e0f64dc7fa07af416c3349b368f06f5ee3aa2346b69b96644327aa4c4502c4fd"
     },
     {
-      "tag": "<script src=\"app/main/core-learning-activity.js?v=20261125\"></script>",
+      "tag": "<script src=\"app/main/core-learning-activity.js?v=20261206-learning-review\"></script>",
       "file": "app/main/core-learning-activity.js",
-      "sha256": "ac4d052121008f58639b501695b9aaaea25ae0a1213e91a905bf6104828d63c9"
+      "sha256": "b10e4691e8a2bb61529ee82c9486a5aa9da0a2153468c9445b5a88b13d66abbe"
     },
     {
       "tag": "<script src=\"app/shared/core-advanced-challenge.js?v=20261125\"></script>",
@@ -131,12 +131,12 @@
     {
       "tag": "<script src=\"app/main/core-advanced-challenge.js?v=20261125\"></script>",
       "file": "app/main/core-advanced-challenge.js",
-      "sha256": "cc095f1896ca9be95748c4a720ecf663e1545f9ab3b55892f2e72d63f51408eb"
+      "sha256": "1cf800f118702c7f14631949fc5f442493a9490d6cc192a46767c9a631655e5d"
     },
     {
       "tag": "<script src=\"app/main/render-learning.js?v=20260922-slide-deck-v2\"></script>",
       "file": "app/main/render-learning.js",
-      "sha256": "65e5319009d1bae0d109aeb0a928abc082063f34d8293827f793f7523deb9a5d"
+      "sha256": "97793002695379c7f3e76e3b717ebdd77f8b66598d996f15c30230905d72b95b"
     },
     {
       "tag": "<script src=\"app/main/recommendations.js?v=20260722-multi-scene-v1\"></script>",
@@ -149,14 +149,14 @@
       "sha256": "4ae0991733d91acb025c9666c15a9f967857ec3382c03fd8a8e0745eb97fe534"
     },
     {
-      "tag": "<script src=\"app/main/navigation.js?v=20260902-pilot-ux-v2-batch2\"></script>",
+      "tag": "<script src=\"app/main/navigation.js?v=20261206-learning-review\"></script>",
       "file": "app/main/navigation.js",
-      "sha256": "3e4cfd97f302a228407378c236fd0fbe51f4653504ea7d048e165ee08c84f32b"
+      "sha256": "981b620fc4bc2ce57a8fa5e1fc524725d0e10a9c03b6bffdcb20f36421b3868a"
     },
     {
-      "tag": "<script src=\"app/main/events.js?v=20260819-v2-knowledge-transition-v5-batch2\"></script>",
+      "tag": "<script src=\"app/main/events.js?v=20261206-learning-review\"></script>",
       "file": "app/main/events.js",
-      "sha256": "dc9ec5998ae8d16676a9040ab424d45a340467b2478daeff92b4025004de0fb1"
+      "sha256": "32a7541f6d02c99f78b5344290bb29c5756ca445c7d87c8e442d7e8b83914056"
     },
     {
       "tag": "<script src=\"lib/course-playback.js?v=20261019\"></script>",
@@ -174,14 +174,14 @@
       "sha256": "cb1211b69e1de80bae82186ae987580a808f0d900df4a8d5bad2c2ee2ec8be9e"
     },
     {
-      "tag": "<script src=\"app/main/quiz.js?v=20260909-feedback-r1\"></script>",
+      "tag": "<script src=\"app/main/quiz.js?v=20261206-learning-review\"></script>",
       "file": "app/main/quiz.js",
-      "sha256": "67a9104f316019c435f3cdfb04dcb4d00f8153a9d14567e5dc1359ffffe78f0a"
+      "sha256": "d43712dab4352388b9c1565b4ad99eaf95ad35e4245c118966bce5129c7444a6"
     },
     {
       "tag": "<script src=\"app/main/agentic-path.js?v=20260909-flow-v5\"></script>",
       "file": "app/main/agentic-path.js",
-      "sha256": "7097d52a42f2bd9150152a33e97a66dbb13262796586e9883ca41f0b802ef072"
+      "sha256": "21c457974326ab7184e3f5a1733b0677b49ce9329aa57026c60e2f42c9ea7adc"
     },
     {
       "tag": "<script src=\"app/main/feedback-targets.js?v=20260722-multi-scene-v1\"></script>",
@@ -219,9 +219,9 @@
       "sha256": "830ce89b40efb975e9daa912384dbfe82142cb265b6e75d7beace570bfd1a21d"
     },
     {
-      "tag": "<script src=\"app/main/knowledge-assistant.js?v=20261206-batch5\"></script>",
+      "tag": "<script src=\"app/main/knowledge-assistant.js?v=20261206-learning-review\"></script>",
       "file": "app/main/knowledge-assistant.js",
-      "sha256": "4b498527cfac8ee8d925e471fd0860cb6fc2941dc09764a39956aa1ed6484d51"
+      "sha256": "385688323b168e65a8f9a00839918c784a8ede7dabf96cc876df49c1d1f9273d"
     },
     {
       "tag": "<script src=\"app/main/openmaic-slide.js?v=20260909-loading-v2\"></script>",
@@ -234,9 +234,9 @@
       "sha256": "ccdf43ad40ceb654b3c18756737fafa9876726f70cddc571a644cc18a21bec14"
     },
     {
-      "tag": "<script src=\"app/main/learning-workspace.js?v=20261206-batch5\"></script>",
+      "tag": "<script src=\"app/main/learning-workspace.js?v=20261206-learning-review\"></script>",
       "file": "app/main/learning-workspace.js",
-      "sha256": "34252219ae7367831df48d70a05d499de7fb38f9a5609450660b928f41eca5a5"
+      "sha256": "05e6ea6d43b41bbd06f743a86ee6f33fad5bb252be1b0020233d17db1545de2e"
     },
     {
       "tag": "<script src=\"app/main/textbook-reading.js?v=20260916\"></script>",
@@ -254,19 +254,19 @@
       "sha256": "4c542307982e25acc33c9df4dd14f8a0b20dbe2e12daaf67719c000e0fc2c171"
     },
     {
-      "tag": "<script src=\"app/main/bootstrap.js?v=20261121-password-min12\"></script>",
+      "tag": "<script src=\"app/main/bootstrap.js?v=20261206-learning-review\"></script>",
       "file": "app/main/bootstrap.js",
-      "sha256": "cfe7c551abbc0f35560eba440f1ee1fbb21ed5bec1fc7e28c2dea7b0eeaeca46"
+      "sha256": "c47a9bd9835bea3625d972c6ced5414f0c13563366ddbca570d23c09bf900f83"
     },
     {
-      "tag": "<script src=\"app/main/support-cycle.js?v=20261206-batch5\"></script>",
+      "tag": "<script src=\"app/main/support-cycle.js?v=20261206-learning-review\"></script>",
       "file": "app/main/support-cycle.js",
-      "sha256": "f301f24987ff328ab7ad1067bca7bb8d01f72ff5e04ca5de93e62512d7080f01"
+      "sha256": "58700f109535553ec5241c48c7533a2295df8e84ccf2ca3feff7de8de4c202a3"
     },
     {
       "tag": "<script src=\"app/shared/learner-preferences.js?v=20261024\"></script>",
       "file": "app/shared/learner-preferences.js",
-      "sha256": "19a57743061924ac4f594302cce80953870b6f69a8c52749003fafe45b53dc0a"
+      "sha256": "3efe2a247b9049de706f165e5e5757e7b102d854d02ec4081e529259807b2b08"
     },
     {
       "tag": "<script src=\"app/shared/study-stages.js?v=20261031\"></script>",
@@ -281,17 +281,17 @@
     {
       "tag": "<script src=\"app/main/first-session-budget.js?v=r11\"></script>",
       "file": "app/main/first-session-budget.js",
-      "sha256": "8d86112f16e265df0fa48bfc1817464136d58fa745b0d81b113b89b61338b1ac"
+      "sha256": "e1e3600d77a3dbccc5ea360d5d3ef8be59bb2358e42ce27adbb89972abf55712"
     },
     {
       "tag": "<script src=\"app/shared/review-evidence.js?v=20261206-batch5\"></script>",
       "file": "app/shared/review-evidence.js",
-      "sha256": "847d71ef4c4a76614136875ca113d5d90903fa53ed2a4e13459e71f0f4022093"
+      "sha256": "7d483057cbe0e2d8688498e98a190bbed39152e613fe041a98a95e5a8e52905a"
     },
     {
       "tag": "<script src=\"app/main/three-arm-study.js?v=20261206-batch5\"></script>",
       "file": "app/main/three-arm-study.js",
-      "sha256": "da0fb9a5e5f9a6f364c5ad7b48c1cbfa4e9c366c8e53f3d73a7d0d536e836d47"
+      "sha256": "cc2e64351efea7d15e4944ffe97f1034fa2ce11cbf0c8d112dda9cef9ba48031"
     },
     {
       "tag": "<script src=\"app/main/regulation-transfer.js?v=20261205-batch4\"></script>",
@@ -304,9 +304,9 @@
       "sha256": "29b7057f96287026ac23e7d79bfac8cf16db7e56cd08c6117f698988928a093e"
     },
     {
-      "tag": "<script src=\"app/main/task-support.js?v=20261206-batch5\"></script>",
+      "tag": "<script src=\"app/main/task-support.js?v=20261206-learning-review\"></script>",
       "file": "app/main/task-support.js",
-      "sha256": "7dec789e76a46fbc745a26829b093e0a41c88ba40226139cce87cfca6b05f923"
+      "sha256": "f0b943b9c79ae261953e30e632e9e2d9a1dfe529b7fc27698ea1192c2a7a0f16"
     },
     {
       "tag": "<script src=\"app/main/proactive-surface.js?v=20261018-task-support-batch2\"></script>",
@@ -325,7 +325,7 @@
       "file": "styles.css"
     },
     {
-      "tag": "<link rel=\"stylesheet\" href=\"app/main/knowledge-assistant.css?v=20261206-batch5\" />",
+      "tag": "<link rel=\"stylesheet\" href=\"app/main/knowledge-assistant.css?v=20261206-learning-review\" />",
       "file": "app/main/knowledge-assistant.css"
     },
     {
@@ -345,7 +345,7 @@
       "file": "app/main/regulation-transfer.css"
     },
     {
-      "tag": "<link rel=\"stylesheet\" href=\"app/main/learning-workspace.css?v=20261206-batch5\" />",
+      "tag": "<link rel=\"stylesheet\" href=\"app/main/learning-workspace.css?v=20261206-learning-review\" />",
       "file": "app/main/learning-workspace.css"
     },
     {
@@ -385,7 +385,7 @@
       "file": "app/main/rehearsal.css"
     }
   ],
-  "styleVersion": "81552ea85f622bcb7d87",
+  "styleVersion": "f3784f5251d2522841d7",
   "styleSources": [
     {
       "file": "styles.css",
@@ -393,7 +393,7 @@
     },
     {
       "file": "app/main/knowledge-assistant.css",
-      "sha256": "38985b0db3892a1c0c61e5c269300107c5974c974c23cb312037bafefe10499d"
+      "sha256": "a558753586f74a4425105dcc545e96c42b2e195d8dccdea8e3d8179dbbe204f9"
     },
     {
       "file": "app/main/pilot-study.css",
@@ -413,7 +413,7 @@
     },
     {
       "file": "app/main/learning-workspace.css",
-      "sha256": "b9d4211d2835cf5c7c6c99fed25eb0ea15014e0aa11d6db4edfe3457acc88c65"
+      "sha256": "d80aa804d75c3144780a0cf1fe0a550f888451769b1a9bd08d6ac6284893f62e"
     },
     {
       "file": "app/main/core-learning-activity.css",

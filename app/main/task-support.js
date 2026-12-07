@@ -72,11 +72,11 @@
     requestAnimationFrame(locate);
     return true;
   }
-  function captureQuizReturn(questionId = '') {
+  function captureQuizReturn(questionId = '',explicit=false) {
     if (snapshot?.unitType !== 'quiz' || !snapshot.quizSubmitted || snapshot.check) return questionId;
     const body = scrollBody();
     const activeQuestion = selectedQuestion || snapshot.offer?.questionId || snapshot.prompt?.questionId || snapshot.replyQuestionId;
-    const targetQuestion = activeQuestion && (body || folded(snapshot)) ? activeQuestion : questionId;
+    const targetQuestion = !explicit&&activeQuestion && (body || folded(snapshot)) ? activeQuestion : questionId;
     saveSupportView(snapshot, { selectedQuestionId: targetQuestion || '', panelOpen: Boolean(body) });
     return targetQuestion || '';
   }
@@ -298,9 +298,9 @@
       if(cueActions)footer.append(cueActions);
       else if(!next.offer){
         const row=el('div',null,'zhidi-footer-actions');
-        const back=el('button','← 回到题目自己试'),close=el('button','结束本轮帮助','support-quiet-action');
+        const back=el('button',next.unitType==='quiz'?'回课件练习':'← 回到题目自己试'),close=el('button','结束本轮帮助','support-quiet-action');
         back.type=close.type='button';back.disabled=next.busy;
-        back.onclick=returnToTask;close.onclick=()=>global.KnowledgeAssistant.finishTaskDiscussion();
+        back.onclick=()=>returnToTask({questionId});close.onclick=()=>global.KnowledgeAssistant.finishTaskDiscussion();
         row.append(back,close);footer.append(row);
       }
     }
@@ -431,7 +431,9 @@
       selectedQuestion||snapshot.prompt?.questionId||snapshot.offer?.questionId||snapshot.feedback?.questionId||snapshot.replyQuestionId;
     const cards=snapshot.unitType==='quiz'?[...document.querySelectorAll('.question-card[data-question]')]:[];
     const questionCard=questionId?cards.find(n=>n.dataset.question===questionId):null;
-    const pane=snapshot.unitType==="quiz" ? questionCard||document.querySelector('[data-quiz-support-host]') : snapshot.learningSurface==='slide'
+    const pane=snapshot.unitType==="quiz" ? snapshot.check
+      ?document.querySelector('[data-quiz-check-host]')
+      :questionCard||document.querySelector('[data-quiz-support-host]') : snapshot.learningSurface==='slide'
       ?document.querySelector('.multi-scene-slide-panel:not([hidden])')
       :document.querySelector('.multi-scene-scene-panel:not([hidden])')||document.querySelector('.multi-scene-slide-panel:not([hidden])');
     if(!pane)return;
@@ -442,6 +444,7 @@
     host.classList.add('has-inline-help');
     if(!panel){panel=el("section",null,"task-support-panel");panel.tabIndex=-1;}
     panel.setAttribute("aria-label",snapshot.check?"独立检查作答":"任务中的知点帮助");
+    panel.toggleAttribute('data-independent-check-panel',Boolean(snapshot.check));
     panel.dataset.placement='inline';
     // Anchor help to the current step in DOM activities. Original iframe
     // activities keep the same panel beside the live frame on wide screens.
@@ -675,6 +678,7 @@
     // A quiz review's `sceneType` is often the assessment surface (`quiz` or
     // `slide`), not the lesson scene the learner should resume. Prefer a saved
     // interactive choice, then the core task.
+    if(current?.unitId?.endsWith('-formative')&&interactive)return 'core';
     if(typeof state!=='undefined'){
       const saved=state?.selectedKnowledgeScenes?.[targetUnit?.id];
       if(saved&&saved!=='slide'&&!['quiz','assessment','lesson'].includes(saved))return saved;
@@ -682,12 +686,44 @@
     if(requested&&!['quiz','assessment','lesson','formative','pre','post','retention','transfer','slide'].includes(requested))return requested;
     return 'core';
   }
-  function returnToTask(){
-    const current=snapshot;
+  function quizPracticeStage(unit,questionId){
+    const question=unit?.scene?.content?.questions?.find(item=>item.id===questionId);
+    if(!question)return '';
+    const prompt=String(question.question||question.prompt||question.text||'');
+    const point=unit.knowledgePointId||unit.scene?.content?.knowledgePoint?.id;
+    if(point==='GH-02-K02'){
+      if(/无界|不断增大|正无穷|1\s*\/\s*x/.test(prompt)||questionId==='fl-r13-formative-GH-02-K02-2')return 'class:unbounded';
+      if(/只改|不同|平均|跳跃/.test(prompt))return 'class:different';
+      return 'class:same';
+    }
+    if(point==='GH-02-K03')return /只改|跳跃|修复/.test(prompt)||questionId==='fl-r13-formative-GH-02-K03-2'?'repair_decision':'repair_value';
+    return '';
+  }
+  function focusCourseTask(unitId,{stageId='',target='',questionId=''}={}){
+    const focusMounted=(attempt=0)=>{
+      const unit=typeof getUnit==='function'?getUnit():null;
+      if(!unit||unit.id!==unitId)return;
+      const pane=document.querySelector('.multi-scene-scene-panel:not([hidden]),.multi-scene-slide-panel:not([hidden])');
+      const native=pane?.querySelector('[data-original-core-task] iframe[data-courseware-frame]');
+      if(native&&(native.dataset.cqContextBridge!=='ready'||native.hasAttribute('data-native-progress-restoring'))&&attempt<100){
+        setTimeout(()=>focusMounted(attempt+1),50);return;
+      }
+      if(pane?.querySelector('[data-core-learning-task]')&&global.CoreLearningActivity?.focusCurrentStep?.(unit,{stageId,target}))return;
+      const task=pane?.querySelector('[data-core-advanced-challenge],[data-original-core-task],[data-knowledge-scene-stage],[data-resource-fullscreen-target]')
+        ||(questionId&&document.querySelector('.question-card[data-question="'+CSS.escape(questionId)+'"]'))
+        ||(unit.type==='quiz'&&document.querySelector('.question-card:not([hidden])'));
+      if(task){task.tabIndex=-1;task.scrollIntoView({block:'start',behavior:'instant'});task.focus({preventScroll:true});return;}
+      if(attempt<100){setTimeout(()=>focusMounted(attempt+1),50);return;}
+      showNavigationWarning(questionId?'已回到测验。可以从题目列表打开原题。':'课件还在加载，请稍后再试一次定位。');
+    };
+    requestAnimationFrame(()=>focusMounted(0));
+  }
+  function returnToTask({target='',stageId='',questionId:requestedQuestionId=''}={}){
+    const current=global.KnowledgeAssistant?.designSpaceSnapshot?.()||snapshot;
     // Quiz review cards can be rendered before selectedQuestion is set. Keep
     // the question reference carried by the offer/prompt so the return
     // action always has a concrete target.
-    const targetQuestionId=current?.offer?.questionId
+    const targetQuestionId=requestedQuestionId||current?.offer?.questionId
       ||current?.prompt?.questionId
       ||current?.replyQuestionId
       ||current?.check?.questionId
@@ -716,12 +752,16 @@
       if(typeof quizResourceTargetAccessible==='function'&&!quizResourceTargetAccessible(targetUnitId,typeof getUnit==='function'?getUnit():null)){
         showNavigationWarning('对应知识点课件尚未解锁，请先按学习路径完成前置内容。');return false;
       }
-      const questionId=captureQuizReturn(targetQuestionId);
+      const questionId=captureQuizReturn(targetQuestionId,Boolean(requestedQuestionId));
+      const practiceStage=quizPracticeStage(typeof getUnit==='function'?getUnit():null,questionId);
+      const previousReview=typeof state==='object'&&state?.returnToQuiz;
       if(typeof state==='object'&&state){state.returnToQuiz={unitId:current.unitId,questionId,targetUnitId,createdAt:new Date().toISOString()};}
       if(typeof saveState==='function')saveState();
       explicitLeaveTarget=targetUnitId;
       if(!selectUnit(targetUnitId)){
         explicitLeaveTarget='';
+        if(typeof state==='object'&&state)state.returnToQuiz=previousReview;
+        if(typeof saveState==='function')saveState();
         showNavigationWarning('暂时无法打开对应知识点课件。请结束本轮帮助后再试。');
         return false;
       }
@@ -737,6 +777,7 @@
         if(!opened)workspace?.showInteractive?.();
       }else workspace?.showLecture?.();
       workspace?.showTask?.({hideAssistant:true});
+      focusCourseTask(targetUnitId,{stageId:practiceStage});
       return true;
     }
     const targetScene=current.supportCycle?.sceneType||current.offer?.sceneType||current.prompt?.sceneType||current.returnScene||current.sceneType;
@@ -759,24 +800,7 @@
     workspace?.showTask?.({hideAssistant:true});
     // The course may be remounted on a scene switch. Resolve its actual current
     // unfinished step after the new layout, without touching its attempt data.
-    const returnUnit=snapshot.unitId;
-    const focusMounted=(attempt=0)=>{
-      const unit=typeof getUnit==='function'?getUnit():null;
-      if(!unit||unit.id!==returnUnit)return;
-      const pane=document.querySelector('.multi-scene-scene-panel:not([hidden]),.multi-scene-slide-panel:not([hidden])');
-      const native=pane?.querySelector('[data-original-core-task] iframe[data-core-scene=true]');
-      if(native&&(native.dataset.cqContextBridge!=='ready'||native.hasAttribute('data-native-progress-restoring'))){
-        if(attempt<100){setTimeout(()=>focusMounted(attempt+1),50);return;}
-      }
-      if(pane?.querySelector('[data-core-learning-task]')&&global.CoreLearningActivity?.focusCurrentStep?.(unit))return;
-      const task=pane?.querySelector('[data-core-advanced-challenge],[data-original-core-task],[data-knowledge-scene-stage],[data-resource-fullscreen-target]')
-        ||(targetQuestionId&&document.querySelector('.question-card[data-question="'+CSS.escape(targetQuestionId)+'"]'))
-        ||(current.unitType==='quiz'&&document.querySelector('.question-card:not([hidden])'));
-      if(task){task.tabIndex=-1;task.scrollIntoView({block:'start',behavior:'instant'});task.focus({preventScroll:true});return;}
-      if(attempt<100){setTimeout(()=>focusMounted(attempt+1),50);return;}
-      showNavigationWarning(targetQuestionId?'已回到当前测验，但暂时找不到这道题。请点击题目上的“查看第 X 题”定位。':'已回到当前学习页，但课件还在加载。请稍后再点一次。');
-    };
-    requestAnimationFrame(()=>focusMounted(0));
+    focusCourseTask(current.unitId,{stageId,target,questionId:targetQuestionId});
     return true;
   }
   function visibleProbeId(){
@@ -793,9 +817,15 @@
       switchView('learn');global.KnowledgeAssistant?.refreshSupportSurface?.();
       if(currentView==='learn')requestAnimationFrame(()=>showNavigationWarning(text));return true;
     }
-    if(!locate())return false;
+    if(!locate()){
+      global.LearningWorkspace?.announceSupportAction(text);
+      return false;
+    }
     const host=panel?.isConnected?panel:document.querySelector('.learning-support-surface:not([hidden]),.knowledge-assistant-root.is-open .knowledge-assistant-panel');
-    if(!host)return false;
+    if(!host){
+      global.LearningWorkspace?.announceSupportAction(text);
+      return false;
+    }
     let note=host.querySelector('.task-navigation-warning');
     if(!note){note=el('p',null,'task-navigation-warning');note.setAttribute('role','alert');host.prepend(note);}
     note.textContent=text;note.scrollIntoView({block:'nearest'});return true;
@@ -809,6 +839,15 @@
     }
     if (activeViewId(next) && !folded(next)) saveSupportView(next);
     return true;
+  }
+  function quizReviewBlock(next=global.KnowledgeAssistant?.designSpaceSnapshot?.()||snapshot){
+    if(!next?.active||next.locked||next.unitType!=='quiz'||!next.quizSubmitted||next.check)return '';
+    if(next.offer)return '先回应本题复盘';
+    const questionId=selectedQuestion||next.replyQuestionId||next.prompt?.questionId;
+    const accepted=next.policyState?.lifecycle?.phase==='accepted_pending_response'
+      && next.policyState.checkContext?.unitId===next.unitId;
+    if(accepted||next.prompt||hasUnfinishedDiscussion(next)&&questionId&&!questionSettled(next,questionId))return '先结束本题复盘';
+    return '';
   }
   function canLeaveUnit(target){
     if(explicitLeaveTarget&&String(target||'')===explicitLeaveTarget){explicitLeaveTarget='';return true;}
@@ -825,14 +864,18 @@
     });
     const inquiry=cycle?.status==='awaiting_confirmation'&&(cycle.inquiry?.exposure||visible('.support-inquiry [data-support-body]'));
     const accepted=['offered','engaged'].includes(cycle?.status);
-    const current=selectedQuestion||next.replyQuestionId||next.prompt?.questionId||next.offer?.questionId;
-    const quizDiscussion=next.unitType==='quiz'&&hasUnfinishedDiscussion(next)&&current&&!questionSettled(next,current);
+    const quizReview=quizReviewBlock(next);
     const directOffer=Boolean(next.offer)&&(visible('.knowledge-proactive-inline-offer')||next.policyState?.lifecycle?.phase==='accepted_pending_response');
     const requested=next.responsePending||global.SupportCycleUI?.busy&&Boolean(cycle)&&cycle.status!=='queued';
-    if(!checking&&!inquiry&&!accepted&&!quizDiscussion&&!directOffer&&!requested&&!next.prompt)return true;
-    showNavigationWarning(checking?'请先提交或结束独立检查，再继续下一个学习内容。':inquiry?'先回应知点的邀请，再继续下一个学习内容。':requested?'正在处理这轮帮助。你可以等它完成，或结束这轮后继续。':'请先结束本轮帮助，再进入下一个学习内容。');return false;
+    if(!checking&&!inquiry&&!accepted&&!quizReview&&!directOffer&&!requested&&!next.prompt)return true;
+    showNavigationWarning(checking?'请先提交或结束独立检查，再继续下一个学习内容。'
+      :requested?'正在处理这轮帮助。你可以等它完成，或结束这轮后继续。'
+      :quizReview&&next.offer?'选一个复盘方式后，就可以继续学习。'
+      :quizReview?'完成或结束本题复盘后，就可以进入下一节。'
+      :inquiry?'先回应知点的邀请，再继续下一个学习内容。'
+      :'请先结束本轮帮助，再进入下一个学习内容。');return false;
   }
-  global.TaskSupport=Object.freeze({readSupportView,saveSupportView,folded,foldPanel,reopen,captureQuizReturn,restoreQuizReturn,restorePanelScroll,createPanelHeader,canLeaveUnit,canSwitchScene,sync,clear,locate,returnToTask,visibleProbeId,appendConversation,hasConversation,canSwitchQuestion,keepUnsentQuestion,captureScroll,replyPosition,revealReply,revealInPanel,reattach(){if(source&&snapshot?.active&&snapshot.view.placement==='inline'){if(!snapshot.check&&deferringPanelRender()){panelDeferredSync=snapshot;return;}showPanel();}},get layoutInteractionHeld(){return deferringPanelRender();},
+  global.TaskSupport=Object.freeze({readSupportView,saveSupportView,folded,foldPanel,reopen,captureQuizReturn,restoreQuizReturn,restorePanelScroll,createPanelHeader,canLeaveUnit,canSwitchScene,quizReviewBlock,sync,clear,locate,returnToTask,visibleProbeId,appendConversation,hasConversation,canSwitchQuestion,keepUnsentQuestion,captureScroll,replyPosition,revealReply,revealInPanel,reattach(){if(source&&snapshot?.active&&snapshot.view.placement==='inline'){if(!snapshot.check&&deferringPanelRender()){panelDeferredSync=snapshot;return;}showPanel();}},get layoutInteractionHeld(){return deferringPanelRender();},
     openConversation(questionId=''){if(!snapshot||snapshot.locked||snapshot.check||!canSwitchQuestion(questionId))return false;selectedQuestion=questionId;replyContext=contextKey(snapshot);persistDrafts();key='';revision++;global.KnowledgeAssistant.refreshSupportSurface();return true;},
     leaveConversation,markDiscussionClosed,get selectedQuestion(){return selectedQuestion;},get conversationRevision(){return revision+(snapshot?.taskMessages?.length||0);},get interactionBusy(){return Boolean(frame?.isConnected&&frameBusy);}});
 })(window);

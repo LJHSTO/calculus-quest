@@ -163,6 +163,7 @@ async function main() {
       env: {
         ...process.env,
         DB_PATH: dbPath,
+        LOCAL_REVIEW_MODE: "false",
         HOST: "127.0.0.1",
         ADMIN_TOKEN: adminToken,
         LOCAL_ADMIN_AUTH_BYPASS: "false",

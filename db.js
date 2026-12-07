@@ -2841,6 +2841,19 @@ function getOpenProactiveInterventionForScope(
   );
 }
 
+function deferredProactiveReviews(userId, experimentId, generation) {
+  return queryAll(
+    `SELECT pd.id AS decision_id, pd.unit_id, pd.scene_type, pi.presentation, pi.resolved_at
+       FROM proactive_interventions pi JOIN proactive_decisions pd ON pd.id=pi.decision_id
+      WHERE pi.user_id=? AND pd.user_id=? AND pd.experiment_id=? AND pd.learning_generation=?
+        AND pi.resolution='snoozed'
+        AND (CASE WHEN json_valid(pi.followup_outcome_json)
+          THEN json_extract(pi.followup_outcome_json, '$.deferredReviewCompletedAt') END) IS NULL
+      ORDER BY pi.resolved_at DESC`,
+    [userId, userId, experimentId, generation]
+  );
+}
+
 function expireProactiveInterventions({
   at = new Date().toISOString(),
   userId = "",
@@ -8054,6 +8067,7 @@ module.exports = {
   getProactiveIntervention,
   getProactiveInterventionForDecision,
   getOpenProactiveInterventionForScope,
+  deferredProactiveReviews,
   expireProactiveInterventions,
   resolveProactiveIntervention,
   updateProactiveInterventionFollowup,

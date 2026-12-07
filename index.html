@@ -71,12 +71,12 @@
 </script>
 
     <link rel="stylesheet" href="styles.css?v=20261205-batch4" />
-    <link rel="stylesheet" href="app/main/knowledge-assistant.css?v=20261206-batch5" />
+    <link rel="stylesheet" href="app/main/knowledge-assistant.css?v=20261206-learning-review" />
     <link rel="stylesheet" href="app/main/pilot-study.css?v=20261205-batch4" />
     <link rel="stylesheet" href="app/main/learner-setup.css?v=calm-academic" />
     <link rel="stylesheet" href="app/main/first-session-budget.css?v=r11" />
     <link rel="stylesheet" href="app/main/regulation-transfer.css?v=r11" />
-    <link rel="stylesheet" href="app/main/learning-workspace.css?v=20261206-batch5" />
+    <link rel="stylesheet" href="app/main/learning-workspace.css?v=20261206-learning-review" />
     <link rel="stylesheet" href="app/main/core-learning-activity.css?v=20261125-batch2" />
     <link rel="stylesheet" href="app/main/core-advanced-challenge.css?v=20261125" />
     <link rel="stylesheet" href="app/main/openmaic-classroom.css?v=20261014-course-space-v8" />
@@ -380,6 +380,7 @@
               <h2 id="chapter-title">本章路径</h2>
               <progress id="workspace-progress" max="100" value="0" aria-label="本章完成进度"></progress>
               <small id="workspace-progress-label">等待课程加载</small>
+              <button id="workspace-deferred-review" class="button soft" type="button" aria-haspopup="dialog" hidden>待复盘</button>
             </div>
             <div id="lesson-list" class="lesson-list"></div>
             <details id="chapter-outcome-panel" class="chapter-outcome-panel lesson-module-group" open hidden aria-live="polite">
@@ -478,6 +479,15 @@
           <div id="agent-board" class="agent-board"></div>
         </div>
       </section>
+
+      <dialog id="deferred-review-dialog" class="workspace-guide-dialog" aria-labelledby="deferred-review-title">
+        <div class="deferred-review-header">
+          <h2 id="deferred-review-title">待复盘</h2>
+          <form method="dialog"><button type="submit">关闭</button></form>
+        </div>
+        <ul id="deferred-review-items"></ul>
+        <p id="deferred-review-status" role="status"></p>
+      </dialog>
 
       <section id="library-view" class="view" hidden aria-hidden="true">
         <div class="page">
@@ -626,11 +636,11 @@
     <script src="app/main/data.js?v=20260813-platform-fixes-v1"></script>
     <script src="app/main/feedback-config.js?v=20260722-multi-scene-v1"></script>
     <script src="app/shared/seeded-option-order.js?v=batch3"></script>
-    <script src="app/shared/core-learning-task.js?v=20261125-batch2"></script>
+    <script src="app/shared/core-learning-task.js?v=20261206-learning-review"></script>
     <script src="app/main/knowledge-scene-selection.js?v=20260813-platform-fixes-v1"></script>
     <script src="app/main/scene-recommender.js?v=20260723-scene-recommendation-v2"></script>
     <script src="app/main/content-security.js?v=20260722-security-v1"></script>
-    <script src="app/main/courseware-context.js?v=20260909-canvas-v4-batch2"></script>
+    <script src="app/main/courseware-context.js?v=20261206-learning-review"></script>
     <script src="app/main/learning-notes.js?v=20260726-sync-v1"></script>
     <script src="app/main/quiz-review-state.js?v=20260819-v2-score-evidence-v2"></script>
     <script src="app/main/core.js?v=20260921-fast-logout-v1"></script>
@@ -642,18 +652,18 @@
     <script src="lib/active-time-policy.js?v=20260818-active-time-v1"></script>
     <script src="app/main/analytics.js?v=20260818-active-time-v1"></script>
     <script src="app/main/courseware-event-contract.js?v=20260908-contract-v1"></script>
-    <script src="app/main/core-learning-activity.js?v=20261125"></script>
+    <script src="app/main/core-learning-activity.js?v=20261206-learning-review"></script>
     <script src="app/shared/core-advanced-challenge.js?v=20261125"></script>
     <script src="app/main/core-advanced-challenge.js?v=20261125"></script>
     <script src="app/main/render-learning.js?v=20260922-slide-deck-v2"></script>
     <script src="app/main/recommendations.js?v=20260722-multi-scene-v1"></script>
     <script src="app/main/progress.js?v=20260819-v2-score-evidence-v1"></script>
-    <script src="app/main/navigation.js?v=20260902-pilot-ux-v2-batch2"></script>
-    <script src="app/main/events.js?v=20260819-v2-knowledge-transition-v5-batch2"></script>
+    <script src="app/main/navigation.js?v=20261206-learning-review"></script>
+    <script src="app/main/events.js?v=20261206-learning-review"></script>
     <script src="lib/course-playback.js?v=20261019"></script>
     <script src="app/main/lesson-playback.js?v=20261019"></script>
     <script src="app/main/narration.js?v=20260908-classroom-v1"></script>
-    <script src="app/main/quiz.js?v=20260909-feedback-r1"></script>
+    <script src="app/main/quiz.js?v=20261206-learning-review"></script>
     <script src="app/main/agentic-path.js?v=20260909-flow-v5"></script>
     <script src="app/main/feedback-targets.js?v=20260722-multi-scene-v1"></script>
     <script src="app/main/feedback.js?v=20260726-content-limit-v1"></script>
@@ -662,15 +672,15 @@
     <script src="app/main/common-learning.js?v=20261019"></script>
     <script src="app/shared/followup-window.js?v=20261030-report-repair"></script>
     <script src="app/main/assistant-content.js?v=20261030-report-repair"></script>
-    <script src="app/main/knowledge-assistant.js?v=20261206-batch5"></script>
+    <script src="app/main/knowledge-assistant.js?v=20261206-learning-review"></script>
     <script src="app/main/openmaic-slide.js?v=20260909-loading-v2"></script>
     <script src="app/main/workspace-guide.js?v=20261205-batch4"></script>
-    <script src="app/main/learning-workspace.js?v=20261206-batch5"></script>
+    <script src="app/main/learning-workspace.js?v=20261206-learning-review"></script>
     <script src="app/main/textbook-reading.js?v=20260916"></script>
     <script src="app/main/theme.js?v=20260724-home-themes-v1"></script>
     <script src="app/main/rehearsal.js"></script>
-    <script src="app/main/bootstrap.js?v=20261121-password-min12"></script>
-    <script src="app/main/support-cycle.js?v=20261206-batch5"></script>
+    <script src="app/main/bootstrap.js?v=20261206-learning-review"></script>
+    <script src="app/main/support-cycle.js?v=20261206-learning-review"></script>
     <script src="app/shared/learner-preferences.js?v=20261024"></script>
     <script src="app/shared/study-stages.js?v=20261031"></script>
     <script src="app/main/pilot-study.js?v=20261024"></script>
@@ -679,7 +689,7 @@
     <script src="app/main/three-arm-study.js?v=20261206-batch5"></script>
     <script src="app/main/regulation-transfer.js?v=20261205-batch4"></script>
     <script src="app/main/learner-setup.js?v=20261024"></script>
-    <script src="app/main/task-support.js?v=20261206-batch5"></script>
+    <script src="app/main/task-support.js?v=20261206-learning-review"></script>
     <script src="app/main/proactive-surface.js?v=20261018-task-support-batch2"></script>
     <script src="app/main/proactive-hud.js?v=20261017-comfort-v1"></script>
   </body>

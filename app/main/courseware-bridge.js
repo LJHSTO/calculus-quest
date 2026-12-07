@@ -36,7 +36,7 @@
   }
   let progressChannel = '';
   let pendingProgress = null;
-  let pendingTaskFocus = false;
+  let pendingTaskFocus = null;
   function progressFields() {
     return [...document.querySelectorAll('input:not([type=password]):not([type=file]),textarea,select,details')].slice(0,100);
   }
@@ -72,7 +72,7 @@
       const reveal=document.getElementById('rv');
       if(reveal&&document.querySelector('#stage .steps'))for(let i=document.querySelectorAll('.step.on').length;i<Math.min(3,Number(saved.revealed)||0);i++)reveal.click();
       pendingProgress=null;
-    } finally {requestAnimationFrame(()=>{window.__cqRestoringProgress=false;post('cq:progress-restored',{channel:progressChannel});if(pendingTaskFocus){pendingTaskFocus=false;focusNativeTask();}});}
+    } finally {requestAnimationFrame(()=>{window.__cqRestoringProgress=false;post('cq:progress-restored',{channel:progressChannel});if(pendingTaskFocus){const request=pendingTaskFocus;pendingTaskFocus=null;focusNativeTask(request);}});}
   }
   document.addEventListener('DOMContentLoaded',()=>restoreProgress(pendingProgress));
   window.addEventListener('cq:progress-ready',()=>restoreProgress(pendingProgress));
@@ -1395,15 +1395,17 @@
     if (target) reportInteraction("interactive_submit", target);
   }
 
-  function focusNativeTask(extension=false) {
-    if(pendingProgress||window.__cqRestoringProgress){pendingTaskFocus=true;return;}
+  function focusNativeTask(request={}) {
+    if(pendingProgress||window.__cqRestoringProgress){pendingTaskFocus=request;return;}
+    const {extension=false,stageId='',target:destination=''}=request;
     const visible=n=>Boolean(n?.getClientRects().length&&!n.closest('[hidden]')&&getComputedStyle(n).visibility!=='hidden'&&!n.disabled);
     if(extension&&document.querySelector('#placement-options'))document.querySelector('#placement-options').open=true;
     // Prioritize the live exercise phase, not an earlier hidden step. The
     // native state remains untouched; this message is navigation only.
     const preferred=extension?['#placement-options button','.func-btn:not(.active)','.preset-btn:not(.active)']
       :['#conclusion-section #options-container button','#input-section #out-a','#input-controls input','#explanation button','#repair-jump.active input','#repair-hole.active input','#height-task input','#prediction-panel input','#core-side-judgment','#mainBtn','#main-btn','.screen.active .r7-continue','.screen.active input','.screen.active button'];
-    const target=preferred.map(selector=>[...document.querySelectorAll(selector)].find(visible)).find(Boolean);
+    const destinationControl=!extension&&window.CQNativeTaskFocus?.({stageId,target:destination});
+    const target=visible(destinationControl)?destinationControl:preferred.map(selector=>[...document.querySelectorAll(selector)].find(visible)).find(Boolean);
     if(target){target.scrollIntoView({block:'nearest'});target.focus({preventScroll:true});}
   }
   window.addEventListener("message", (event) => {
@@ -1415,7 +1417,7 @@
     if (event.source !== PARENT || !event.data || typeof event.data !== "object") return;
     const type = String(event.data.type || "");
     if(originalCore&&['cq:focus-core-task','cq:focus-core-extension'].includes(type)){
-      focusNativeTask(type==='cq:focus-core-extension');
+      focusNativeTask({extension:type==='cq:focus-core-extension',stageId:event.data.stageId,target:event.data.target});
       return;
     }
     if(type==='cq:progress-config'){

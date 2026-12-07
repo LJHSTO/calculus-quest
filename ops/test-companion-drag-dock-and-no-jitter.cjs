@@ -260,12 +260,12 @@ async function main() {
       await noOverlap(sidebar, invitation);
       const postpone = sidebar.waitForResponse(response => response.url().endsWith('/support-cycle')
         && response.request().postDataJSON()?.action === 'postpone');
-      await invitation.getByRole('button', { name:'稍后再看', exact:true }).click();
+      await invitation.getByRole('button', { name:'加入待复盘', exact:true }).click();
       assert.equal((await postpone).status(), 200);
       await sidebar.waitForFunction(() => KnowledgeAssistant.designSpaceSnapshot().supportCycle?.closeReason === 'inquiry_postponed');
       const cycle = await sidebar.evaluate(() => KnowledgeAssistant.designSpaceSnapshot().supportCycle);
       assert.equal(Date.parse(cycle.blockedUntil) - Date.parse(cycle.responseAt), 180000);
-      await sidebar.getByText('这一步先不主动提醒；需要时随时可点知点。', { exact:true })
+      await sidebar.getByText('已加入「路径」里的待复盘清单。', { exact:true })
         .and(sidebar.locator('.workspace-support-action-status')).waitFor();
     } finally {
       await browser.close();

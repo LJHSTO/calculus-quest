@@ -46,6 +46,8 @@ document.addEventListener("click", (event) => {
       return;
     }
     if (sourceUnit?.type === 'quiz' && quizResourceLink.closest('.task-support-panel,.learning-support-surface') && window.TaskSupport?.returnToTask()) return;
+    if(sourceUnit?.assessmentPhase==='formative'&&(state.submittedQuizzes||[]).includes(sourceUnit.id)
+      &&sourceUnit.knowledgePointId===targetUnitId&&window.TaskSupport?.returnToTask({questionId:questionCard?.dataset.question}))return;
     if(window.TaskSupport&&!window.TaskSupport.canLeaveUnit(targetUnitId))return;
     if (sourceUnit?.type === "quiz") {
       state.returnToQuiz = {
@@ -142,6 +144,7 @@ document.addEventListener("click", (event) => {
   if(calibration){chooseFirstLessonCalibration(calibration);return;}
   const quizPathAction = event.target.closest("[data-quiz-path-action]");
   if (quizPathAction) {
+    if(quizPathAction.hasAttribute('data-quiz-review-next')&&window.TaskSupport?.canLeaveUnit('next-learning-unit')===false)return;
     if(quizPathAction.dataset.quizPathAction==='pilot-next')window.LearnerSetup?.continueAfterPretest?.();
     if (quizPathAction.dataset.quizPathAction === "coach" && typeof focusAgenticCoachPanel === "function") {
       focusAgenticCoachPanel();

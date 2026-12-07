@@ -5,6 +5,9 @@
 })(globalThis, function () {
   'use strict';
   const snoozeMs = 180000;
+  const coreRecoveryWaitMs = 45000;
+  const coreRecoveryQuietMs = 8000;
+  const coreFailureWindowMs = 300000;
   function thresholds(profile = {}) {
     const cautious = profile.interventionFocus === 'cautious_all' || profile.minimumEvidenceFamilies > 1;
     return {
@@ -89,5 +92,6 @@
     if (idle >= timing.dwellThresholdMs) return {dwellSeconds:Math.floor(idle/1000)};
     return null;
   }
-  return {thresholds,slideMetadata,readingThresholdMs,start,activity,dwell,microEvents,snoozeMs};
+  return {thresholds,slideMetadata,readingThresholdMs,start,activity,dwell,microEvents,snoozeMs,
+    coreRecoveryWaitMs,coreRecoveryQuietMs,coreFailureWindowMs};
 });

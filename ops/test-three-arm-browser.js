@@ -79,11 +79,11 @@ async function nativeLesson(page,id,arm,{openQuiz=true}={}){
     for(const values of [[-5,-2,-3],[4,1,3]]){for(const [i,n]of values.entries())await frame.locator('#input-controls input').nth(i).fill(String(n));await click('button[onclick="checkConstruction()"]');await click('.r7-continue:visible');}
     await click('button[onclick*="checkExplanation(\'B\')"]');
   }else if(id===points[3]){
-    await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button');for(const x of [1.2,2.8,2.1])await fill('#x-position-slider',x);
-    await click('#prediction-panel button');await frame.locator('#core-point-change').selectOption('unchanged');await click('#prediction-panel button');
+    await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button[type=submit]');for(const x of [1.2,2.8,2.1])await fill('#x-position-slider',x);
+    await click('#prediction-panel button[type=submit]');await click('#table-point-options button[value=unchanged]');
   }else if(id===points[4]){
     await click('#core-side-options summary');await fill('#approach_speed-slider',3);await click('#core-side-options summary');
-    for(const [i,value]of ['same','different','unbounded'].entries()){if(i)await click(frame.locator('.preset-btn').nth(i));await click('#mainBtn');await frame.waitForFunction(()=>document.getElementById('statusBadge').textContent==='观察完成');await frame.locator('#core-side-judgment').selectOption(value);await frame.locator('#side-basis').selectOption('each');await click('#core-side-classification button');}
+    for(const [i,value]of ['same','different','unbounded'].entries()){if(i)await click(frame.locator('.preset-btn').nth(i));await click('#mainBtn');await frame.waitForFunction(()=>document.getElementById('statusBadge').textContent==='观察完成');await frame.locator('#core-side-judgment').selectOption(value);await frame.locator('#side-basis').selectOption('each');await click('#core-side-classification button[type=submit]');}
   }else{
     await fill('#jump-left',-1);await fill('#jump-right',4);await frame.locator('#jump-choice').selectOption('cannot');await click(button(frame,'提交判断'));await click('#jump-next-case');
     for(const selector of ['#hole-left','#hole-right','#hole-fix'])await fill(selector,5);await click(button(frame,'提交修复方案'));
@@ -156,7 +156,9 @@ async function main(){
       const {token}=await api('/api/auth/register',{password,registrationToken:decodeURIComponent(invite.registrationUrl.split('#registration=')[1])});
       const gate=await api('/api/study/state',null,token,409);assert.equal(gate.code,'study_enrollment_required');
       await page.goto(base+'/?study=assigned');await page.locator('#login-identifier').fill(invite.code);await page.locator('#login-password').fill(password);await page.locator('#login-submit').click();await page.locator('#auth-gate').waitFor({state:'hidden'});
-      const enter=button(page,'确认并继续');if(!await enter.isVisible())await page.locator('[data-view=learn]').first().click();await enter.waitFor();await checkCopy(page);await enter.click();
+      const enter=button(page,'确认并继续');if(!await enter.isVisible())await page.locator('[data-view=learn]').first().click();await enter.waitFor();await checkCopy(page);
+      const enrolled=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/enroll'));
+      await enter.click();assert.equal((await enrolled).status(),200);
       assert.equal((await api('/api/learning/learner-preferences',null,token)).preparation.stage,'baseline');
       step='基线';const baseline=await api('/api/study/survey?stage=baseline',null,token);await survey(page,baseline.items.length);
       const pre=await api('/api/study/state',null,token);step='前测';await quiz(page,'V14-C1-pre',bank.questions('pre',pre.run.assessmentOrder[0]));
@@ -166,6 +168,10 @@ async function main(){
       const formal=require('../lib/assessments/functions-limits-registry').routeFor(require('../data/multi-scene-learning-route.json')).chapters.find(c=>c.id==='V14-C1');
       for(const [i,id] of points.entries()){
         step=id;console.log(arm,id);await nativeLesson(page,id,arm);const point=formal.modules.flatMap(m=>m.knowledgePoints).find(q=>q.id===id);
+        if(i===0){
+          const routeChoice=await api('/api/learning/core-formative-choice',{unitId:id,action:'eligibility'},token);
+          assert.equal(routeChoice.eligible,false);
+        }
         await quiz(page,id+'-formative',point.formativeQuiz.questions);
         if(i===0 && arm!=='A'){
           const calibration=page.locator('.first-lesson-calibration:visible').first();await calibration.waitFor();

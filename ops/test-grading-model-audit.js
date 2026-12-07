@@ -97,7 +97,7 @@ async function main() {
     assert.ok(transport.headersMs>=0&&transport.bodyMs>=0);
     assert.equal(temperature,null);assert.equal(maxTokens,600);assert.equal(responseId,'');assert.equal(systemFingerprint,'');assert.deepEqual(usage,{});
     assert.deepEqual(identity, {
-      requestedModel: "auto", reportedModel: "", wireApi: "responses"
+      requestedModel: "auto", reportedModel: "", wireApi: "responses", identityMatch: "mismatch"
     });
     let active = 0, peak = 0;
     global.fetch = async () => {

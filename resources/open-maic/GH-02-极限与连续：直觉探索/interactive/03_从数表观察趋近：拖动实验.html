@@ -1149,6 +1149,13 @@ body[data-activity-revision] #game-container>.r8-guidance{margin:12px 0 0;color:
 #prediction-panel h4{font-size:1rem}#prediction-panel{margin:0 0 12px}#prediction-panel p{font-size:14px;line-height:1.5;margin:4px 0}
 #prediction-panel .prediction-input-row button{white-space:nowrap;width:auto;min-height:36px;padding:5px 9px}
 #prediction-panel .prediction-input-row input{min-width:0;width:5em;flex:1}
+#prediction-panel [hidden]{display:none!important}
+#table-point-options{display:grid;gap:7px;margin-top:10px}
+#table-point-options button{padding:9px 11px;border:1px solid #64748b;border-radius:7px;background:#263449;color:#f8fafc;text-align:left;font:inherit;cursor:pointer}
+#table-point-options button:hover:not(:disabled),#table-point-options button:focus-visible{border-color:#93c5fd;background:#30455f}
+#table-point-options button[aria-pressed=true]{border-color:#93c5fd}
+#pred-result[data-result=correct]{color:#99f6e4}
+#pred-result[data-result=retry]{color:#fde68a}
 body[data-core-table-v2] #core-point-question label{display:block;line-height:1.6;margin:8px 0 4px}
 body[data-core-table-v2] #core-point-change{display:block;width:100%;max-width:100%;min-height:39px;padding:7px 8px;border:1px solid #64748b;border-radius:6px;background:#253449;color:#f8fafc;font:inherit}
 body[data-core-table-v2] #core-point-change:disabled{opacity:1;background:#243548;color:#deebfa;border-color:#37516d}
@@ -1238,11 +1245,14 @@ body[data-core-table-v2] #table-auto-title{display:none!important}
       <p id="prediction-help">可以先写下初猜。再从两侧取数，比较之后，保留或修改你的判断。</p>
       <div id="core-sample-status" role="status" hidden></div>
       <div id="core-point-question" hidden>
-        <label for="core-point-change">如果只规定目标点的输出等于 −1，附近的规则不变，趋近值会怎样？</label>
-        <select id="core-point-change" data-seeded-options="table-point-change"><option value="">请选择</option><option value="unchanged">附近读数仍趋向同一个数</option><option value="new_point">附近读数将改为趋向 −1</option><option value="uncertain">需要重新观察才知道趋势</option></select>
+        <p id="table-point-prompt">如果只规定目标点的输出等于 −1，附近的规则不变，趋近值会怎样？</p>
+        <div id="table-point-options" role="group" aria-labelledby="table-point-prompt" hidden></div>
+        <select id="core-point-change" aria-labelledby="table-point-prompt" data-seeded-options="table-point-change"><option value="">请选择</option><option value="unchanged">趋近值保持不变</option><option value="new_point">趋近值变成 −1</option><option value="uncertain">需要重新观察才知道趋势</option></select>
       </div>
-      <label for="prediction-input">输出趋近值</label>
-      <div class="prediction-input-row"><input type="number" id="prediction-input" step="any" required aria-describedby="prediction-help"><button type="submit">提交判断</button></div>
+      <div id="table-trend-entry">
+        <label for="prediction-input">输出趋近值</label>
+        <div class="prediction-input-row"><input type="number" id="prediction-input" step="any" required aria-describedby="prediction-help"><button type="submit">提交判断</button></div>
+      </div>
       <p id="pred-result" role="status"></p>
     </form>
     <div class="section-title">🎯 目标点</div>
@@ -1364,18 +1374,40 @@ const state = {
 };
 const deeperTableCore=new URLSearchParams(location.search).get('cqCoreScene')==='openmaic-core-v2';
 const pointChangeInput=document.getElementById('core-point-change');
+const pointOptions=document.getElementById('table-point-options');
 let trendSubmitted=false;
 function syncSplitTable(){
   if(!CQCoursewareOptions.active)return;
-  pointChangeInput.parentElement.hidden=!trendSubmitted;
-  pointChangeInput.parentElement.style.display=trendSubmitted?'':'none';
-  pointChangeInput.required=trendSubmitted;
-  const input=document.getElementById('prediction-input');
-  input.readOnly=trendSubmitted;
-  document.querySelector('#prediction-panel button[type="submit"]').textContent=trendSubmitted?'提交点值判断':'提交趋近值';
-  CQCoursewareOptions.enter(trendSubmitted?'point_change':'trend');
+  document.getElementById('core-point-question').hidden=!trendSubmitted;
+  document.getElementById('core-point-question').style.display='';
+  document.getElementById('table-trend-entry').hidden=trendSubmitted;
+  pointChangeInput.hidden=true;
+  pointChangeInput.required=false;
+  pointOptions.hidden=false;
+  for(const button of pointOptions.children){
+    button.disabled=state.predictionChecked;
+    button.setAttribute('aria-pressed',String(button.value===pointChangeInput.value));
+  }
 }
-window.addEventListener('DOMContentLoaded',()=>syncSplitTable());
+window.addEventListener('DOMContentLoaded',()=>{
+  if(!CQCoursewareOptions.active)return;
+  for(const choice of [...pointChangeInput.options].filter(option=>option.value)){
+    const button=document.createElement('button');
+    button.type='button';button.value=choice.value;button.textContent=choice.textContent;
+    button.addEventListener('click',()=>submitTablePrediction(button.value));
+    pointOptions.append(button);
+  }
+  document.querySelector('#prediction-panel button[type="submit"]').textContent='提交趋近值';
+  syncSplitTable();
+  CQCoursewareOptions.enter(trendSubmitted?'point_change':'trend');
+});
+window.CQNativeTaskFocus=()=>{
+  if(!trendSubmitted)return document.getElementById('prediction-input');
+  if(!state.predictionChecked)return pointOptions.querySelector('[aria-pressed=true]')||pointOptions.firstElementChild;
+  const result=document.getElementById('pred-result');
+  result.tabIndex=-1;
+  return result;
+};
 if(deeperTableCore){
   document.body.dataset.coreTableV2='true';
   document.getElementById('prediction-help').textContent='拖动 x，从目标点的左侧和右侧分别取一条较远（距离 0.5–1）和一条较近（距离不超过 0.25）的记录，再根据数表判断。';
@@ -1843,9 +1875,12 @@ function rememberInitialPrediction() {
 }
 function showPrediction(checked, feedback='') {
   document.getElementById('prediction-input').disabled=checked;
-  document.querySelector('#prediction-panel button').disabled=checked;
+  document.querySelector('#prediction-panel button[type="submit"]').disabled=checked;
   if(deeperTableCore)pointChangeInput.disabled=checked;
-  document.getElementById('pred-result').textContent=feedback;
+  const result=document.getElementById('pred-result');
+  result.textContent=feedback;
+  result.dataset.result=checked?'correct':feedback&&!trendSubmitted?'retry':'';
+  syncSplitTable();
   if(deeperTableCore)syncCoreTableSamples();
 }
 function addRecord() {
@@ -2089,8 +2124,14 @@ function selectFunction(index) {
 
 document.getElementById('prediction-panel').addEventListener('submit',event=>{
   event.preventDefault();
+  submitTablePrediction();
+});
+function submitTablePrediction(pointChoice='') {
   if (state.predictionChecked) return;
   if(window.__cqRestoringProgress||window.__cqAuthoredPlayback)return;
+  const split=CQCoursewareOptions.active;
+  if(split&&trendSubmitted!==Boolean(pointChoice))return;
+  if(pointChoice)pointChangeInput.value=pointChoice;
   const input=document.getElementById('prediction-input');
   const value=input.valueAsNumber;
   if (!Number.isFinite(value)) return;
@@ -2111,7 +2152,7 @@ document.getElementById('prediction-panel').addEventListener('submit',event=>{
     showPrediction(false,'从目标点左、右两侧各取一个距离不超过 1 的数，再提交你的判断。');
     return;
   }
-  const split=CQCoursewareOptions.active,checkPart=trendSubmitted?'point_change':'trend';
+  const checkPart=trendSubmitted?'point_change':'trend';
   const numericCorrect=Math.abs(value-fn.limit)<(deeperTableCore?1e-6:1e-9);
   const correct=split?(trendSubmitted?pointChangeInput.value==='unchanged':numericCorrect):numericCorrect&&(!deeperTableCore||pointChangeInput.value==='unchanged');
   state.predictionChecked=correct&&(!split||trendSubmitted);
@@ -2119,15 +2160,22 @@ document.getElementById('prediction-panel').addEventListener('submit',event=>{
     has_initial_estimate:state.initialPrediction!==null,final_estimate:value,observation_count:state.records.length,correct,
     ...(deeperTableCore?{observations:fourSamples.map(r=>({x:r.x,fx:r.fx})),point_change:pointChangeInput.value,...(split?{check_part:checkPart}:{})}:left&&right?{observations:[{x:left.x,fx:left.fx},{x:right.x,fx:right.fx}]}:{})});
   if(split&&!trendSubmitted){
-    trendSubmitted=true;syncSplitTable();
-    showPrediction(false,correct?'趋近值与记录相符。接着判断改变点值的影响。':'趋近值已提交。接着判断改变点值的影响。');
-    pointChangeInput.focus();draw();return;
+    if(!correct){
+      showPrediction(false,'再比较「左侧较近」和「右侧较近」两行。它们分别从哪一侧靠近同一个输出？核对后修改趋近值。');
+    }else{
+      trendSubmitted=true;showPrediction(false,`趋近值 ${value} 与数表相符。接着选择只改点值后的结果。`);
+      CQCoursewareOptions.enter('point_change');
+      pointOptions.firstElementChild?.focus();
+    }
+    draw();return;
   }
   const rule=['x ≠ 2 时，原式等于 x + 2','x 从左右靠近 0 时，sin(x)/x 的值都靠近 1','x ≠ 4 时，原式等于 1/(√x + 2)'][state.funcIndex];
-  if(!correct)showPrediction(false,NativeTaskObservation.describe('GH-02-K01',{func_index:state.funcIndex,final_estimate:value,point_change:deeperTableCore?pointChangeInput.value:null})?.feedback||'找出离目标最近的两行，比较它们的输出。');
-  else showPrediction(true,(correct?'判断正确。':'你提交的判断是 '+value+'。')+rule+'，极限为 '+fn.limit+'。');
+  if(!correct){
+    showPrediction(false,split?'只改目标点那一行。去看「左侧较近」和「右侧较近」，这两处的输出会变吗？核对后再选一次。':NativeTaskObservation.describe('GH-02-K01',{func_index:state.funcIndex,final_estimate:value,point_change:deeperTableCore?pointChangeInput.value:null})?.feedback||'找出离目标最近的两行，比较它们的输出。');
+    document.getElementById('pred-result').dataset.result='retry';
+  }else showPrediction(true,`判断正确。${rule}，趋近值仍是 ${fn.limit}。可以进入本节检测。`);
   draw();
-});
+}
 
 function toggleControls() {
   const controls = document.getElementById('controls');

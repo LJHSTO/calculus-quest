@@ -4,7 +4,7 @@
   const strategyNames = {concept_hint:"给一个线索",counterexample:"看一个不符合条件的例子",self_check:"核对自己的理解",plan_monitor:"定一个小目标并检查进展",value_connection:"联系你在意的用途",progress_feedback:"回看已经完成的小进步",cost_reduction:"先做更小的一步",acknowledge_reframe:"一起看看这次困难",calm_choice:"选择继续或休息",study_plan:"安排接下来几分钟",resource_navigation:"找到合适的课件或提问入口"};
   const needs = {concept:"概念或步骤没弄懂",monitoring:"不知道自己是否理解",clarify_concept:"想解释其中一个概念",reflection:"想整理刚才的探索发现",enrichment:"想试试更深入的挑战",value:"不清楚学这个有什么用",confidence:"担心自己学不会",cost:"现在觉得投入太多",frustration:"有些挫败或紧张",planning:"不知道接下来怎么安排",uncertain:"暂时说不清",none:"暂时不需要帮助"};
   const statuses = {queued:"等待合适时机",offered:"已提供支持",engaged:"由你继续尝试",awaiting_check:"独立检查中",postponed:"已暂缓提醒",closed:"本轮已结束",expired:"需要已过期，请重新确认"};
-  let owner="", snapshot=null, busy=false, error="", lastPoll=0, exposureMonitor=null, manualScope="";
+  let owner="", snapshot=null, busy=false, error="", lastPoll=0, exposureMonitor=null, manualScope="", recoveryReviewTimer=0;
   let requestSequence=0, pendingAction="", pendingNote="", pendingReportId="";
   const drafts=new Map(), sentExposure=new Set(), opened=new Map(), presentedInquiries=new Set(),presentedCues=new Set();
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -119,7 +119,7 @@
     const form=el("form"),list=el("div"),field=el('input');list.className='support-primary-needs';
     field.type='text';field.maxLength=600;field.value=d.note||'';field.placeholder='也可以写下自己的问题';field.setAttribute('aria-label','我的问题（选填）');
     field.oninput=()=>{d.note=field.value;persistDrafts();};
-    const report=(need,label)=>request({action:'report',confirmed:true,need,note:[label,field.value.trim()].filter(Boolean).join('。').slice(0,600),...(inquiryId?{inquiryId}:{})});
+    const report=(need,label)=>request({action:'report',confirmed:true,need,note:(field.value.trim()||label).slice(0,600),...(inquiryId?{inquiryId}:{})});
     for(const [need,label] of [['concept','这道题怎么入手'],['clarify_concept','帮我拆成小步骤'],['concept','看个简单例子对照'],['frustration','觉得有点难，缓一下']]){
       list.append(button(label,()=>report(need,label)));
     }
@@ -268,7 +268,7 @@
   function content(next,c){
     const section=el("section");section.className="support-goal-message";section.dataset.supportCycleId=c.id;
     const question=c.rounds>1?(c.roundQuestion||c.feedback?.note):c.need?.note;
-    if(question){const asked=el('p','你刚才问：'+question);asked.className='task-student-message';section.append(asked);}
+    if(question){const asked=el('p',question);asked.className='task-student-message';section.append(asked);}
     const enrichment=c.need?.need?c.need.need==='enrichment':c.inquiry?.purpose==='enrichment_opportunity';
     const reflection=c.need?.need?c.need.need==='reflection':c.inquiry?.purpose==='reflection_opportunity';
     const header=el("header");header.className='support-message-heading';header.append(el("strong",enrichment?'试试这个新挑战':reflection?'整理刚才的发现':c.rounds>1?'接着看这一步':'先弄清眼前这一步'));section.append(header);
@@ -382,7 +382,7 @@
     card.append(options,feedback);if(record.answer!==undefined)showResult();
     const anchor=body.querySelector('.task-conversation-scroll,.support-goal-message:not(.support-inquiry)');
     if(anchor)anchor.after(card);else body.append(card);
-    const chip=button('听懂了，换个输入这规律还对吗？',()=>{
+    const chip=button('用新例子自检',()=>{
       record.open=!record.open;card.hidden=!record.open;chip.setAttribute('aria-expanded',String(record.open));persistDrafts();
       if(record.open){
         if(!record.triggered){record.triggered=true;persistDrafts();logReasoning('counterexample_probe_triggered',context);}
@@ -397,8 +397,11 @@
       &&['cognitive','metacognitive'].includes(c.plan?.primaryGoal||'cognitive')&&c.need?.need!=='enrichment';
     const chips=el('div');chips.className='zhidi-footer-chips';
     if(followups){
-      for(const [choice,label] of c.profile?.followupPolicy==='on_request'?[['followup','还没懂']]:[['followup','再拆细一点'],['example','看同类例子']]){
-        const chip=button(label,()=>request({action:'feedback',id:c.id,result:'not_helped',requestMore:true,note:label}));chip.dataset.supportChoice=choice;chips.append(chip);
+      const continued = ['followup', c.profile?.followupPolicy==='on_request' ? '还没懂' : '再拆细一点',
+        '请把刚才的提示拆成更小的步骤，告诉我先核对什么。'];
+      const example = ['example', '看同类例子', '请举一个同类例子，说明这一步该怎样判断。'];
+      for(const [choice,label,note] of c.profile?.followupPolicy==='on_request' ? [continued] : [continued,example]){
+        const chip=button(label,()=>request({action:'feedback',id:c.id,result:'not_helped',requestMore:true,note}));chip.dataset.supportChoice=choice;chips.append(chip);
       }
     }else if(c.profile?.followupPolicy==='always'){
       const predicted=global.KnowledgeAssistant.createPredictedQuestions(next,{compact:true});
@@ -407,13 +410,21 @@
     if(c.profile?.followupPolicy==='always'){const probe=counterexampleProbe(next,c,latest,body);if(probe)chips.append(probe);}
     if(chips.childElementCount)footer.prepend(chips);
     const actions=el('div');actions.className='zhidi-footer-actions';
-    const back=button('← 回到题目自己试',async()=>{
+    const back=button('← 回到课件继续练',async()=>{
       if(c.status==='offered'&&!await request({action:'accept',id:c.id}))return;
       global.TaskSupport?.returnToTask();
     });
     const close=button('结束本轮帮助',()=>request({action:'close',id:c.id}));
     close.className='support-quiet-action';if(!busy)close.disabled=false;
     actions.append(back,close);footer.append(actions);
+    if(next.scopeKey==='GH-02-K02'&&c.sceneType==='simulation'){
+      const distance=button('打开靠近距离',async()=>{
+        if(c.status==='offered'&&!await request({action:'accept',id:c.id}))return;
+        global.TaskSupport?.returnToTask({target:'side-distance',stageId:c.inquiry?.stage?.stageId||c.stageId});
+      });
+      chips.append(distance);
+      if(!chips.parentElement)footer.prepend(chips);
+    }
   }
   function render(next){
     sync(next);const root=el("section");root.className="support-cycle";
@@ -429,7 +440,7 @@
       const focuses={'GH-01-K01':'输入与输出的对应关系','GH-01-K02':'横坐标和纵坐标的位置','GH-01-K03':'从左到右的上升、下降方向','GH-02-K01':'输入靠近时输出的趋势','GH-02-K02':'左边和右边分别趋向哪里','GH-02-K03':'函数值与极限是否相等'};
       const focus=focuses[next.scopeKey]||'这一步的解法';
       const collision=c.inquiry.basis==='core_task_error'&&global.CoreLearningTask?.perspectiveCollision(next.scopeKey,c.errorFocus,{...c.inquiry.observed,stageId:c.inquiry.stage?.stageId||c.inquiry.observed?.stageId});
-      body.append(el('p',collision||c.inquiry.text||(enrichment?`你已经完成了这里的探索。想试试${focus}还能解释什么现象吗？`:reflection?`你已经比较了几个不同状态。我可以带你整理${focus}。`:c.inquiry.basis==='repeated_task_failures'?`刚才连续两次尝试还没成功。我可以带你检查${focus}。`:`前面的检测里还有需要巩固的地方。我可以带你看懂${focus}。`)));
+      body.append(el('p',c.inquiry.recovery&&c.inquiry.text||collision||c.inquiry.text||(enrichment?`你已经完成了这里的探索。想试试${focus}还能解释什么现象吗？`:reflection?`你已经比较了几个不同状态。我可以带你整理${focus}。`:c.inquiry.basis==='repeated_task_failures'?`刚才连续两次尝试还没成功。我可以带你检查${focus}。`:`前面的检测里还有需要巩固的地方。我可以带你看懂${focus}。`)));
       const actions=el('footer'),start=button(enrichment?'想挑战一下':reflection?'请知点带我整理':'请知点点拨一下',async()=>{
         const delivered=await request({action:'report',confirmed:true,need:enrichment?'enrichment':reflection?'reflection':'concept',inquiryId:c.id});
         const current=global.KnowledgeAssistant.designSpaceSnapshot().supportCycle;
@@ -437,7 +448,7 @@
       });
       actions.setAttribute('role','group');actions.setAttribute('aria-label','回应知点邀请');
       start.className='support-primary-action';
-      actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('稍后再看',()=>request({action:'postpone',id:c.id})));
+      actions.append(start,button('我先自己试',()=>request({action:'decline',id:c.id})),button('加入待复盘',()=>request({action:'postpone',id:c.id})));
       const more=cycleReasoning(next,c,'support_inquiry');
       more.querySelector('summary').textContent='为什么现在提醒？ · 换个问题问';
       more.classList.add('support-invitation-disclosure');
@@ -471,7 +482,7 @@
     const status=el("p",busy?(generating?"知点正在根据你刚才的选择准备讲解…":pendingAction==='close'?"正在结束本轮帮助…":"正在保存…"):error);status.setAttribute("role","status");if(!busy&&!error)status.hidden=true;
     if(generating){
       const waiting=el('section');waiting.className='support-turn-pending';
-      if(pendingNote){const asked=el('p','你刚才问：'+pendingNote);asked.className='task-student-message';waiting.append(asked);}
+      if(pendingNote){const asked=el('p',pendingNote);asked.className='task-student-message';waiting.append(asked);}
       waiting.append(status);
       const binding=pendingAction==='report'&&pendingReportId&&c?.status!=='awaiting_confirmation'?{requestId:pendingReportId}:{id:c?.id};
       if(binding.id||binding.requestId){const cancel=button('取消讲解，继续学习',()=>request({action:'close',...binding}));cancel.disabled=false;waiting.append(cancel);}
@@ -523,6 +534,20 @@
   global.addEventListener('cq:lesson-rendered',releaseInteraction);
   document.addEventListener('focusout',()=>{if(snapshot?.active)setTimeout(()=>global.KnowledgeAssistant.refreshSupportSurface(),0);},true);
   global.addEventListener("cq:proactive-state",e=>{sync(e.detail);requestAnimationFrame(observe);});
+  global.addEventListener('cq:learning-signal',event=>{
+    const payload=event.detail?.event,c=snapshot?.supportCycle;
+    if(c?.status!=='awaiting_confirmation'||c.inquiry?.basis!=='core_task_error'||snapshot.unitId!==payload?.unitId)return;
+    const result=global.CoreLearningTask?.verifyOriginalEvent(payload.unitId,payload.data,payload.eventType)
+      ||global.CoreLearningTask?.verifyAttempt(payload.unitId,payload.data);
+    const stageId=result?.completionStage||'core:verify';
+    if(!result?.correct||stageId!==(c.inquiry.stage?.stageId||c.stageId))return;
+    clearTimeout(recoveryReviewTimer);
+    recoveryReviewTimer=setTimeout(async()=>{
+      if(typeof analyticsFlushUntilSettled==='function')await analyticsFlushUntilSettled(12000);
+      if(snapshot?.supportCycle?.id===c.id&&snapshot.supportCycle.status==='awaiting_confirmation'
+        &&snapshot.sceneType===c.sceneType&&!interactionBusy())await request({action:'advance'});
+    },100);
+  });
   global.addEventListener("scroll",observe,true);global.addEventListener("resize",observe);document.addEventListener("visibilitychange",observe);
   document.addEventListener("toggle",observe,true);
   setInterval(()=>{

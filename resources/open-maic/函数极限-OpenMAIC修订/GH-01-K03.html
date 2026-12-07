@@ -373,7 +373,7 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
     <div class="game-main">
         <div id="level-info" data-task-progress role="status" class="level-badge">关卡 1</div>
         <div id="target-text" style="font-weight: bold; color: var(--primary); margin-bottom: 10px;">
-            目标：整条折线始终低于横轴，但第一段上升。
+            让整条折线位于横轴下方，第一段从左到右上升。
         </div>
 
         <div class="canvas-wrapper">
@@ -390,13 +390,17 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
             <button class="btn-primary" onclick="checkConstruction()">提交构造</button>
         </div>
 
-        <div id="feedback" class="feedback"></div>
+        <div id="feedback" class="feedback" role="status"></div>
 
         <div id="explanation" class="explanation-options" data-seeded-options="segment-reason" data-seeded-selector=".option-btn">
-            <p style="margin-top:0; font-weight:bold;">解释：为什么位置（在轴上方/下方）不决定方向（上升/下降）？</p>
-            <button class="option-btn" onclick="checkExplanation('A')">输出都是负数，所以从左到右会上升</button>
-            <button class="option-btn" onclick="checkExplanation('B')">比较从左到右的高度，输出变大就是上升</button>
-            <button class="option-btn" onclick="checkExplanation('C')">横坐标都是正数，所以从左到右会上升</button>
+            <div id="construction-evidence" class="construction-evidence" hidden>
+                <div><strong>横轴下方的折线</strong><span id="below-heights">第一段上升</span></div>
+                <div><strong>横轴上方的折线</strong><span id="above-heights">第一段下降</span></div>
+            </div>
+            <p class="reasoning-question">从左到右看一段折线，怎样判断它在上升还是下降？</p>
+            <button class="option-btn" data-reason="A" onclick="checkExplanation('A')">只要两端都在横轴下方，这一段就会上升</button>
+            <button class="option-btn" data-reason="B" onclick="checkExplanation('B')">比较两端的纵坐标，右端更高就是上升，右端更低就是下降</button>
+            <button class="option-btn" data-reason="C" onclick="checkExplanation('C')">只要两端的横坐标都是正数，这一段就会上升</button>
         </div>
     </div>
 
@@ -415,19 +419,19 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
   "levels": [
     {
       "id": 1,
-      "target": "整条折线始终低于横轴，但第一段上升。",
+      "target": "让整条折线位于横轴下方，第一段从左到右上升。",
       "points": 3,
       "validate": "y0 < 0 && y1 < 0 && y2 < 0 && y1 > y0"
     },
     {
       "id": 2,
-      "target": "整条折线始终高于横轴，但第一段下降。",
+      "target": "让整条折线位于横轴上方，第一段从左到右下降。",
       "points": 3,
       "validate": "y0 > 0 && y1 > 0 && y2 > 0 && y1 < y0"
     },
     {
       "id": 3,
-      "target": "解释构造原理",
+      "target": "判断折线的变化方向",
       "points": 3,
       "validate": "explanation == 'B'"
     },
@@ -484,6 +488,33 @@ document.addEventListener('DOMContentLoaded', function() {
     let gameActive = false;
     const deeperCore=new URLSearchParams(location.search).get('cqCoreScene')==='openmaic-core-v2';
     let editedConstruction=false;
+    let constructions = [null, null];
+    let selectedReason = '';
+    const gameMain = document.querySelector('.game-main');
+
+    function showConstructionEvidence() {
+        const panel = document.getElementById('construction-evidence');
+        panel.hidden = !deeperCore;
+        constructions.forEach((values, round) => {
+            const label = document.getElementById(round === 0 ? 'below-heights' : 'above-heights');
+            label.textContent = values
+                ? `第一段从左到右的高度为 ${values[0]} → ${values[1]}`
+                : round === 0 ? '第一段上升' : '第一段下降';
+        });
+    }
+
+    function setConstructionControlsLocked(locked) {
+        document.querySelectorAll('#input-controls input, .action-bar .btn-primary').forEach(control => {
+            control.disabled = locked;
+        });
+    }
+
+    function showReasonChoice() {
+        document.querySelectorAll('#explanation .option-btn').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.reason === selectedReason));
+            button.disabled = !gameActive;
+        });
+    }
 
     // Initialize Canvas Size
     function resize() {
@@ -506,6 +537,7 @@ document.addEventListener('DOMContentLoaded', function() {
     window.resetGame = function() {
         currentLevel = 0;
         points = [0, 0, 0, 0];
+        constructions = [null, null];
         hintUsed = false;
         initLevel(0);
     };
@@ -521,27 +553,30 @@ document.addEventListener('DOMContentLoaded', function() {
     function initLevel(idx) {
         gameActive=true;
         editedConstruction=false;
-        currentLevel = idx; if(idx===0) CQ.start('第一轮'); if(idx===1) CQ.start('第二轮：正值下降'); if(idx===3) CQ.start('第三轮：四点折线');
+        selectedReason = '';
+        currentLevel = idx;
+        CQ.start(roundTitle(idx));
         const level = config.levels[idx];
-        document.getElementById('level-info').textContent = idx===3?'选做 · 四点折线':`当前第 ${idx+1} / 3 关 · ${idx===2?'点选一个理由提交':'调整三个端点，再提交折线'}`;
-        document.getElementById('target-text').textContent = `目标：${level.target}`;
+        document.getElementById('level-info').textContent = idx===3?'选做 · 四点折线':`第 ${idx+1} / 3 关 · ${idx===2?'选择一个理由':'调整三个端点，再提交折线'}`;
+        document.getElementById('target-text').textContent = level.target;
         
         // Setup Inputs
         const inputContainer = document.getElementById('input-controls');
         inputContainer.innerHTML = '';
         const reasoningOnly=deeperCore&&idx===2;
+        gameMain.dataset.taskStage = reasoningOnly ? 'reasoning' : 'construction';
         CQCoursewareOptions.enter(reasoningOnly?'reason:2':'construction:'+idx);
         canvas.parentElement.style.display=reasoningOnly?'none':'';
         inputContainer.style.display=reasoningOnly?'none':'';
         document.querySelector('.action-bar').style.display=reasoningOnly?'none':'';
-        for(const button of document.querySelectorAll('#explanation .option-btn'))button.disabled=false;
+        showReasonChoice();
         
-        for (let i = 0; i < level.points; i++) {
+        for (let i = 0; !reasoningOnly && i < level.points; i++) {
             const group = document.createElement('div');
             group.className = 'input-group';
             group.innerHTML = `
-                <label>${deeperCore?'x = '+2*i+' 时的纵坐标 y':'端点 '+i+' 纵坐标 (y'+i+')'}</label>
-                <input type="number" min="-9" max="9" value="0" 
+                <label for="construction-height-${i}">${deeperCore?'x = '+2*i+' 时的纵坐标 y':'端点 '+i+' 纵坐标 (y'+i+')'}</label>
+                <input id="construction-height-${i}" type="number" min="-9" max="9" step="any" value="0"
                        oninput="updatePoint(${i}, this.value)">
             `;
             inputContainer.appendChild(group);
@@ -549,10 +584,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Hide explanation for non-level-3
         document.getElementById('explanation').style.display = idx===2?'block':'none';
-        document.getElementById('feedback').style.display = 'none';
+        const feedback = document.getElementById('feedback');
+        feedback.replaceChildren();
+        feedback.className = 'feedback';
+        feedback.style.display = 'none';
         
         points = [0, 0, 0, 0];
-        if(!reasoningOnly)resize();
+        setConstructionControlsLocked(false);
+        if(reasoningOnly)showConstructionEvidence();
+        else resize();
+    }
+
+    function roundTitle(index) {
+        return ['第一轮', '第二轮：正值下降', '判断变化方向', '第三轮：四点折线'][index];
     }
 
     window.updatePoint = function(idx, val) {
@@ -629,70 +673,97 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     window.checkConstruction = function() {
-        if(currentLevel===2) return;
-        const level = config.levels[currentLevel];
+        if(currentLevel===2 || !gameActive) return;
         const feedback = document.getElementById('feedback');
         feedback.style.display = 'block';
         if(deeperCore&&(!editedConstruction||[...document.querySelectorAll('#input-controls input')].some(input=>!Number.isFinite(input.valueAsNumber)||Math.abs(input.valueAsNumber)>9))){
-            feedback.textContent='先调整折线端点的高度，再提交你的构造。';feedback.className='feedback';return;
+            feedback.textContent=editedConstruction?'请把端点的高度都填成 −9 到 9 之间的数，再提交。':'先调整至少一个端点的高度，再提交。';feedback.className='feedback';return;
         }
         
         const observation=NativeTaskObservation.describe('GH-01-K03',{task:'construction', round:currentLevel,values:points});
         const success=!observation;
         const errorMsg=observation?.feedback||'';
+        CQ.start(roundTitle(currentLevel));
         CQ.attempt(success,"构造折线",{task:"construction",round:currentLevel,values:points.slice()});
         if (success) {
-            if(!gameActive) return; gameActive=false; CQ.complete();
+            gameActive=false;
+            CQ.complete();
+            setConstructionControlsLocked(true);
             feedback.className = 'feedback success';
-            feedback.innerHTML = '<strong>太棒了！构造成功！</strong>';
+            feedback.textContent = '折线符合本关要求。';
             if (currentLevel < 2) {
+                constructions[currentLevel] = points.slice();
                 window.R7Continue(() => initLevel(currentLevel + 1));
+                feedback.querySelector('.r7-continue').textContent = '进入下一关';
             } else if (currentLevel === 3) {
                 document.getElementById('target-text').textContent='全部构造完成：'+CQ.complete();
                 document.getElementById('input-controls').innerHTML='<p>三组数据均通过数学条件校验。</p>'; 
             }
         } else {
             feedback.className = 'feedback error';
-            feedback.innerHTML = `<strong>未达成：</strong> ${errorMsg}`;
-            if(deeperCore&&currentLevel<2){
-                window.R7Continue(()=>initLevel(currentLevel+1));
-                const next=document.querySelector('.r7-continue');if(next)next.textContent='记录本次尝试，继续挑战';
-            }
+            feedback.textContent = `${errorMsg} 修改端点高度后重新提交。`;
         }
     };
 
     window.checkExplanation = function(choice) {
         const feedback = document.getElementById('feedback');
         feedback.style.display='block';
-        if(currentLevel!==2) return; CQ.attempt(choice==='B','构造理由',{task:'reason',round:currentLevel,values:[choice]});
+        if(currentLevel!==2 || !gameActive) return;
+        selectedReason = choice;
+        CQ.start(roundTitle(currentLevel));
+        CQ.attempt(choice==='B','构造理由',{task:'reason',round:currentLevel,values:[choice]});
         if (choice === 'B') {
             if(deeperCore){
                 if(gameActive){CQ.complete();gameActive=false;}
-                feedback.className='feedback success';feedback.textContent='判断正确。两组构造和解释均已记录，可以进入本节检测。';
-                for(const button of document.querySelectorAll('#explanation .option-btn'))button.disabled=true;
+                feedback.className='feedback success';feedback.textContent='判断正确。可以进入本节检测。';
+                showReasonChoice();
                 return;
             }
             CQ.complete(); initLevel(3); return;
-            feedback.className = 'feedback success';
-            feedback.innerHTML = '<strong>完全正确！</strong> 你理解了位置与方向的独立性。挑战完成！';
-            document.getElementById('explanation').style.display = 'none';
-            // Final state
-            document.getElementById('target-text').textContent = "🎉 恭喜通关！你已掌握构造技巧。";
-            document.getElementById('input-controls').innerHTML = '<p>点击“重置本页”再玩一次</p>';
         } else {
             feedback.className = 'feedback error';
             feedback.textContent=NativeTaskObservation.describe('GH-01-K03',{task:'reason',round:2,values:[choice]}).feedback;
+            showReasonChoice();
         }
     };
 
     CQGameProgress.register('GH-01-K03',{
-      get:()=>({currentLevel,points:points.slice(),hintUsed,gameActive,editedConstruction,started:document.getElementById('start-screen').classList.contains('hidden'),finished:currentLevel===3&&!gameActive&&!document.querySelector('#input-controls input')}),
-      set:s=>{if(!Number.isInteger(s.currentLevel)||s.currentLevel<0||s.currentLevel>=config.levels.length)return false;initLevel(s.currentLevel);document.getElementById('start-screen').classList.toggle('hidden',s.started===true);
+      get:()=>({currentLevel,points:points.slice(),hintUsed,gameActive,editedConstruction,constructions,selectedReason,started:document.getElementById('start-screen').classList.contains('hidden'),finished:currentLevel===3&&!gameActive&&!document.querySelector('#input-controls input')}),
+      set:(s,saved)=>{if(!Number.isInteger(s.currentLevel)||s.currentLevel<0||s.currentLevel>=config.levels.length)return false;
+        const validConstruction = (values,round) => Array.isArray(values) && values.length===4
+            && values.every(value=>Number.isFinite(value)&&Math.abs(value)<=9)
+            && !NativeTaskObservation.describe('GH-01-K03',{task:'construction',round,values});
+        constructions = [0,1].map(round=>validConstruction(s.constructions?.[round],round)?s.constructions[round].slice():null);
+        const savedRounds = Array.isArray(saved.audit?.rounds) ? saved.audit.rounds : [];
+        const missing = [0,1].find(round=>!constructions[round] && !savedRounds.some(entry=>entry.round===roundTitle(round)&&entry.completed===true));
+        const level = deeperCore && missing!==undefined && missing<s.currentLevel ? missing : s.currentLevel;
+        initLevel(level);
+        document.getElementById('start-screen').classList.toggle('hidden',s.started===true);
+        if(level!==s.currentLevel)return;
         points=Array.from({length:4},(_,i)=>Number.isFinite(s.points?.[i])&&Math.abs(s.points[i])<=9?s.points[i]:0);
-        [...document.querySelectorAll('#input-controls input')].forEach((n,i)=>n.value=String(points[i]));hintUsed=s.hintUsed===true;gameActive=s.gameActive===true;editedConstruction=s.editedConstruction===true||points.some(v=>v!==0);draw();
-        if(deeperCore&&currentLevel===2&&!gameActive)for(const button of document.querySelectorAll('#explanation .option-btn'))button.disabled=true;
+        [...document.querySelectorAll('#input-controls input')].forEach((n,i)=>n.value=String(points[i]));
+        hintUsed=s.hintUsed===true;
+        gameActive=s.gameActive===true;
+        editedConstruction=s.editedConstruction===true||points.some(v=>v!==0);
+        if(currentLevel<2&&!gameActive){
+            if(validConstruction(points,currentLevel))constructions[currentLevel]=points.slice();
+            else gameActive=true;
+        }
+        if(currentLevel===2){selectedReason=['A','B','C'].includes(s.selectedReason)?s.selectedReason:gameActive?'':'B';showReasonChoice();}
+        setConstructionControlsLocked(!gameActive);
+        draw();
         if(s.finished){document.getElementById('target-text').textContent='全部构造完成';document.getElementById('input-controls').textContent='三组数据均通过数学条件校验。';}
-      },after:(s,saved)=>{if(saved.pending&&currentLevel<2){window.R7Continue(()=>initLevel(currentLevel+1));if(deeperCore&&document.getElementById('feedback').classList.contains('error')){const next=document.querySelector('.r7-continue');if(next)next.textContent='记录本次尝试，继续挑战';}}}
+      },after:(s,saved)=>{
+        if(currentLevel!==s.currentLevel){
+            const feedback=document.getElementById('feedback');
+            feedback.className='feedback';
+            feedback.textContent='请完成这一关的折线构造，再继续后面的题目。';
+            feedback.style.display='block';
+        }else if(saved.pending&&currentLevel<2&&!gameActive){
+            window.R7Continue(()=>initLevel(currentLevel+1));
+            document.querySelector('.r7-continue').textContent='进入下一关';
+        }
+      }
     },['feedback']);
 });
 </script>

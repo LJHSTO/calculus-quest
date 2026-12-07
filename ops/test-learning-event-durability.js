@@ -73,6 +73,7 @@ function startServer(port, dbPath, adminToken, logs) {
     env: {
       ...process.env,
       DB_PATH: dbPath,
+      LOCAL_REVIEW_MODE: "false",
       HOST: "127.0.0.1",
       ADMIN_TOKEN: adminToken,
       LLM_PROVIDER: "mock",

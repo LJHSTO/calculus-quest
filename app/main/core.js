@@ -2248,7 +2248,11 @@ function knowledgeInteractionTypes(unit) {
 }
 
 function coreLearningTaskEnabled(unit) {
-  return Boolean(window.StudyEntry&&unit?.type==='knowledge'&&window.CoreLearningTask?.definitions[unit.id]);
+  if(unit?.type!=='knowledge'||!window.CoreLearningTask?.definitions[unit.id])return false;
+  if(window.StudyEntry)return true;
+  if(!isSignedIn()||window.LearnerSetup?.enrollment?.status==='active')return false;
+  const prior=state.analytics?.interactionEvidence?.[unit.id];
+  return !(state.completed||[]).includes(unit.id)||Boolean(prior?.coreOriginal?.events?.length||prior?.coreTask?.complete);
 }
 
 function knowledgeResourceCandidate(unit, typeId = "") {

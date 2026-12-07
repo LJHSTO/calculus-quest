@@ -117,6 +117,15 @@ function nativeEvents() {
   assert.equal(summarize([{...outputs,independent:true},{...outputs,independent:true}]),false);
   const failed={...outputs,data:{...outputs.data,attempt_id:randomUUID(),parameters:{task:'outputs',round:0,values:[2,5,6]}}};
   assert.equal(summarize([{...failed,independent:true},{...outputs,independent:true},{...reason,independent:true}]),false);
+  const construction = (round,values) => event('GH-01-K03',{task:'construction',round,values},'openmaic_game_attempt',game);
+  const justify = event('GH-01-K03',{task:'reason',round:2,values:['B']},'openmaic_game_attempt',game);
+  const failedLine = construction(0,[-1,0,-1,0]);
+  const below = construction(0,[-3,-1,-2,0]);
+  const above = construction(1,[3,1,2,0]);
+  const graph = events => core.summarizeOriginal('GH-01-K03',events);
+  assert.equal(graph([failedLine,above,justify]).stageCount,0);
+  assert.equal(graph([failedLine,above,justify]).completed,false);
+  assert.equal(graph([failedLine,below,above,justify]).completed,true);
   const exampleAnswers=[{r:-2,s:3,k:'1',value:'-5'},{x:1,hole:3,point:-2,rule:'a'},{y0:-3,y1:-1,y2:2,y3:2},{limit:9,point:-5},{mean:3,exists:'no'},{offset:-2,point:3}];
   stages.order.forEach((id,i)=>assert.equal(challenge.grade(id,exampleAnswers[i]).correct,true,id));
 }
@@ -227,12 +236,14 @@ async function browserJourney() {
     await frame.locator('button[onclick="submitComparison()"]').click();
     await button(frame,'两条规则符合旧样本，在新输入处给出不同输出').click();
     const advanced=lesson.locator('[data-core-advanced-challenge][data-challenge-mode=mastery_no_hint]');
+    assert.equal(await advanced.count(),0);
+    await button(lesson,'选做延伸挑战').click();
     await advanced.waitFor({timeout:8000}).catch(async error=>{throw Error(error.message+' ' + JSON.stringify(await lesson.evaluate(()=>({summary:CoreLearningActivity.originalResult(getUnit()),mastery:state.analytics.interactionEvidence[getUnit().id]?.coreStageMastery}))))});
     assert.match(await advanced.innerText(),/高阶误解修复与规则重构挑战/);
     await advanced.locator('[name=r]').fill('-2');await advanced.locator('[name=s]').fill('3');
     await advanced.locator('[name=k]').selectOption('1');await advanced.locator('[name=value]').fill('-5');
     await button(advanced,'核验我的挑战').click();
-    assert.match(await advanced.locator('[role=status]').innerText(),/^正。/);
+    assert.match(await advanced.locator('[role=status]').innerText(),/^挑战完成。/);
     const summary=await lesson.evaluate(()=>CoreLearningActivity.originalResult(getUnit()));
     assert.equal(summary.independentMastery,true);
     assert.equal(summary.stageCount,2);
@@ -259,11 +270,10 @@ async function browserJourney() {
     const slider=reading.locator('#x-position-slider');
     for(const x of ['1.9','1.2','2.8','2.1'])await slider.fill(x);
     await reading.locator('#prediction-input').fill('4');
-    await reading.locator('#prediction-panel button').click();
-    const pointChange=reading.locator('#core-point-change');
+    await reading.locator('#prediction-panel button[type=submit]').click();
+    const pointChange=reading.locator('#table-point-options button[value=unchanged]');
     await pointChange.waitFor({timeout:3000}).catch(async error=>{throw Error(error.message+' '+await reading.locator('#prediction-panel').innerText());});
-    await pointChange.selectOption('unchanged');
-    await reading.locator('#prediction-panel button').click();
+    await pointChange.click();
     await table.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.independentMastery,null,{timeout:5000}).catch(async error=>{throw Error(error.message+' '+JSON.stringify(await table.evaluate(()=>({summary:CoreLearningActivity.originalResult(getUnit()),mastery:state.analytics.interactionEvidence[getUnit().id]?.coreStageMastery})))+' '+await reading.locator('#prediction-panel').innerText());});
     await table.close();
 

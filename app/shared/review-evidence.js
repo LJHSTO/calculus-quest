@@ -11,7 +11,7 @@
   if(round.initiator==='learner')steps.push('我主动向知点提问。');
   else if(round.initiator==='agent_cue')steps.push(round.helpSeenAt?'知点直接显示了提示。':'知点准备了提示。');
   else steps.push(round.seen?'知点发来邀请，我在学习页看到了它。':'知点准备了一次帮助邀请。');
-  const response={accepted:'我选择接受。',declined:'我选择先自己试。',postponed:'我选择稍后再看。',paused:'我关闭了本知识点的主动提醒。',disabled:'我关闭了主动提醒。',pending:'这次邀请还在等待我的选择。',no_response:'我没有回应这次邀请。'};
+  const response={accepted:'我选择接受。',declined:'我选择先自己试。',postponed:'我先加入了待复盘。',paused:'我关闭了本知识点的主动提醒。',disabled:'我关闭了主动提醒。',pending:'这次邀请还在等待我的选择。',no_response:'我没有回应这次邀请。'};
   if(['agent_ask','agent_quiz_review'].includes(round.initiator))steps.push(response[round.response]||'');
   if(round.helpSeenAt)steps.push('随后展开了讲解'+(round.depth?'（'+({L1:'理清思路',L2:'一个线索',L3:'几个小步骤',L4:'带着做下一步',L5:'一个局部例子'}[round.depth]||'帮助内容')+'）':'')+'。');
   else steps.push('这次没有展开讲解。');
@@ -21,7 +21,7 @@
   const invitation=['agent_ask','agent_quiz_review'].includes(round.initiator);
   timeline.push({title:round.initiator==='learner'?'我主动提问':round.initiator==='agent_cue'?'知点直接提示':'知点先询问',
     text:round.initiator==='learner'?'从当前任务发起讨论':round.initiator==='agent_cue'?(round.helpSeenAt?'提示已显示':'提示已准备'):(round.seen?'邀请出现在学习页':'邀请还未显示'),at:round.at});
-  if(invitation||['paused','disabled'].includes(round.response))timeline.push({title:'我的选择',text:{accepted:'接受这次帮助',declined:'先自己尝试',postponed:'稍后再看',paused:'关闭本知识点的主动提醒',disabled:'关闭主动提醒',pending:'还未选择',no_response:'未回应这次邀请'}[round.response]||'未记录回应'});
+  if(invitation||['paused','disabled'].includes(round.response))timeline.push({title:'我的选择',text:{accepted:'接受这次帮助',declined:'先自己尝试',postponed:'加入待复盘',paused:'关闭本知识点的主动提醒',disabled:'关闭主动提醒',pending:'还未选择',no_response:'未回应这次邀请'}[round.response]||'未记录回应'});
   if(round.helpSeenAt)timeline.push({title:'打开讲解',text:({L1:'理清思路',L2:'看一个线索',L3:'看几个小步骤',L4:'做下一小步',L5:'对照一个局部例子'}[round.depth]||'阅读本轮帮助')+(round.followups?' · 继续交流 '+round.followups+' 次':''),at:round.helpSeenAt});
   else if(round.response==='accepted')timeline.push({title:'讲解',text:'已接受，还未展开正文'});
   timeline.push({title:'之后的独立检查',text:{correct:'答对了',incorrect:'这次没答对',skipped:'选择暂不检查',none:'没有接着做检查'}[round.check]||'没有接着做检查',tone:round.check==='correct'?'success':round.check==='incorrect'?'retry':'neutral',at:round.checkAt});
@@ -61,7 +61,7 @@
   const timing=['完成当前小步后','在一次任务操作结束后','提交本次检测后','完成课件操作后','完成任务后','完成一次任务尝试后'].includes(round.trigger?.timing)?round.trigger.timing:'';
   const trigger=round.initiator==='learner'?'这一轮由你发起':round.initiator==='agent_cue'?(round.helpSeenAt?'知点直接显示了提示':'知点准备了一条提示'):
    round.seen?'知点先发来邀请':'知点发起了一次邀请';
-  const response=({accepted:'你接受了帮助',declined:'你选择先回题自己试',postponed:'你选择稍后再看',paused:'你暂停了本知识点的提醒',disabled:'你关闭了主动提醒'})[round.response];
+  const response=({accepted:'你接受了帮助',declined:'你选择先回题自己试',postponed:'你先加入了待复盘',paused:'你暂停了本知识点的提醒',disabled:'你关闭了主动提醒'})[round.response];
   const accepted=round.initiator==='learner'?null:response;
   const depth={L1:'理清思路',L2:'关键线索',L3:'小步骤引导',L4:'下一小步',L5:'直观例子'}[round.depth];
   const followups=Number.isSafeInteger(round.followups)&&round.followups>0?`又追问了 ${round.followups} 次`:null;

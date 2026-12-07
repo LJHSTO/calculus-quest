@@ -4,7 +4,7 @@
   if (global && global.document) global.CoursewareContextCore = Object.freeze(api);
 })(typeof globalThis !== "undefined" ? globalThis : this, function coursewareContextFactory() {
   const SCHEMA_VERSION = 1;
-  const BRIDGE_VERSION = "20261031-v11";
+  const BRIDGE_VERSION = "20261206-v12";
   const CONTEXT_KINDS = new Set([
     "unit",
     "text",
@@ -231,7 +231,7 @@
 
   const conceptQuestions = {
     'GH-01-K01': ['为什么两个输入结果相同还不够说明规则一样？', '怎样快速找一个能区分两条规则的输入？'],
-    'GH-01-K02': ['图上的空心圈和实心点分别代表什么？', '怎样判断一个坐标点是不是真的在图像上？'],
+    'GH-01-K02': ['点 (2, 4) 的横坐标和纵坐标分别对应什么？', '怎样根据函数规则判断一个点在不在图像上？'],
     'GH-01-K03': ['高度是负数时，图像为什么也能算上升？', '看增减方向应该比较哪两个量？'],
     'GH-02-K01': ['“靠近某点的趋势”和“这一点的函数值”有什么区别？', '左右两边的表应该按什么顺序读？'],
     'GH-02-K02': ['左右两边靠近的数不一样说明什么？', '为什么改点上的值修不好跳跃断口？'],
@@ -291,12 +291,18 @@
         "我应该怎么验证？"
       ];
     }
-    return [
-      "用自己的话解释这个知识点",
-      "给我一个具体例子",
-      "我最容易误解哪里？",
-      "带我做一次自检"
-    ];
+    const point = source.knowledgePointId || source.unitId;
+    if (point === 'GH-01-K02' && source.sceneType === 'simulation') {
+      return ['怎样用候选规则算出目标点的纵坐标？', '空心圈的高度和实际点值怎样区分？'];
+    }
+    if (point === 'GH-01-K02' && source.sceneType === 'slide' && source.slidePage > 1) {
+      return ['图上的空心圈和实心点分别代表什么？', '约分后怎么判断原来的函数在哪些输入上有值？'];
+    }
+    if (conceptQuestions[point]) return conceptQuestions[point];
+    const topic = compactText(source.slideTopic || source.knowledgePointLabel || source.unitLabel, 80);
+    return topic
+      ? [`请用一个具体例子讲解「${topic}」。`, `请出一道关于「${topic}」的小题，我想先自己试。`]
+      : ['请用一个具体的数字例子讲解本页内容。', '请出一道和本页内容有关的小题。'];
   }
 
   function createObjectPickStateMachine(options = {}) {

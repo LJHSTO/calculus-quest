@@ -51,6 +51,13 @@ async function main(){
     assert.equal(interactiveTaskState(scope,sceneType,[event]).isUnfinishedInteractiveTask,true);
   }
   const scope='GH-01-K02',events=[height(0,5),height(1,4),height(2,4)];
+  const sideTask={scope:'GH-02-K02',sceneType:'simulation',stageId:'class:same',isUnfinishedInteractiveTask:true,observed:{distance:.05}};
+  const sideMove=stages.text(stages.guidance(sideTask,{level:'L2'}));
+  assert.match(sideMove,/调整观察参数.*离目标点 a 的靠近距离.*0\.10 和 0\.05.*启动/);
+  const responseIssue=require('../lib/courseware/interactive-response-check').responseIssue;
+  assert.equal(responseIssue('把靠近距离调到 0.05。',sideTask),'missing_side_control');
+  assert.equal(responseIssue('打开调整观察参数，把距离调到 0.01 后点启动。',sideTask),'unavailable_side_distance');
+  assert.equal(responseIssue(sideMove,sideTask),'');
   const state=interactiveTaskState(scope,'simulation',events);
   assert.equal(core.summarizeOriginal(scope,events).completed,true);
   assert.deepEqual(state.completedStages,['height:0','height:1']);

@@ -39,6 +39,58 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .game-main .action-bar{margin:0;gap:6px;flex-wrap:wrap}
 .game-main .action-bar button{padding:9px;font-size:14px}
 .game-main #explanation .option-btn{padding:8px!important;font-size:14px}
+#game-container .game-main[data-task-stage="reasoning"] {
+  display: grid !important;
+  grid-template-columns: minmax(0, 700px);
+  justify-content: center;
+  align-items: start;
+  gap: 12px !important;
+  padding: clamp(14px, 3vw, 28px) !important;
+}
+#game-container .game-main[data-task-stage="reasoning"] > :is(#level-info, #target-text, #explanation, #feedback) {
+  grid-column: 1;
+  grid-row: auto;
+  margin: 0 !important;
+}
+.game-main[data-task-stage="reasoning"] > #level-info { color: var(--cq-muted); }
+.game-main[data-task-stage="reasoning"] > #target-text { font-size: clamp(20px, 3vw, 26px); }
+.game-main[data-task-stage="reasoning"] > #explanation {
+  order: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+}
+.game-main[data-task-stage="reasoning"] > #feedback { order: 2; }
+.construction-evidence:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+.construction-evidence > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--cq-border);
+  border-radius: 8px;
+  background: var(--cq-surface-subtle);
+}
+.construction-evidence span { color: var(--cq-muted); font-size: 0.9rem; }
+#explanation .reasoning-question { margin: 16px 0 10px; font-weight: 700; }
+.game-main[data-task-stage="reasoning"] #explanation .option-btn {
+  min-height: 44px;
+  margin: 0 0 7px;
+  padding: 10px 14px !important;
+  border: 1px solid var(--cq-border);
+  border-radius: 8px;
+  background: var(--cq-surface);
+  color: var(--cq-ink);
+  line-height: 1.5;
+}
+.game-main[data-task-stage="reasoning"] #explanation .option-btn:is(:hover:not(:disabled), [aria-pressed="true"]) {
+  border-color: var(--cq-primary);
+  background: var(--cq-surface-subtle);
+}
+.game-main[data-task-stage="reasoning"] #explanation .option-btn:disabled { cursor: default; }
 #cq-record{position:static!important;max-width:1100px!important;margin:8px auto!important}
 @media(min-width:800px){
  .point-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}

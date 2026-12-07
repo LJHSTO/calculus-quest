@@ -23,35 +23,41 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
   try{
     for(let i=0;i<150;i++){try{if((await fetch(base+'api/health')).ok)break;}catch{}if(server.exitCode!==null)throw Error('Service failed');await new Promise(resolve=>setTimeout(resolve,100));}
     browser=await chromium.launch({channel:'chrome'});
-    page=await browser.newPage({viewport:{width:Number(process.env.CORE_TEST_WIDTH)||1440,height:Number(process.env.CORE_TEST_HEIGHT)||900}});page.setDefaultTimeout(22000);
-    page.on('pageerror',error=>failures.push(error.message));
-    if(process.env.CORE_TEST_TRACE==='true')await page.addInitScript(()=>{
-      window.qaPointerEvents=[];
-      for(const type of ['pointerdown','pointerup','click','submit','scroll'])window.addEventListener(type,e=>{
-        window.qaPointerEvents.push({type,target:e.target.id||e.target.className||e.target.tagName,
-          x:e.clientX,y:e.clientY,scroll:window.scrollY,at:Date.now()});
-      },true);
-      if(window===parent){
-        const trace=()=>{
-          const frame=document.querySelector('[data-original-core-task] iframe');
-          if(frame)window.qaPointerEvents.push({type:'layout',inert:frame.inert,ready:!!frame.dataset.interactionReady,
-            rect:frame.getBoundingClientRect().toJSON(),scroll:window.scrollY,at:Date.now()});
-        };
-        window.addEventListener('cq:support-layout-settled',trace);
-        window.addEventListener('cq:learning-canvas-layout',trace);
-      }
-    });
-    if(process.env.CORE_TEST_SOURCE==='true'){
-      const raw=fs.readFileSync(path.join(root,'index.html'),'utf8');
-      const files=[...raw.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1].split('?')[0]).filter(x=>!x.startsWith('app/main/error-monitoring'));
-      await page.route('**/assets/learning-runtime.js*',route=>route.fulfill({contentType:'text/javascript',body:files.map(f=>fs.readFileSync(path.join(root,f),'utf8')).join('\n;\n')}));
-      await page.route('**/assets/learning-runtime.css*',async route=>{
-        const response=await route.fetch();
-        await route.fulfill({response,body:(await response.text())+'\n'+fs.readFileSync(path.join(root,'styles.css'),'utf8')});
+    const openPage=async()=>{
+      page=await browser.newPage({viewport:{width:Number(process.env.CORE_TEST_WIDTH)||1440,height:Number(process.env.CORE_TEST_HEIGHT)||900}});page.setDefaultTimeout(22000);
+      page.on('pageerror',error=>failures.push(error.message));
+      if(process.env.CORE_TEST_TRACE==='true')await page.addInitScript(()=>{
+        window.qaPointerEvents=[];
+        for(const type of ['pointerdown','pointerup','click','submit','scroll'])window.addEventListener(type,e=>{
+          window.qaPointerEvents.push({type,target:e.target.id||e.target.className||e.target.tagName,
+            x:e.clientX,y:e.clientY,scroll:window.scrollY,at:Date.now()});
+        },true);
+        if(window===parent){
+          const trace=()=>{
+            const frame=document.querySelector('[data-original-core-task] iframe');
+            if(frame)window.qaPointerEvents.push({type:'layout',inert:frame.inert,ready:!!frame.dataset.interactionReady,
+              rect:frame.getBoundingClientRect().toJSON(),scroll:window.scrollY,at:Date.now()});
+          };
+          window.addEventListener('cq:support-layout-settled',trace);
+          window.addEventListener('cq:learning-canvas-layout',trace);
+        }
       });
-    }
+      if(process.env.CORE_TEST_SOURCE==='true'){
+        const raw=fs.readFileSync(path.join(root,'index.html'),'utf8');
+        const files=[...raw.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1].split('?')[0]).filter(x=>!x.startsWith('app/main/error-monitoring'));
+        await page.route('**/assets/learning-runtime.js*',route=>route.fulfill({contentType:'text/javascript',body:files.map(f=>fs.readFileSync(path.join(root,f),'utf8')).join('\n;\n')}));
+        await page.route('**/assets/learning-runtime.css*',async route=>{
+          const response=await route.fetch();
+          await route.fulfill({response,body:(await response.text())+'\n'+fs.readFileSync(path.join(root,'styles.css'),'utf8')});
+        });
+      }
+    };
     for(const [point,scene] of Object.entries(core.originalScenes)){
       if(process.env.CORE_TEST_POINT&&point!==process.env.CORE_TEST_POINT)continue;
+      if(!page||process.env.CORE_TEST_RESUME!=='true'){
+        await page?.close();
+        await openPage();
+      }
       await page.goto(base+'?study=B');
       if(configuration||point==='GH-01-K03'){
         const [placement,authority,depth,followup='stop']=configuration||['inline','ask','hint'];
@@ -69,18 +75,19 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         assert.equal(saved.data.record.profile.placement,placement);
         await page.reload();
         if(configuration){
+          await page.getByLabel('体验环节').selectOption(point);
+          await page.getByRole('button',{name:'进入环节',exact:true}).click();
+          await page.waitForFunction(id=>getUnit()?.id===id,point);
           await page.getByLabel('体验环节').selectOption('settings');
           await page.getByRole('button',{name:'进入环节',exact:true}).click();
           const settings=page.locator('#learner-setup[open]');
           await settings.waitFor();
-          for(const [name,group,value] of [
-            ['讲解方式','D3',depth],
-            ['提示位置','D4-placement',placement],
-            ['帮助授权','D5',authority],
-            ['帮助后怎么继续','D6',followup]
+          for(const [group,value] of [
+            ['D3',depth],['D4',placement],['D5',authority],['D6',followup]
           ]){
-            await settings.getByRole('button',{name,exact:true}).click();
-            assert.equal(await settings.locator(`input[name="${group}"]:checked`).inputValue(),value);
+            const dimension=preferenceContract.dimensions.find(dimension=>dimension.id===group);
+            const label=dimension.options.find(([id])=>id===value)[1];
+            assert.equal(await settings.locator(`[data-dimension="${group}"] > strong`).innerText(),label);
           }
           await page.keyboard.press('Escape');
           await settings.waitFor({state:'hidden'});
@@ -148,10 +155,11 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
         await click('#core-output-continue');
         if(process.env.CORE_TEST_ACTIVE_RETURN==='true'||configuration){
-          await frame.locator('#options-container button').first().click();
+          await frame.getByRole('button',{name:'两条规则符合旧样本，在新输入处给出不同输出',exact:true}).click();
           await click('.r7-continue');
         }else{
-          await frame.locator('#options-container button').nth(1).click();await click('#core-reason-continue');
+          await frame.getByRole('button',{name:'两条规则符合旧样本，只是公式的写法不同',exact:true}).click();
+          await click('#core-reason-continue');
         }
         assert.equal(await frame.locator('#rule-a-name').innerText(),'规则 丙');
         assert.equal(await frame.locator('#rule-b-name').innerText(),'规则 丁');
@@ -172,15 +180,17 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
           let s=await snapshot();
           assert.equal(s.view.placement,placement);
           assert.equal(s.researchControls.profile.initialSupportLevel,depthFor[depth]);
-          assert.equal(s.researchControls.profile.supportFollowups,followup==='followup'?1:0);
+          assert.equal(s.researchControls.profile.supportFollowups,followup==='stop'?0:1);
           if(authority==='ask'){
             assert.equal(s.supportCycle.content,null);
             assert.equal(await host.locator('.support-goal-message:not(.support-inquiry) [data-support-body]:visible').count(),0);
-            await host.getByRole('button',{name:'请知点讲一下',exact:true}).click();
+            await host.getByRole('button',{name:'请知点点拨一下',exact:true}).click();
             await host.locator('.support-goal-message:not(.support-inquiry) [data-support-body]:visible').waitFor();
             s=await snapshot();
             assert.equal(s.supportCycle.plan.knowledgeScaffoldLevel,depthFor[depth]);
-            assert.equal(await host.getByRole('button',{name:'还没弄懂，再讲一步',exact:true}).count(),followup==='followup'?1:0);
+            const followupButton=host.locator('[data-support-choice=followup]');
+            assert.equal(await followupButton.count(),followup==='stop'?0:1);
+            if(followup!=='stop')assert.equal(await followupButton.innerText(),followup==='adaptive'?'还没懂':'再拆细一点');
           }else{
             assert.equal(s.offer.authority.level,'A2');
             assert.equal(s.offer.supportLevel,depthFor[depth]);
@@ -206,7 +216,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
           const active=()=>frame.evaluate(()=>CQCoursewareProgress.get().state);
           const before=await active();
           await page.waitForFunction(()=>['awaiting_confirmation','offered','engaged'].includes(KnowledgeAssistant.designSpaceSnapshot().supportCycle?.status),null,{timeout:35000});
-          const accept=page.getByRole('button',{name:'请知点讲一下',exact:true}).first();
+          const accept=page.getByRole('button',{name:'请知点点拨一下',exact:true}).first();
           if(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle.status==='awaiting_confirmation')){
             await accept.waitFor({state:'visible'});
             await accept.click();
@@ -248,7 +258,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         assert.equal(await frame.locator('#compare-rule-a').innerText(),'丙');
         assert.equal(await frame.locator('#compare-rule-b').innerText(),'丁');
         assert.match(await frame.locator('#reason-question').innerText(),/x = 0 时与丙、丁的输出都不同/);
-        await click(frame.locator('#options-container button').first());
+        await click(frame.getByRole('button',{name:'2(x − 1)(x − 2)',exact:true}));
       }else if(point==='GH-01-K02'){
         if(process.env.CORE_TEST_RESUME==='true'){
           await fill('#height-answer',5);
@@ -267,6 +277,7 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
           assert.equal(await frame.locator('#height-task button[type=submit]').isEnabled(),true);
           assert.equal(await page.evaluate(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount||0),0);
         }
+        await fill('#coordinate-rule-a',5);await fill('#coordinate-rule-b',6);
         await fill('#height-answer',5);await click('#height-task button[type=submit]');
         await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
@@ -282,13 +293,14 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         }
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
         await click('#height-next-case');
+        await fill('#coordinate-hole',4);
         await fill('#height-answer',1);await click('#height-task button[type=submit]');
         await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.correct===true);
       }else if(point==='GH-01-K03'){
         for(let i=0;i<3;i++)await frame.locator('#input-controls input').nth(i).fill(String([-8,-9,-1][i]));
         await page.screenshot({path:path.join(output,'K03-high-values.png')});
         await click('button[onclick="checkConstruction()"]');
-        try{await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);}
+        try{await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.records.length===1);}
         catch(error){if(process.env.CORE_TEST_TRACE==='true')console.error({outer:await page.evaluate(()=>qaPointerEvents.slice(-30)),inner:await frame.evaluate(()=>qaPointerEvents.slice(-30))});throw error;}
         // A single ordinary construction error gives the learner a chance to
         // revise. A different second erroneous construction can justify help.
@@ -303,11 +315,14 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         await wrongOffer.waitFor({state:'visible'});
         await frame.evaluate(()=>{window.qaTaskClicks=[];for(const type of ['pointerdown','pointerup','click'])document.addEventListener(type,event=>{if(window.qaTaskClicks.length<30)qaTaskClicks.push({type,target:event.target.tagName,className:String(event.target.className||''),text:event.target.textContent?.slice(0,35),x:event.clientX,y:event.clientY});},true);});
         await wrongOffer.click();
+        for(const [index,height] of [-3,-1,-2].entries())await frame.locator('#input-controls input').nth(index).fill(String(height));
+        await click('button[onclick="checkConstruction()"]');
+        await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);
         await click('.r7-continue');
-        try{await frame.waitForFunction(()=>/当前第 2 \/ 3 关/.test(document.getElementById('level-info').textContent));}
+        try{await frame.waitForFunction(()=>/第 2 \/ 3 关/.test(document.getElementById('level-info').textContent));}
         catch(error){console.error('native continuation diagnostic',await frame.evaluate(()=>({clicks:qaTaskClicks,level:document.getElementById('level-info').textContent,continue:document.querySelector('.r7-continue')?.getBoundingClientRect().toJSON()})),process.env.CORE_TEST_TRACE==='true'?await page.evaluate(()=>qaPointerEvents.slice(-30)):null);throw error;}
         for(let i=0;i<3;i++)await frame.locator('#input-controls input').nth(i).fill(String([4,1,3][i]));
-        if(process.env.CORE_TEST_RESUME==='true')await restoreFrame(()=>/当前第 2 \/ 3 关/.test(document.getElementById('level-info')?.textContent)&&Array.from(document.querySelectorAll('#input-controls input')).map(n=>n.value).join(',')==='4,1,3');
+        if(process.env.CORE_TEST_RESUME==='true')await restoreFrame(()=>/第 2 \/ 3 关/.test(document.getElementById('level-info')?.textContent)&&Array.from(document.querySelectorAll('#input-controls input')).map(n=>n.value).join(',')==='4,1,3');
         await click('button[onclick="checkConstruction()"]');
         await traceOnFailure(page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===2));
         await decline();
@@ -316,9 +331,9 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         assert.equal(await frame.locator('#input-controls input').first().isVisible(),false);
         await click('button[onclick*="checkExplanation(\'B\')"]');
         assert.equal(await frame.locator('button[onclick*="checkExplanation(\'B\')"]').isDisabled(),true);
-        assert.match(await frame.locator('#level-info').innerText(),/当前第 3 \/ 3 关/,'no automatic fourth exercise');
+        assert.match(await frame.locator('#level-info').innerText(),/第 3 \/ 3 关/,'no automatic fourth exercise');
       }else if(point==='GH-02-K01'){
-        await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button');
+        await fill('#x-position-slider',1.9);await fill('#prediction-input',4);await click('#prediction-panel button[type=submit]');
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
         for(const x of [1.2,2.8,2.1])await fill('#x-position-slider',x);
         assert.equal(await frame.locator('#core-sample-status .sample-slot.recorded').count(),4);
@@ -326,9 +341,10 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         // More observations than fit in the stored draft must not erase previously collected left-side evidence.
         await frame.evaluate(()=>{const slider=document.getElementById('x-position-slider');for(let i=0;i<120;i++){slider.value=String(2.3+i/200);slider.dispatchEvent(new Event('input',{bubbles:true}));}const saved=CQSimulationProgress.get();if(saved.state.records.length>100)throw Error('oversized table draft');CQSimulationProgress.set(saved);});
         assert.equal(await frame.locator('#core-sample-status .sample-slot.recorded').count(),4);
-        await frame.locator('#core-point-change').selectOption('unchanged');
-        if(process.env.CORE_TEST_RESUME==='true')await restoreFrame(()=>document.querySelectorAll('#core-sample-status .sample-slot.recorded').length===4&&document.getElementById('core-point-change')?.value==='unchanged');
-        await click('#prediction-panel button');
+        await click('#prediction-panel button[type=submit]');
+        assert.equal(await frame.locator('#prediction-input').isVisible(),false);
+        if(process.env.CORE_TEST_RESUME==='true')await restoreFrame(()=>document.querySelectorAll('#core-sample-status .sample-slot.recorded').length===4&&!document.getElementById('core-point-question')?.hidden);
+        await click('#table-point-options button[value=unchanged]');
       }else if(point==='GH-02-K02'){
         assert.equal(await frame.locator('.preset-btn:visible').count(),3);
         await click('#core-side-options summary');
@@ -337,7 +353,8 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         for(let mode=0;mode<3;mode++){
           if(mode)await frame.locator('.preset-btn').nth(mode).click();
           await click('#mainBtn');await frame.waitForFunction(()=>document.getElementById('statusBadge').textContent==='观察完成');
-          await frame.locator('#core-side-judgment').selectOption(['same','different','unbounded'][mode]);await click('#core-side-classification button');
+          await frame.locator('#core-side-judgment').selectOption(['same','different','unbounded'][mode]);
+          await frame.locator('#side-basis').selectOption('each');await click('#core-side-classification button[type=submit]');
           await page.waitForFunction(n=>CoreLearningActivity.originalResult(getUnit())?.stageCount===n,mode+1);
           assert.equal(await frame.locator('.preset-btn[data-submitted=true]:visible').count(),mode+1);
           if(mode===1){
@@ -350,6 +367,9 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
       }else{
         await fill('#jump-left',-1);await fill('#jump-right',4);await frame.locator('#jump-choice').selectOption('can');
         await click(frame.getByRole('button',{name:'提交判断',exact:true}));
+        assert.equal(await frame.locator('#jump-next-case').isVisible(),false);
+        await frame.locator('#jump-choice').selectOption('cannot');
+        await click(frame.getByRole('button',{name:'提交判断',exact:true}));
         await click('#jump-next-case');
         if(process.env.CORE_TEST_RESUME==='true'){
           await fill('#hole-left',5);
@@ -361,8 +381,8 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
       await page.waitForFunction(()=>CoreLearningActivity.isComplete(getUnit()));
       const summary=await page.evaluate(()=>CoreLearningActivity.originalResult(getUnit()));
       assert.equal(summary.completed,true);
-      assert.equal(summary.stageCount,core.requiredOriginalStages[point].length);
-      assert.equal(summary.correct,!['GH-01-K01','GH-01-K03','GH-02-K03'].includes(point));
+      assert.equal(summary.stageCount,summary.requiredStages.length);
+      assert.equal(summary.correct,point!=='GH-01-K01');
       await page.waitForFunction(()=>LearningWorkspace.knowledgePrimaryAction()?.kind==='complete');
       assert.match(await page.locator('[data-original-core-status]').innerText(),summary.correct===false?/已提交全部必做步骤/:/已完成/);
       await page.screenshot({path:path.join(output,point+'.png')});

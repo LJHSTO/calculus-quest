@@ -1402,6 +1402,8 @@ function agenticQuizPathReady(unit) {
 
 function agenticCompletionCta(unit) {
   if (!unit) return { label: "完成本节", disabled: false };
+  if(!globalThis.StudyEntry&&typeof coreLearningTaskEnabled==='function'&&coreLearningTaskEnabled(unit)&&!quizResourceReviewContext(unit.id))
+    return window.LearningWorkspace?.knowledgePrimaryAction?.(unit)||{label:'正在准备学习内容…',disabled:true};
   if(globalThis.StudyEntry&&unit.chapterId==='V14-C1'){
     if(unit.type==='knowledge')return window.LearningWorkspace?.knowledgePrimaryAction?.(unit)
       || {label:'正在准备学习内容…',disabled:true};
@@ -1579,7 +1581,7 @@ function agenticLinearUnitsForUnit(unitId = "") {
 function requiredFormativeAfter(unitId) {
   if (globalThis.LOCAL_REVIEW || !globalThis.StudyStages?.order.includes(unitId)) return null;
   const id = unitId + '-formative';
-  return (state.submittedQuizzes || []).includes(id) ? null : agenticKnowledgeCheckUnit(id);
+  return (state.submittedQuizzes || []).includes(id)||globalThis.CoreLearningActivity?.hasFormativeSkip(unitId) ? null : agenticKnowledgeCheckUnit(id);
 }
 
 function agenticNextMainUnitAfter(unitId, { includeSkipped = false } = {}) {

@@ -5,179 +5,56 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>判断挑战：只改点值能补上断口吗</title>
     <style>
-        :root {
-            --primary: var(--cq-primary);
-            --success: var(--cq-success);
-            --danger: var(--cq-danger);
-            --bg: var(--cq-bg);
-            --card: var(--cq-surface);
-            --text: var(--cq-ink);
-        }
-
-        body {
-            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
-            background-color: var(--bg);
-            color: var(--text);
-            margin: 0;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            padding: 10px;
-        }
-
-        #game-container {
-            width: 100%;
-            max-width: 600px;
-            background: var(--card);
-            border-radius: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
-            overflow: hidden;
-            position: relative;
-        }
-
-        .screen {
-            padding: 24px;
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-        }
-
-        .screen.active {
-            display: flex;
-        }
-
-        /* UI Elements */
-        h1 { font-size: 1.5rem; margin-bottom: 10px; color: var(--primary); }
-        p { line-height: 1.6; margin-bottom: 20px; }
-
-        .btn {
-            background: var(--primary);
-            color: white;
-            border: none;
-            padding: 12px 24px;
-            border-radius: 12px;
-            font-size: 1.1rem;
-            cursor: pointer;
-            transition: transform 0.2s, background 0.2s;
-            width: 100%;
-            margin-bottom: 10px;
-        }
-
-        .btn:hover { background: var(--cq-primary-hover); transform: translateY(-2px); }
-        .btn:active { transform: translateY(0); }
-
-        .input-group {
-            width: 100%;
-            margin-bottom: 15px;
-        }
-
-        .input-group label {
-            display: block;
-            font-size: 0.9rem;
-            color: var(--cq-muted);
-            margin-bottom: 5px;
-        }
-
-        input[type="number"] {
-            width: 100%;
-            padding: 10px;
-            border: 2px solid var(--cq-border);
-            border-radius: 8px;
-            font-size: 1.1rem;
-            outline: none;
-        }
-
-        input[type="number"]:focus { border-color: var(--primary); }
-
-        .options-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 10px;
-            width: 100%;
-        }
-
-        .option-card {
-            background: var(--cq-bg);
-            border: 2px solid var(--cq-border);
-            padding: 12px;
-            border-radius: 12px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .option-card:hover { border-color: var(--primary); background: var(--cq-primary-soft); }
-        .option-card.selected { border-color: var(--primary); background: var(--cq-primary-soft); }
-
-        /* Visualization */
-        #canvas-container {
-            width: 100%;
-            height: 200px;
-            background: var(--cq-bg);
-            border-radius: 12px;
-            margin: 15px 0;
-            position: relative;
-            border: 1px solid var(--cq-border);
-        }
-
-        canvas { width: 100%; height: 100%; }
-
-        .feedback {
-            padding: 12px;
-            border-radius: 8px;
-            margin-top: 10px;
-            font-size: 0.95rem;
-            display: none;
-        }
-
-        .feedback.error { background: var(--cq-danger-soft); color: var(--danger); border: 1px solid #fed7d7; display: block; }
-        .feedback.success { background: var(--cq-success-soft); color: var(--success); border: 1px solid #c6f6d5; display: block; }
-
-        .progress-bar {
-            width: 100%;
-            height: 6px;
-            background: var(--cq-border);
-            position: absolute;
-            top: 0;
-            left: 0;
-        }
-
-        #progress-fill {
-            height: 100%;
-            background: var(--primary);
-            width: 0%;
-            transition: width 0.3s;
-        }
-
-        .hint-box {
-            display: none;
-            background: var(--cq-warn-soft);
-            border-left: 4px solid #fcc419;
-            padding: 12px;
-            margin: 10px 0;
-            font-size: 0.9rem;
-            text-align: left;
-        }
-
-        .achievement-popup {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            background: #2d3436;
-            color: white;
-            padding: 10px 15px;
-            border-radius: 30px;
-            font-size: 0.8rem;
-            display: none;
-            animation: slideIn 0.5s ease-out;
-            z-index: 100;
-        }
-
-        @keyframes slideIn {
-            from { transform: translateX(100%); opacity: 0; }
-            to { transform: translateX(0); opacity: 1; }
-        }
+      #game-container:has(#repair-lab) { max-width:1170px!important;overflow:hidden!important; }
+      #repair-lab { padding:clamp(12px,2vw,26px);color:var(--cq-ink); }
+      #repair-lab [hidden] { display:none!important; }
+      .repair-head { display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px; }
+      .repair-head h1 { margin:0;font-size:clamp(21px,3vw,34px);line-height:1.17;letter-spacing:-.02em; }
+      .repair-head p { margin:7px 0 0;color:#53627b;font-size:14px; }
+      .repair-stages { display:flex;flex-wrap:wrap;gap:7px; }
+      .repair-stages button { padding:7px 12px;min-height:36px;border:1px solid #d8e0ef;border-radius:8px;background:#f3f6fa;color:#35435e;cursor:pointer; }
+      .repair-stages button[aria-current=step] { background:#e8e9ff;border-color:#a4a9ed;color:#3b3498;font-weight:700; }
+      .repair-stages button:disabled { opacity:.55;cursor:default; }
+      .repair-layout { display:grid;grid-template-columns:minmax(0,1.42fr) minmax(260px,1fr);gap:18px;align-items:start; }
+      .repair-plot { min-width:0;margin:0;color:#e8efff;background:#0e1a31;border-radius:14px;overflow:hidden; }
+      .repair-plot canvas { display:block;width:100%;height:clamp(245px,37vw,375px); }
+      .repair-plot figcaption { display:grid;gap:12px;padding:13px 16px 15px;border-top:1px solid #344461; }
+      .repair-key { display:flex;flex-wrap:wrap;gap:5px 16px;font-size:12px;color:#cddbf2; }
+      .repair-key span { display:inline-flex;align-items:center;gap:6px; }
+      .repair-key i { width:13px;height:3px;border-radius:2px;background:#55e4c3; }
+      .repair-key .right i { background:#b6a6ff; }
+      .repair-key .dot i { width:8px;height:8px;border-radius:50%;background:#ffd581; }
+      .repair-slider { display:grid;grid-template-columns:auto minmax(65px,1fr) 5.5em;align-items:center;gap:10px;font-size:13px; }
+      .repair-slider input { width:100%;accent-color:#ffd581; }
+      .repair-slider output { color:#ffdf9c;text-align:right;font-variant-numeric:tabular-nums; }
+      #repair-lab .screen { display:none;min-width:0;border:1px solid #e0e7f3;border-radius:14px;background:#f8faff;text-align:left; }
+      #repair-lab .screen.active { display:block; }
+      #repair-lab .screen h2 { margin:0 0 12px;font-size:20px;line-height:1.35; }
+      #repair-lab .screen p { margin:0 0 12px;font-size:14px; }
+      .repair-rules { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 15px; }
+      .repair-rules div { padding:8px 10px;border-radius:7px;background:#e1f5ef;color:#174f48; }
+      .repair-rules div+div { background:#ede9ff;color:#4a3782; }
+      .repair-rules dt { font-size:12px; }
+      .repair-rules dd { margin:3px 0 0;font-weight:650; }
+      .repair-inputs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px; }
+      .repair-inputs label { display:grid;gap:5px;color:#334466;font-size:13px;font-weight:600; }
+      .repair-inputs label:last-child { grid-column:1/-1; }
+      .repair-inputs :is(input,select) { width:100%;min-height:41px;padding:7px 9px;border:1px solid #abbad2;border-radius:7px;background:white;color:#172643;font:inherit;font-size:15px; }
+      .repair-inputs [aria-invalid=true] { border-color:#ac5533; }
+      .repair-actions { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
+      #repair-lab .btn { width:100%;border:1px solid transparent;cursor:pointer;font-size:14px;font-weight:650; }
+      #repair-lab .btn-secondary { border-color:#bac9e0;color:#334466; }
+      #repair-lab .repair-feedback:not(:empty) { margin:12px 0 0;padding:8px 10px;border-left:3px solid #b45c30;background:#fff1e6;color:#743911;border-radius:5px; }
+      #repair-lab .repair-feedback.success { border-color:#1d8e79;background:#dff6ed;color:#115850; }
+      #repair-lab .repair-feedback:empty { display:none; }
+      #repair-lab .repair-progress { width:100%;height:4px;border-radius:4px;background:#e0e8f8;margin-bottom:16px;overflow:hidden; }
+      #progress-fill { height:100%;width:0;background:linear-gradient(90deg,#458ec8,#6454cc); }
+      @media(max-width:680px) {
+        .repair-layout { grid-template-columns:minmax(0,1fr);gap:10px; }
+        .repair-head { margin-bottom:11px; }
+        .repair-plot canvas { height:clamp(210px,55vw,295px); }
+      }
+      @media(max-width:350px) { .repair-slider { grid-template-columns:1fr auto; }.repair-slider input { grid-column:1/-1;grid-row:2; } }
     </style>
 
 <link rel="stylesheet" href="字体-6dab387eaf.css">
@@ -353,51 +230,78 @@ html,body{overflow-x:clip}</style><style>
 <body>
 
 <div id="game-container">
-    <div class="progress-bar"><div id="progress-fill"></div></div>
-    
-    <!-- Start Screen -->
-    <div id="start-screen" class="screen active">
-        <h1>🔍 断口修复挑战</h1>
-        <p>分别看左右两侧趋向哪里，再判断只改中间的点能否接上图像。</p>
-        <button class="btn" onclick="startGame()">开始修复</button>
-    </div>
-
-    <section id="repair-jump" class="screen">
-        <h2 data-task-progress tabindex="-1">当前第 1 / 2 关 · 填两侧读数，再提交修复判断</h2>
-        <p>在 2 的左侧，y = x − 3；在 2 的右侧，y = x + 2。现在 f(2) = 0。</p>
-        <form id="jump-form">
-            <label class="input-group" for="jump-left">从左侧靠近 2 时，y 趋向多少？<input id="jump-left" type="number" step="any" required></label>
-            <label class="input-group" for="jump-right">从右侧靠近 2 时，y 趋向多少？<input id="jump-right" type="number" step="any" required></label>
-            <label class="input-group" for="jump-choice">只改 f(2)，这里能连续吗？
+  <div id="repair-lab">
+    <header class="repair-head">
+      <div>
+        <h1>只移动一个点，能接上两侧吗？</h1>
+        <p>拖动实心点，看看两侧曲线的端点会不会一起移动。</p>
+      </div>
+      <nav class="repair-stages" aria-label="修复关卡" hidden>
+        <button type="button" id="repair-stage-jump">判断断口</button>
+        <button type="button" id="repair-stage-hole" disabled>补上断点</button>
+      </nav>
+    </header>
+    <div class="repair-progress" aria-hidden="true"><div id="progress-fill"></div></div>
+    <div class="repair-layout">
+      <figure class="repair-plot">
+        <canvas id="repair-plot" role="img" aria-describedby="repair-plot-description"></canvas>
+        <figcaption>
+          <div class="repair-key" id="repair-plot-description">
+            <span><i></i>左侧曲线</span><span class="right"><i></i>右侧曲线</span><span class="dot"><i></i>目标点的取值</span>
+          </div>
+          <div class="repair-slider">
+            <label for="repair-preview">预览点值</label>
+            <input type="range" id="repair-preview" min="-3" max="8" step="0.5" value="0">
+            <output id="repair-preview-value" for="repair-preview">f(2) = 0</output>
+          </div>
+        </figcaption>
+      </figure>
+      <div>
+        <section id="start-screen" class="screen active">
+          <h2>先看两侧的高度</h2>
+          <p>空心圈标出两条曲线靠近的位置。实心点可以单独上下移动。</p>
+          <button class="btn" onclick="startGame()">开始修复</button>
+        </section>
+        <section id="repair-jump" class="screen">
+          <h2 data-task-progress tabindex="-1">判断断口</h2>
+          <dl class="repair-rules"><div><dt>x &lt; 2</dt><dd>y = x − 3</dd></div><div><dt>x &gt; 2</dt><dd>y = x + 2</dd></div></dl>
+          <p>原点值 f(2) = 0。比较两条曲线靠近 x = 2 时的高度。</p>
+          <form id="jump-form">
+            <div class="repair-inputs">
+              <label for="jump-left">左侧趋近值<input id="jump-left" type="number" step="any" required></label>
+              <label for="jump-right">右侧趋近值<input id="jump-right" type="number" step="any" required></label>
+              <label for="jump-choice">只改 f(2) 能连续吗？
                 <select id="jump-choice" data-seeded-options="repair-decision" required><option value="">请选择</option><option value="can">能</option><option value="cannot">不能</option></select>
-            </label>
+              </label>
+            </div>
             <button type="submit" class="btn">提交判断</button>
-        </form>
-        <p id="jump-feedback" role="status"></p>
-        <button id="jump-next-case" class="btn" type="button" hidden style="display:none">记录本次判断，继续修复挑战</button>
-    </section>
-
-    <section id="repair-hole" class="screen">
-        <h2 data-task-progress tabindex="-1">当前第 2 / 2 关 · 填两侧读数，再提交补点高度</h2>
-        <p>先分别读这条新路线的两端，再试着把中间的点接上去。</p>
-        <p>换一条规则。在 1 的左侧，y = x + 4；在 1 的右侧，y = 2x + 3。现在 f(1) = −2。</p>
-        <form id="hole-form">
-            <label class="input-group" for="hole-left">从左侧靠近 1 时，y 趋向多少？<input id="hole-left" type="number" step="any" required></label>
-            <label class="input-group" for="hole-right">从右侧靠近 1 时，y 趋向多少？<input id="hole-right" type="number" step="any" required></label>
-            <label class="input-group" for="hole-fix">要把两边接起来，f(1) 应改成多少？<input id="hole-fix" type="number" step="any" required></label>
+          </form>
+          <p id="jump-feedback" class="repair-feedback" role="status"></p>
+          <button id="jump-next-case" class="btn" type="button" hidden>继续补上断点</button>
+        </section>
+        <section id="repair-hole" class="screen">
+          <h2 data-task-progress tabindex="-1">补上断点</h2>
+          <dl class="repair-rules"><div><dt>x &lt; 1</dt><dd>y = x + 4</dd></div><div><dt>x &gt; 1</dt><dd>y = 2x + 3</dd></div></dl>
+          <p>原点值 f(1) = −2。试着把实心点移到能接上两侧的位置。</p>
+          <form id="hole-form">
+            <div class="repair-inputs">
+              <label for="hole-left">左侧趋近值<input id="hole-left" type="number" step="any" required></label>
+              <label for="hole-right">右侧趋近值<input id="hole-right" type="number" step="any" required></label>
+              <label for="hole-fix">修复后的 f(1)<input id="hole-fix" type="number" step="any" required></label>
+            </div>
             <button type="submit" class="btn">提交修复方案</button>
-        </form>
-        <p id="hole-feedback" role="status"></p>
-    </section>
-    <section id="result-screen" class="screen">
-        <h2 tabindex="-1">两组修复完成</h2>
-        <p>两组方案都已提交。你可以再试一次，也可以进入本节检测。</p>
-        <button class="btn" onclick="resetGame()">再做一次</button>
-    </section>
-    <div id="repair-hint" class="repair-hint">
-
-        <p id="hint-display" role="status"></p>
+          </form>
+          <p id="hole-feedback" class="repair-feedback" role="status"></p>
+        </section>
+        <section id="result-screen" class="screen">
+          <h2 tabindex="-1">两关已完成</h2>
+          <p>第二关的两侧和修复后的点值在同一高度。可以回看两张图，或进入本节检测。</p>
+          <button class="btn btn-secondary" id="repair-review" type="button">回看补点方案</button>
+        </section>
+        <div id="repair-hint" hidden><p id="hint-display" role="status"></p></div>
+      </div>
     </div>
+  </div>
 </div>
 
 <script type="application/json" id="widget-config">
@@ -447,80 +351,156 @@ document.addEventListener('DOMContentLoaded', function() {
     const byId = id => document.getElementById(id);
     const fieldIds = ['jump-left','jump-right','jump-choice','hole-left','hole-right','hole-fix'];
     const deeperRepairCore=new URLSearchParams(location.search).get('cqCoreScene')==='openmaic-core-v2';
-    let jumpAttempted=false;
-    function syncJumpNext(){const next=byId('jump-next-case');next.hidden=!deeperRepairCore||!jumpAttempted;next.style.display=next.hidden?'none':'';}
-    byId('jump-next-case').onclick=()=>{if(!deeperRepairCore||!jumpAttempted)return;CQ.start('第二轮');showScreen('repair-hole');};
+    const canvas=byId('repair-plot');
+    const slider=byId('repair-preview');
+    const stageJump=byId('repair-stage-jump'),stageHole=byId('repair-stage-hole');
+    const preview={jump:0,hole:-2};
+    let current='start-screen',jumpPassed=false,holePassed=false;
 
-    function showScreen(id, focus = true) {
-        if(document.getElementById(id)?.contains(document.getElementById('jump-choice')))CQCoursewareOptions.enter('repair_decision');
-        if(id==='repair-hole')CQCoursewareOptions.enter('repair_value');
-        document.querySelectorAll('.screen').forEach(node => node.classList.toggle('active', node.id === id));
-        byId('repair-hint').hidden = id === 'result-screen' || id === 'start-screen';
-        byId('hint-display').textContent = '';
-        byId('progress-fill').style.width = id === 'result-screen' ? '100%' : id === 'repair-hole' ? '50%' : '0%';
-        if (focus) byId(id).querySelector('h2')?.focus({preventScroll:true});
+    function drawRepair(){
+      const hole=current==='repair-hole'||current==='result-screen';
+      const a=hole?1:2;
+      const point=preview[hole?'hole':'jump'];
+      slider.value=point;
+      byId('repair-preview-value').textContent=`f(${a}) = ${point}`;
+      canvas.setAttribute('aria-label',`两条曲线在 x = ${a} 处各自靠近虚线。预览点值为 ${point}。`);
+      const width=canvas.clientWidth,height=canvas.clientHeight;
+      const ctx=canvas.getContext('2d');
+      if(!ctx||!width||!height)return;
+      const scale=Math.min(window.devicePixelRatio||1,2);
+      canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+      ctx.scale(scale,scale);
+      const left=37,right=width-23,top=23,bottom=height-28;
+      const minX=-2,maxX=5,minY=-4,maxY=9;
+      const X=x=>left+(x-minX)/(maxX-minX)*(right-left);
+      const Y=y=>bottom-(y-minY)/(maxY-minY)*(bottom-top);
+      const line=(x1,y1,x2,y2,color,weight=1)=>{
+        ctx.strokeStyle=color;ctx.lineWidth=weight;ctx.beginPath();
+        ctx.moveTo(X(x1),Y(y1));ctx.lineTo(X(x2),Y(y2));ctx.stroke();
+      };
+      ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillStyle='#a9b9d4';
+      for(let x=minX;x<=maxX;x++){
+        line(x,minY,x,maxY,x===0?'#627b9f':'#263853');
+        ctx.fillText(String(x),X(x),height-9);
+      }
+      ctx.textAlign='right';
+      for(let y=minY;y<=maxY;y++){
+        line(minX,y,maxX,y,y===0?'#627b9f':'#263853');
+        ctx.fillText(String(y),left-7,Y(y)+4);
+      }
+      ctx.setLineDash([5,5]);line(a,minY,a,maxY,'#e6bd75',1.4);ctx.setLineDash([]);
+      ctx.textAlign='center';ctx.fillStyle='#ffdc98';ctx.fillText(`x = ${a}`,X(a),16);
+      const leftEnd=hole?5:-1,rightEnd=hole?5:4;
+      line(hole?minX:-1,hole?2:minY,a,leftEnd,'#55e4c3',3);
+      line(a,rightEnd,hole?3:maxX,hole?9:7,'#b6a6ff',3);
+      for(const [value,color,radius] of [[leftEnd,'#55e4c3',8],[rightEnd,'#b6a6ff',hole?5:8]]){
+        ctx.beginPath();ctx.arc(X(a),Y(value),radius,0,Math.PI*2);ctx.fillStyle='#0e1a31';
+        if(!hole||radius===8)ctx.fill();
+        ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.stroke();
+      }
+      ctx.beginPath();ctx.arc(X(a),Y(point),5.5,0,Math.PI*2);ctx.fillStyle='#ffd581';ctx.fill();
     }
-
-    window.startGame = () => showScreen('repair-jump', false);
-    window.resetGame = () => {
-        jumpAttempted=false;syncJumpNext();
-        byId('jump-form').reset();
-        byId('hole-form').reset();
-        byId('jump-feedback').textContent = '';
-        byId('hole-feedback').textContent = '';
-        CQ.start('第一轮');
-        showScreen('repair-jump');
+    function syncRepair(){
+      const onHole=current==='repair-hole'||current==='result-screen';
+      stageJump.parentElement.hidden=current==='start-screen';
+      stageHole.disabled=!jumpPassed&& !onHole;
+      stageJump.setAttribute('aria-current',current==='repair-jump'?'step':'false');
+      stageHole.setAttribute('aria-current',onHole?'step':'false');
+      byId('jump-next-case').hidden=!deeperRepairCore||!jumpPassed;
+      byId('progress-fill').style.width=holePassed?'100%':jumpPassed?'50%':'0%';
+      drawRepair();
+    }
+    function showScreen(id, focus=true){
+      current=id;
+      if(id==='repair-jump')CQCoursewareOptions.enter('repair_decision');
+      if(id==='repair-hole')CQCoursewareOptions.enter('repair_value');
+      document.querySelectorAll('#repair-lab .screen').forEach(node=>node.classList.toggle('active',node.id===id));
+      byId('repair-hint').hidden=id==='result-screen'||id==='start-screen';
+      byId('hint-display').textContent='';
+      syncRepair();
+      if(focus)byId(id).querySelector('h2')?.focus({preventScroll:true});
+    }
+    function showHole(){
+      if(!jumpPassed&&current!=='repair-hole'&&current!=='result-screen')return;
+      CQ.start('第二轮');showScreen('repair-hole');
+    }
+    function showJump(){CQ.start('第一轮');showScreen('repair-jump');}
+    slider.oninput=()=>{preview[current==='repair-hole'||current==='result-screen'?'hole':'jump']=slider.valueAsNumber;drawRepair();};
+    new ResizeObserver(drawRepair).observe(canvas);
+    stageJump.onclick=showJump;
+    stageHole.onclick=showHole;
+    byId('jump-next-case').onclick=showHole;
+    byId('repair-review').onclick=showHole;
+    window.startGame=()=>showScreen('repair-jump',false);
+    window.resetGame=()=>{
+      jumpPassed=holePassed=false;preview.jump=0;preview.hole=-2;
+      byId('jump-form').reset();byId('hole-form').reset();
+      for(const id of ['jump-feedback','hole-feedback'])byId(id).textContent='';
+      for(const id of fieldIds)byId(id).removeAttribute('aria-invalid');
+      showJump();
     };
-    window.showHint = () => {
-        const first = byId('repair-jump').classList.contains('active');
-        byId('hint-display').textContent = first
-            ? '先用左边的式子算 2 − 3，再用右边的式子算 2 + 2。比较这两个数。'
-            : '分别把 1 代入两边的式子。想一想，中间的点应当和哪个高度对齐。';
+    window.showHint=()=>{
+      byId('hint-display').textContent='沿 x 的竖直虚线，比较两个空心圈的高度。再拖动实心点，看哪一些高度发生了变化。';
     };
-
-    byId('jump-form').addEventListener('submit', event => {
-        event.preventDefault();
-        const left = byId('jump-left').valueAsNumber;
-        const right = byId('jump-right').valueAsNumber;
-        const choice = byId('jump-choice').value;
-        if(!Number.isFinite(left)||!Number.isFinite(right)||!['can','cannot'].includes(choice))return;
-        const correct = left === -1 && right === 4 && choice === 'cannot';
-        CQ.attempt(correct,'比较两侧并判断能否只改点值',{task:'repair_decision',round:0,values:[left,right,choice]});
-        if(deeperRepairCore){jumpAttempted=true;syncJumpNext();}
-        if (correct) {
-            CQ.complete();
-            if(deeperRepairCore){byId('jump-feedback').textContent='判断正确：左右趋向不同的数，单独改变中间点无法接上图像。';return;}
-            CQ.start('第二轮');
-            showScreen('repair-hole');
-            return;
-        }
-        byId('jump-feedback').textContent=NativeTaskObservation.describe('GH-02-K03',{task:'repair_decision',values:[left,right,choice]}).feedback;
+    window.CQNativeTaskFocus=({stageId,target})=>{
+      if(stageId==='repair_decision'&&current!=='repair-jump')showJump();
+      if(stageId==='repair_value'&&jumpPassed&&current!=='repair-hole')showHole();
+      if(target==='repair-preview')return slider;
+      if(current==='repair-jump')return jumpPassed&&stageId!=='repair_decision'?byId('jump-next-case'):byId('jump-left');
+      if(current==='repair-hole')return byId('hole-left');
+      return byId(current).querySelector('button');
+    };
+    function verdict(prefix,results,text){
+      const result=byId(prefix+'-feedback');
+      result.classList.toggle('success',results.every(Boolean));
+      result.textContent=text;
+      const ids=prefix==='jump'?fieldIds.slice(0,3):fieldIds.slice(3);
+      ids.forEach((id,index)=>byId(id).setAttribute('aria-invalid',String(!results[index])));
+    }
+    byId('jump-form').addEventListener('submit', event=>{
+      event.preventDefault();
+      if(window.__cqRestoringProgress||window.__cqAuthoredPlayback)return;
+      const left=byId('jump-left').valueAsNumber,right=byId('jump-right').valueAsNumber,choice=byId('jump-choice').value;
+      if(!Number.isFinite(left)||!Number.isFinite(right)||!['can','cannot'].includes(choice))return;
+      const values=[left,right,choice],results=[left===-1,right===4,choice==='cannot'];
+      const correct=results.every(Boolean);
+      CQ.attempt(correct,'比较两侧并判断能否只改点值',{task:'repair_decision',round:0,values});
+      if(correct){
+        jumpPassed=true;CQ.complete();
+        verdict('jump',results,'判断正确。两端高度不同，移动实心点只会改变 f(2)。');
+        if(!deeperRepairCore){showHole();return;}
+        syncRepair();byId('jump-next-case').focus({preventScroll:true});
+        return;
+      }
+      verdict('jump',results,NativeTaskObservation.describe('GH-02-K03',{task:'repair_decision',values}).feedback+' 沿虚线重新核对相应输入后再提交。');
     });
-
-    byId('hole-form').addEventListener('submit', event => {
-        event.preventDefault();
-        const values = ['hole-left','hole-right','hole-fix'].map(id => byId(id).valueAsNumber);
-        if(!values.every(Number.isFinite))return;
-        const correct = values.every(value => value === 5);
-        CQ.attempt(correct,'比较新规则并修复点值',{task:'repair_value',round:1,values});
-        if (correct) {
-            CQ.complete();
-            showScreen('result-screen');
-            return;
-        }
-        byId('hole-feedback').textContent=NativeTaskObservation.describe('GH-02-K03',{task:'repair_value',values}).feedback;
+    byId('hole-form').addEventListener('submit', event=>{
+      event.preventDefault();
+      if(window.__cqRestoringProgress||window.__cqAuthoredPlayback)return;
+      const values=fieldIds.slice(3).map(id=>byId(id).valueAsNumber);
+      if(!values.every(Number.isFinite))return;
+      const results=values.map(value=>value===5),correct=results.every(Boolean);
+      CQ.attempt(correct,'比较新规则并修复点值',{task:'repair_value',round:1,values});
+      if(correct){
+        holePassed=true;preview.hole=values[2];CQ.complete();
+        verdict('hole',results,'修复成功。实心点和左右两端位于同一高度。');
+        showScreen('result-screen');return;
+      }
+      verdict('hole',results,NativeTaskObservation.describe('GH-02-K03',{task:'repair_value',values}).feedback+' 用「预览点值」核对，再提交修复方案。');
     });
-
     CQGameProgress.register('GH-02-K03-repair-r40',{
-        get:() => ({...Object.fromEntries(fieldIds.map(id => [id,byId(id).value])),jumpAttempted}),
-        set:(draft,saved) => {
-            showScreen(saved.screen,false);
-            for (const id of fieldIds) {
-                if (typeof draft[id] === 'string') byId(id).value = draft[id];
-            }
-            jumpAttempted=deeperRepairCore&&draft.jumpAttempted===true;syncJumpNext();
-        }
+      get:()=>({...Object.fromEntries(fieldIds.map(id=>[id,byId(id).value])),jumpPassed,holePassed,preview:{...preview}}),
+      set:(draft,saved)=>{
+        const audited=saved.audit?.rounds||[];
+        jumpPassed=draft.jumpPassed===true||audited.some(round=>round.round==='第一轮'&&round.completed)
+          ||['repair-hole','result-screen'].includes(saved.screen);
+        holePassed=draft.holePassed===true||saved.screen==='result-screen';
+        for(const key of ['jump','hole'])if(Number.isFinite(draft.preview?.[key])&&draft.preview[key]>=-3&&draft.preview[key]<=8)preview[key]=draft.preview[key];
+        for(const id of fieldIds)if(typeof draft[id]==='string')byId(id).value=draft[id];
+        showScreen(saved.screen,false);
+      }
     },['jump-feedback','hole-feedback','hint-display']);
+    syncRepair();
 });
 </script>
 

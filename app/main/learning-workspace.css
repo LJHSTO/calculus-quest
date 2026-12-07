@@ -285,6 +285,14 @@ body:has(#learn-view.active) .mobile-browser-notice { display: none; }
 .workspace-guide-dialog h2 { font-size: 20px; margin-top: 0; }
 .workspace-guide-dialog ol { padding-left: 24px; line-height: 1.85; }
 .workspace-guide-dialog li + li { margin-top: 10px; }
+#workspace-deferred-review { margin-top: 10px; justify-self: start; }
+#deferred-review-dialog { width: min(520px, calc(100vw - 32px)); }
+.deferred-review-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+#deferred-review-items { list-style: none; padding: 0; margin: 0; }
+#deferred-review-items li { padding: 12px 0; border-top: 1px solid var(--cq-border); }
+#deferred-review-items li p { margin: 6px 0; }
+#deferred-review-items li div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#deferred-review-status:empty { display: none; }
 .workspace-guide-dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
 .operation-guide-overlay { position:fixed;inset:0;z-index:10000;pointer-events:none;color:#263445;font:15px/1.65 "Microsoft YaHei",sans-serif; }
 .operation-guide-overlay [data-guide-shade] { position:fixed;background:rgba(13,23,42,.62);pointer-events:auto; }
@@ -705,6 +713,22 @@ body:has(#learn-view.active) .mobile-browser-notice { display: none; }
 body:has([data-independent-check="true"]) #lesson-player iframe,
 body:has([data-independent-check="true"]) .multi-scene-slide-fullscreen-stage,
 body:has([data-independent-check="true"]) [data-knowledge-scene-stage] { display: none !important; }
+#lesson-player:has([data-quiz-check-host] [data-independent-check-panel]) .quiz-card,
+#lesson-player:has([data-quiz-check-host] [data-independent-check-panel]) .assessment-banner { display:none !important; }
+#lesson-player [data-quiz-check-host]:empty { display:none; }
+#lesson-player [data-quiz-check-host] {
+  width:min(100%, 680px);
+  margin:0 auto;
+}
+.core-next-choice {
+  width:min(560px,calc(100% - 28px));max-height:calc(100dvh - 28px);
+  padding:24px;border:1px solid var(--cq-border);border-radius:14px;
+  background:var(--cq-surface);color:var(--cq-ink);
+}
+.core-next-choice::backdrop { background:rgba(22,33,60,.48); }
+.core-next-choice h2 { margin:0 0 14px;font-size:22px; }
+.core-next-actions { display:flex;flex-wrap:wrap;gap:8px;margin-top:18px; }
+.core-next-actions button[hidden] { display:none!important; }
 body:has([data-independent-check="true"]) #learning-action-dock,
 body:has([data-independent-check="true"]) [data-knowledge-scene],
 body:has([data-independent-check="true"]) [role="tablist"]:not(.workspace-mobile-nav),

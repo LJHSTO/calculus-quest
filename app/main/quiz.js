@@ -460,9 +460,9 @@ function renderQuizPathNavigation(unit) {
   const nextUnit = nextId ? getUnit(nextId) : null;
   const nextLabel = nextUnit?.chapterId && nextUnit.chapterId !== unit.chapterId ? "进入下一章" : "下一节";
   const nextButton = pending
-    ? '<button class="button primary quiz-nav-btn guided-next" type="button" data-quiz-path-action="coach">下一步：选择学习内容</button>'
+    ? '<button class="button primary quiz-nav-btn guided-next" type="button" data-quiz-path-action="coach" data-quiz-review-next="选择下一步">选择下一步</button>'
     : nextId
-      ? `<button class="button primary quiz-nav-btn" type="button" data-unit="${escapeHtml(nextId)}">${nextLabel}</button>`
+      ? `<button class="button primary quiz-nav-btn" type="button" data-unit="${escapeHtml(nextId)}" data-quiz-review-next="${nextLabel}">${nextLabel}</button>`
       : !pathReady
         ? '<button class="button primary quiz-nav-btn" type="button" disabled>正在生成学习建议</button>'
         : '<button class="button primary quiz-nav-btn" type="button" disabled>当前路径已完成</button>';

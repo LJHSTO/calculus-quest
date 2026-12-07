@@ -186,7 +186,7 @@
   const originalScenes=Object.freeze({
     'GH-01-K01':{sceneType:'game',title:'反例挑战：两个点能定出一条规则吗',instruction:'在两组已有数据中分别找一个新输入，计算两个输出，并判断这些证据说明了什么。',completion:'完成两组反例比较与推理。',curiosity:'怎样用同一个式子构造更多与两个已知样本吻合的新规则？'},
     'GH-01-K02':{sceneType:'simulation',title:'坐标点与函数图像：拖动实验',instruction:'检验候选规则，定位图像上的点，再分别读出空心圈高度和实际点值。',completion:'完成三组目标点定位，比较附近图像与实际点值。',curiosity:'同一个横坐标下，为什么附近图像的空心点和另设的实心点可以不同？'},
-    'GH-01-K03':{sceneType:'game',title:'构造挑战：负值也上升，正值也下降',instruction:'先在横轴下方构造上升路段，再在横轴上方构造下降路段，并比较两种情形。',completion:'提交两次折线构造与一次概念判断。',curiosity:'能否让一条折线在横轴上方同时包含水平段和下降段？'},
+    'GH-01-K03':{sceneType:'game',title:'构造挑战：负值也上升，正值也下降',instruction:'先在横轴下方构造上升路段，再在横轴上方构造下降路段，并比较两种情形。',completion:'完成两次折线构造，并选出判断变化方向的理由。',curiosity:'能否让一条折线在横轴上方同时包含水平段和下降段？'},
     'GH-02-K01':{sceneType:'simulation',title:'从数表观察趋近：拖动实验',instruction:'从左右两侧分别选远、近两个位置，再提交输出的趋近值和单点取值改变后的判断。',completion:'比较四组真实取样，并判断趋近值与实际点值的关系。',curiosity:'若所有读数经过同样的放大和校准，趋近值会如何改变？'},
     'GH-02-K02':{sceneType:'simulation',title:'图像上的左右极限：拖动实验',instruction:'运行共同趋近、两侧不同和无界三种情形，读出左右趋势并作判断。',completion:'完成三种不同趋势的真实观测与分类。',curiosity:'两侧都越来越大时，为什么不能说存在共同有限极限？'},
     'GH-02-K03':{sceneType:'game',title:'判断挑战：只改点值能补上断口吗',instruction:'先诊断两侧不相同的断口，再尝试为两侧共同趋近的图像补上合适的点值。',completion:'提交断口诊断和单点修复两组方案。',curiosity:'如果允许修改一侧的规则，而不仅是目标点，会出现哪些新的修复机会？'}
@@ -320,6 +320,8 @@
     const scoped=records.filter(r=>r.value.sceneVersion===v.sceneVersion);
     if(v.sceneVersion===originalVersion){
       const required=point==='GH-02-K01'&&scoped.some(r=>splitTableStages.includes(r.value.completionStage))?splitTableStages:requiredOriginalStages[point],stages=new Map(),admitted=[];
+      const requireCorrect=point==='GH-01-K03';
+      const finishedStages=new Set();
       const observedModes=[];
       for(const item of scoped){
         const x=item.value;
@@ -329,16 +331,18 @@
         // mode on the same parameter values; a standalone judgment cannot pass.
         if(point==='GH-02-K02'&&!observedModes.some(r=>r.comparisonGroup===x.comparisonGroup
           &&['mode','a','epsilon','left_x','right_x','left_y','right_y'].every(key=>r.observed[key]===x.observed[key])))continue;
-        if(point!=='GH-02-K02'&&required.indexOf(x.completionStage)>0&&!stages.has(required[required.indexOf(x.completionStage)-1]))continue;
+        const previousStage=required[required.indexOf(x.completionStage)-1];
+        if(point!=='GH-02-K02'&&previousStage&&!finishedStages.has(previousStage))continue;
         stages.set(x.completionStage,x);admitted.push(item);
+        if(!requireCorrect||x.correct===true)finishedStages.add(x.completionStage);
       }
-      const completed=required.every(stage=>stages.has(stage)),correct=completed?[...stages.values()].every(x=>x.correct===true):null;
+      const completed=required.every(stage=>finishedStages.has(stage)),correct=completed?requireCorrect||[...stages.values()].every(x=>x.correct===true):null;
       const groups=new Set(scoped.filter(r=>r.value.kind==='observation').map(r=>r.value.comparisonGroup));
       const verifiedAttempt=v.kind==='attempt'&&stages.get(v.completionStage)===v;
-      return {...v,completed,correct,latestCorrect:verifiedAttempt?v.correct:null,verifiedAttempt,stageCount:stages.size,requiredCount:required.length,requiredStages:required,
+      return {...v,completed,correct,latestCorrect:verifiedAttempt?v.correct:null,verifiedAttempt,stageCount:finishedStages.size,requiredCount:required.length,requiredStages:required,
         comparisonCount:point==='GH-02-K02'?groups.size:Math.max(stages.size,v.comparisonCount||1),
         comparisonVerified:point==='GH-02-K02'?groups.size>=2:stages.size>=2||v.comparisonCount>=2,
-        reflectionEligible:point==='GH-02-K02'&&groups.size>=2&&!completed,records:scoped,completedStages:[...stages.keys()],
+        reflectionEligible:point==='GH-02-K02'&&groups.size>=2&&!completed,records:scoped,completedStages:[...finishedStages],
         stageAttempts:[...stages.values()],independentMastery:independentMastery(admitted)};
     }
     if(point==='GH-02-K02'){
@@ -348,6 +352,11 @@
     }
     return {...v,comparisonCount:v.comparisonCount||1,comparisonVerified:v.comparisonCount>1,
       latestCorrect:v.correct,verifiedAttempt:true,reflectionEligible:false,records:scoped};
+  }
+  function firstPassMastery(summary){
+    if(!summary?.completed||summary.correct!==true||summary.sceneVersion!==originalVersion)return false;
+    return summary.requiredStages.every(stage=>
+      summary.records.find(record=>record.value.kind==='attempt'&&record.value.completionStage===stage)?.value.correct===true);
   }
   function evidence(point,payload,scope){
     const task=definitions[point];
@@ -408,11 +417,19 @@
     if(observed.misconceptionCode==='average_equals_limit_trap')return '分别追踪左右两列读数。如果每次平均都相同，能据此说明两列各自趋向同一个数吗？';
     if(point==='GH-01-K01'&&observed.stageId==='reason:1')return '刚才选了一个新添的项。把两个旧输入放回去，这一项会保住原来的输出吗？';
     if(point==='GH-01-K02'&&observed.stageId==='core:verify')return '刚才选了几个巡检点。把同一横坐标的候选高度和路线高度并排，哪些点经得起核对？';
+    if(point==='GH-01-K03'){
+      if(observed.stageId==='reason:2')return '从左到右看一段折线，你会比较哪两个位置的高度？';
+      if(observed.stageId?.startsWith('construction:')&&observed.studentEndpointHeights?.length){
+        const below=observed.stageId==='construction:0';
+        const firstMismatch=observed.studentEndpointHeights.findIndex(height=>below?height>=0:height<=0);
+        if(firstMismatch>=0)return `看第 ${firstMismatch+1} 个端点。它的高度符合折线在横轴${below?'下':'上'}方的要求吗？`;
+      }
+    }
     if(point==='GH-02-K02'&&errorFocus==='concept'&&observed.mode!==1&&observed.mode!=='跳跃间断'&&observed.stageId!=='class:1')return '刚才给两列读数配了一个判断。分别沿着两列读到最后，它们是朝同一个数靠近、朝不同的数靠近，还是仍在往外走？';
     const input = observed.chosenNewInput ?? observed.values?.[0];
     const line = errorFocus === 'slip' ? substitutionCollisions[point] : perspectiveCollisions[point];
     return line?.replace('{input}', Number.isFinite(input) ? ' x = ' + input + ' ' : '同一个输入')
       || '把刚才的操作和提交结果并排看。你想先核对哪一步？';
   }
-  return Object.freeze({validStage,reasonIndex,independentMastery,perspectiveCollision,originalErrorFocus,version,observationScope,attemptScope,definitions,verifyObservation,verifyAttempt,originalVersion,legacyOriginalVersion,originalScenes,requiredOriginalStages,verifyOriginalEvent,summarizeOriginal});
+  return Object.freeze({validStage,reasonIndex,independentMastery,firstPassMastery,perspectiveCollision,originalErrorFocus,version,observationScope,attemptScope,definitions,verifyObservation,verifyAttempt,originalVersion,legacyOriginalVersion,originalScenes,requiredOriginalStages,verifyOriginalEvent,summarizeOriginal});
 });

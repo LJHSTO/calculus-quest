@@ -384,6 +384,7 @@ async function completeAndAdvanceCurrentUnit(event) {
     await window.KnowledgeAssistant.resumeIndependentCheck?.();
     return false;
   }
+  if(unit.type==='quiz'&&window.TaskSupport?.canLeaveUnit('next-learning-unit')===false)return false;
   if((globalThis.StudyEntry&&(unit.type==='knowledge'||unit.assessmentPhase==='formative'))||typeof requiredFormativeAfter==='function'&&requiredFormativeAfter(unit.id)){
     const path=ensureAgenticPath();path.pendingPlan=null;path.pendingAt='';state.pendingKnowledgeTransition=null;
   }
@@ -411,7 +412,7 @@ async function completeAndAdvanceCurrentUnit(event) {
 
   // A blocked transition must not first mark the task complete or unlock the
   // next assessment. Let the help surface display the exact available choice.
-  if(window.TaskSupport&&!window.TaskSupport.canLeaveUnit('next-learning-unit'))return false;
+  if(unit.type!=='quiz'&&window.TaskSupport?.canLeaveUnit('next-learning-unit')===false)return false;
 
   if (unit.type === "knowledge" && !selectedKnowledgeSceneType(unit)) {
     addLog("请先选择一个互动场景，再完成本节。");
@@ -461,7 +462,23 @@ async function completeAndAdvanceCurrentUnit(event) {
 
     const formative = typeof requiredFormativeAfter === 'function' ? requiredFormativeAfter(unit.id) : null;
     if (formative) {
+      const selection=await window.CoreLearningActivity?.chooseNext(unit);
+      if(getUnit()?.id!==unit.id)return false;
+      if(selection?.choice==='cancel')return true;
+      if(selection?.choice==='challenge')return window.CoreLearningActivity.openExtension(unit);
       if (completeCurrentUnit() === false) return false;
+      if(selection?.choice==='continue'){
+        const target=agenticNextMainUnitAfter(formative.id);
+        const path=ensureAgenticPath();
+        state.knowledgeTransitionChoices[unit.id]={choice:'continue',knowledgeUnitId:unit.id,formativeUnitId:formative.id,
+          targetUnitId:target?.id||'',chosenAt:selection.receipt.at,source:'verified_core_mastery',receipt:selection.receipt};
+        path.skipped[formative.id]=true;
+        if(target)agenticUnlockUnit(target.id,'verified_core_mastery');
+        saveState();
+        const opened=target?await agenticOpenUnit(target.id,{source:'verified_core_mastery'}):false;
+        await syncLearningSnapshot('verified_core_mastery');
+        return opened;
+      }
       agenticUnlockUnit(formative.id, 'study_linear_progress');
       return await agenticOpenUnit(formative.id, {source:'completion'}) === true;
     }

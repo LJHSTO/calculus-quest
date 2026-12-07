@@ -1,6 +1,6 @@
 (function (global) {
   'use strict';
-  let budget = null, runId = null, receivedAt = 0, reminder = null, notice = null;
+  let budget = null, runId = null, formal = false, receivedAt = 0, reminder = null, notice = null;
   const warned = new Set(), reminded = new Set();
   const elapsedNow = () => {
     if (!budget) return 0;
@@ -9,6 +9,17 @@
     return budget.enforce ? Math.min(budget.maximumSeconds, elapsed) : elapsed;
   };
   const closed = () => Boolean(budget?.enforce && !budget.completed && elapsedNow() >= budget.maximumSeconds);
+  const reminderKey = () => `cq:first-session-reserve:${runId}`;
+  function dismissed() {
+    try { return reminded.has(runId) || localStorage.getItem(reminderKey()) === 'dismissed'; }
+    catch { return reminded.has(runId); }
+  }
+  function quietLearningView() {
+    if (document.hidden || document.querySelector('dialog[open], [data-independent-check=true]')) return false;
+    if (global.KnowledgeAssistant?.pendingIndependentCheck?.() || global.OperationGuide?.active) return false;
+    const unit = typeof getUnit === 'function' ? getUnit() : null;
+    return typeof currentView !== 'undefined' && currentView === 'learn' && unit?.type === 'knowledge';
+  }
   function explain(expired = false) {
     notice?.remove(); notice = document.createElement('dialog'); notice.className = 'first-session-budget-dialog';
     const title = document.createElement('h2'); title.textContent = expired ? '本次学习时间已到' : '本次学习的时间安排';
@@ -22,21 +33,28 @@
   }
   function paint() {
     if (!budget) return;
-    if (budget.completed || closed()) { reminder?.remove(); reminder = null; }
     if (closed() && !warned.has(runId)) { warned.add(runId); global.dispatchEvent(new CustomEvent('cq:first-session-closed', { detail: { runId } })); explain(true); }
-    if (!budget.completed && !closed() && elapsedNow() >= budget.posttestReserveFromSeconds && !reminded.has(runId)) {
-      reminded.add(runId);reminder = document.createElement('section');reminder.className = 'first-session-budget-reminder';
-      const text = document.createElement('p');text.setAttribute('role','status');text.textContent = '请留出约 20 分钟完成最后的小测、回顾和问卷。如果还在做前面的任务，可以找现场研究人员一起安排。';
-      const dismiss = document.createElement('button');dismiss.type = 'button';dismiss.textContent = '知道了';dismiss.onclick = () => { reminder?.remove(); reminder = null; };
-      reminder.append(text,dismiss);document.body.append(reminder);
-    }
+    const shouldRemind=formal&&!budget.completed&&!closed()&&elapsedNow()>=budget.posttestReserveFromSeconds&&!dismissed()
+      && !(typeof state!=='undefined'&&state.submittedQuizzes?.includes('V14-C1-post'));
+    if (!shouldRemind || !quietLearningView()) { reminder?.remove(); reminder = null; return; }
+    if (reminder) return;
+    reminder = document.createElement('section');reminder.className = 'first-session-budget-reminder';
+    const text = document.createElement('p');text.setAttribute('role','status');text.textContent = '现场学习还要完成后测、回顾和问卷。请预留约 20 分钟，可找现场研究人员安排。';
+    const dismiss = document.createElement('button');dismiss.type = 'button';dismiss.textContent = '知道了';dismiss.onclick = () => {
+      reminded.add(runId);
+      try { localStorage.setItem(reminderKey(),'dismissed'); } catch {}
+      reminder?.remove(); reminder = null;
+    };
+    reminder.append(text,dismiss);document.body.append(reminder);
   }
   function update(run) {
     const inFollowup=run?.regulationActive||['retention','transfer','regulation','followup','answers'].includes(run?.rehearsalDestination);
     if (runId !== run?.id||inFollowup) { notice?.close(); notice?.remove(); notice = null; reminder?.remove(); reminder = null; }
-    runId = run?.id || null; budget = inFollowup?null:run?.firstSessionClock || null; receivedAt = performance.now(); paint();
+    runId = run?.id || null; formal = run?.mode === 'formal';
+    budget = inFollowup?null:run?.firstSessionClock || null; receivedAt = performance.now(); paint();
   }
   global.FirstSessionBudget = Object.freeze({ update, get closed() { return closed(); } });
-  global.addEventListener('cq:proactive-state', event => { if (!event.detail?.signedIn) update(null); });
+  global.addEventListener('cq:proactive-state', event => { if (!event.detail?.signedIn) update(null); else paint(); });
+  global.addEventListener('cq:lesson-rendered',paint);
   setInterval(paint, 1000);
 })(window);

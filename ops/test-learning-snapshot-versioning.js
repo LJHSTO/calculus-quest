@@ -364,6 +364,7 @@ async function main() {
       env: {
         ...process.env,
         DB_PATH: dbPath,
+        LOCAL_REVIEW_MODE: "false",
         HOST: "127.0.0.1",
         LLM_PROVIDER: "mock",
         NODE_ENV: "development", ADMIN_TOKEN:"synthetic-snapshot-admin"

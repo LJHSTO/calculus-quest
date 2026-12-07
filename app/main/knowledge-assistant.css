@@ -4727,7 +4727,13 @@ body[data-zhidi-visible="true"] #learn-view.active {background:#f4f6f8;}
   font-size: 14px;
   line-height: 21px;
 }
-#learn-view .zhidi-panel-footer .zhidi-task-composer button { min-height: 34px; padding: 3px 9px; margin: 0; }
+#learn-view .zhidi-panel-footer .zhidi-task-composer button {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 3px 9px;
+  margin: 0;
+  white-space: nowrap;
+}
 #learn-view .zhidi-footer-actions, #learn-view .zhidi-probe-options {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);

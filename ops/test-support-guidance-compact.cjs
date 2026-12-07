@@ -17,7 +17,16 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
     await page.addStyleTag({path:path.resolve(__dirname,'../app/main/learning-workspace.css')});
     await page.evaluate(()=>{
       window.commands=[];
-      window.KnowledgeAssistant={refreshSupportSurface(){if(window.fixture)document.querySelector('#support').replaceChildren(SupportCycleUI.render(window.fixture));},supportCycleRequest(command){commands.push(command);return Promise.resolve();}};
+      window.KnowledgeAssistant={
+        refreshSupportSurface(){
+          const next=window.fixture;
+          if(!next)return;
+          const content=SupportCycleUI.render(next),footer=document.createElement('footer');
+          SupportCycleUI.cycleFooter(next,next.supportCycle,null,content,footer);
+          document.querySelector('#support').replaceChildren(content,footer);
+        },
+        supportCycleRequest(command){commands.push(command);return Promise.resolve();}
+      };
       window.drawCycle=next=>{window.fixture=next;KnowledgeAssistant.refreshSupportSurface();};
       window.drawDirect=(a,state)=>{window.fixture=null;const node=SupportCycleUI.renderActivity(a,state,command=>commands.push(command));document.querySelector('#support').replaceChildren(...(node?[node]:[]));};
     });
@@ -32,7 +41,7 @@ const descriptor=level=>activities.create({scope,sceneType,plan:{primaryGoal:'co
     assert.equal(await page.locator('.support-activity button').count(),0);
     assert.equal(await page.locator('details:has(> .support-activity)').count(),0,'read-only steps visible directly in help');
     assert.equal(await page.getByRole('button',{name:'先看文字说明',exact:true}).count(),0);
-    assert.equal(await page.getByRole('button',{name:'这步还是不太懂，再拆细一点',exact:true}).count(),1,'D6 remains available');
+    assert.equal(await page.getByRole('button',{name:'再拆细一点',exact:true}).count(),1,'D6 remains available');
     assert.equal(await page.getByRole('button',{name:'用一道题独立检验',exact:true}).count(),1);
     assert.equal(await page.evaluate(()=>commands.length),0,'rendering/reading instructions does not synthesize activity events');
 

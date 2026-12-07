@@ -11,6 +11,8 @@ const sizes = [[1440,900], [1280,800], [390,844]];
 const button = (host,name) => host.getByRole('button',{name,exact:true});
 const hosts = '.task-support-panel:visible,.learning-support-surface:visible';
 const failures = [];
+const followupQuestion = label => label.includes('例子') ? '请举一个同类例子，说明这一步该怎样判断。'
+  : '请把刚才的提示拆成更小的步骤，告诉我先核对什么。';
 let liveReplies=0;
 async function screenshot(page,name){
   if(!process.env.ZHIDI_QA_OUTPUT)return;
@@ -119,14 +121,19 @@ async function turn(page,host,control,question,action,expectedLevel) {
   const cycle=['report','feedback'].includes(action),endpoint=cycle?'/support-cycle':'/assistant/ask';
   const matches=req=>req.method()==='POST'&&req.url().endsWith(endpoint)&&(!cycle||req.postDataJSON()?.action===action);
   const routePattern='**/api/learning'+endpoint;
-  let release, count=0;const gate=new Promise(resolve=>{release=resolve;});
-  const intercept=async route=>{if(matches(route.request())){count++;await gate;}await route.continue();};
+  let release, count=0, cleaningUp=false;const gate=new Promise(resolve=>{release=resolve;});
+  const intercept=async route=>{
+    if(matches(route.request())){count++;await gate;}
+    try{await route.continue();}catch(error){if(!cleaningUp)throw error;}
+  };
   await page.route(routePattern,intercept);
   try{
     const response=page.waitForResponse(r=>matches(r.request()),{timeout:65000});
     const request=page.waitForRequest(matches);
+    response.catch(()=>{});
+    request.catch(()=>{});
     await control.click();const sent=(await request).postDataJSON();assert.equal(cycle?sent.note:sent.question,question);
-    const mine=host.locator('.task-student-message:visible,.knowledge-message.user:visible').filter({hasText:question}).last();
+    const mine=host.locator('.task-student-message:visible,.knowledge-message.user:visible').filter({hasText:question.slice(-10)}).last();
     await visibleStart(mine);
     const pending=host.locator('[role=status]:visible,.knowledge-message.assistant:visible').filter({hasText:/正在|准备回复/}).last();await pending.waitFor();
     const pageTop=await page.evaluate(()=>scrollY);
@@ -135,6 +142,7 @@ async function turn(page,host,control,question,action,expectedLevel) {
     assert.equal(count,1,'one activation makes one teaching request');
     const answer=cycle?host.locator('.support-goal-message:not(.support-inquiry) [data-support-body]:visible'):host.locator('.task-conversation-reply[data-latest-reply] > [role=note]:visible,.knowledge-message.assistant[data-latest-reply]:visible').last();
     await visibleStart(mine);await visibleStart(answer);
+    if(cycle)assert.equal((await mine.innerText()).trim(),question);
     const text=await answer.innerText();assert.ok(text.trim().length>=10);
     const info=await page.evaluate(cycle=>{
       const s=KnowledgeAssistant.designSpaceSnapshot();
@@ -167,7 +175,7 @@ async function turn(page,host,control,question,action,expectedLevel) {
     console.log(JSON.stringify({question,placement:await host.getAttribute('data-placement')||'chat',action,...info}));
     await screenshot(page,`reply-${page.viewportSize().width}-${await host.getAttribute('data-placement')||'chat'}`);
     return info;
-  }finally{release();await page.unroute(routePattern,intercept);}
+  }finally{cleaningUp=true;release();await page.unroute(routePattern,intercept);}
 }
 
 async function askCase(browser,placement,preset,follow,measure){
@@ -181,7 +189,7 @@ async function askCase(browser,placement,preset,follow,measure){
     const opening=preset==='opening';await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
     const control=opening?host.locator('.task-opening-questions button').first():button(host,preset);
     const text=await control.innerText();await turn(page,host,control,text,'report',opening?'L2':preset.includes('例子')?'L5':preset.includes('步骤')?'L3':'L2');
-    await turn(page,host,button(host,follow),follow,'feedback',follow.includes('例子')?'L5':'L3');
+    await turn(page,host,button(host,follow),followupQuestion(follow),'feedback',follow.includes('例子')?'L5':'L3');
     const prior=host.locator('.support-earlier-rounds');await prior.locator('summary').click();
     assert((await prior.innerText()).includes(text));await prior.locator('summary').click();
     assert.equal(await host.locator('[data-support-choice=followup]').count(),0);
@@ -214,7 +222,7 @@ async function cueCase(browser,placement){
     const host=await coreIntervention(page,'cue',placement);await geometry(page,host,false);
     await page.setViewportSize(placement==='inline'?{width:390,height:844}:{width:1280,height:800});await host.waitFor();
     const label=placement==='inline'?'再拆细一点':'看同类例子';
-    const {reply}=await turn(page,host,button(host,label),label,'ask',placement==='inline'?'L3':'L5');
+    const {reply}=await turn(page,host,button(host,label),followupQuestion(label),'ask',placement==='inline'?'L3':'L5');
     if(placement==='sidebar'){
       // The learner already tried input 2. Repeating the expression for that input is not a separate example.
       const exampleText=reply.split(/回到(?:你|本|这|原|当前|课件)/)[0];
@@ -227,7 +235,7 @@ async function cueCase(browser,placement){
     assert.equal(await button(host,label).count(),0,'D6 budget survives the transition from offered to accepted');
   }finally{await page.close();}
 }
-async function quizCase(browser,placement,authority,legacy=false,fromInvitation=false){
+async function quizCase(browser,placement,authority,legacy=false,fromInvitation=false,defer=false){
   const page=await learner(browser,placement,authority,'GH-01-K02');
   try{
     // Enter the target assessment in the local rehearsal; submission, intervention and chat use the real APIs.
@@ -254,6 +262,65 @@ async function quizCase(browser,placement,authority,legacy=false,fromInvitation=
     if(legacy)assert.equal(offer.assistantPrompt,undefined);
     const notice=page.locator('#workspace-support-notice:visible');
     await host.or(notice).first().waitFor();if(!await host.isVisible())await notice.click();
+    if(authority==='cue'&&placement==='inline'){
+      await button(host,'回课件练习').click();
+      await page.waitForFunction(()=>getUnit()?.id==='GH-01-K02');
+      await page.evaluate(()=>syncLearningSnapshot('quiz_return_to_courseware_test'));
+      await page.locator('#learning-action-dock [data-learning-primary-action]').click();
+      await page.waitForFunction(id=>KnowledgeAssistant.designSpaceSnapshot().offer?.decisionId===id,offer.decisionId);
+      await host.waitFor();
+    }
+    if(defer){
+      const next=page.locator('#learning-action-dock [data-learning-primary-action]');
+      await button(host,'先收起 ▾').click();
+      await host.waitFor({state:'hidden'});
+      assert.equal(await next.innerText(),'先回应本题复盘');
+      await next.click();
+      await host.waitFor();
+      assert.equal(await page.evaluate(()=>getUnit().id),unit);
+      const isPostpone=request=>request.url().endsWith('/resolution')&&request.postDataJSON()?.resolution==='snoozed';
+      let release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      const routePattern='**/api/learning/proactive/*/resolution';
+      const intercept=async route=>{
+        if(isPostpone(route.request()))await gate;
+        await route.continue();
+      };
+      await page.route(routePattern,intercept);
+      try{
+        const resolution=page.waitForResponse(r=>isPostpone(r.request()));
+        await button(host,'加入待复盘').click();
+        await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().busy);
+        assert.equal(await next.innerText(),'先回应本题复盘');
+        assert.equal(await page.evaluate(()=>getUnit().id),unit);
+        release();
+        const receipt=await resolution;
+        assert.equal(receipt.status(),200);
+        assert.equal((await receipt.json()).data.deferredReviews[0].questionId,offer.questionId);
+      }finally{release();await page.unroute(routePattern,intercept);}
+      await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().offer);
+      await next.click();
+      await page.waitForFunction(()=>getUnit()?.id==='GH-01-K03');
+      await page.evaluate(()=>syncLearningSnapshot('quiz_deferred_test'));
+      await page.reload();
+      const entry=page.locator('#workspace-deferred-review');
+      await entry.waitFor({state:'attached'});
+      await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().deferredReviews.length===1);
+      if(!await entry.isVisible())await page.locator('#lesson-rail-toggle').click();
+      await entry.click();
+      const queue=page.locator('#deferred-review-dialog');
+      await button(queue,'打开原题').click();
+      await page.waitForFunction(questionId=>document.activeElement?.dataset.question===questionId,offer.questionId);
+      assert.equal(await page.evaluate(()=>getUnit().id),unit);
+      if(!await entry.isVisible())await page.locator('#lesson-rail-toggle').click();
+      await entry.click();
+      await button(queue,'标为已复盘').click();
+      await queue.getByText('待复盘清单已清空。').waitFor();
+      await page.reload();
+      await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().loaded);
+      assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().deferredReviews.length),0);
+      return;
+    }
     await geometry(page,host,authority==='ask');
     if(fromInvitation)await host.getByText('为什么现在提醒？ · 换个问题问',{exact:true}).click();
     else if(authority==='ask')await button(host,'请知点点拨一下').click();
@@ -262,12 +329,20 @@ async function quizCase(browser,placement,authority,legacy=false,fromInvitation=
     await turn(page,host,option,question,'ask');
     assert.equal(await host.locator('.knowledge-proactive-reply-options button:visible').count(),0);
     assert.equal(await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().replyQuestionId),offer.questionId);
+    if(placement==='inline'){
+      const next=page.locator('#learning-action-dock [data-learning-primary-action]');
+      assert.equal(await next.innerText(),'先结束本题复盘');
+      await button(host,'结束本轮帮助').click();
+      await page.waitForFunction(()=>!TaskSupport.quizReviewBlock());
+      await next.click();
+      await page.waitForFunction(()=>getUnit()?.id==='GH-01-K03');
+    }
   }finally{await page.close();}
 }
 async function invitationControls(browser){
   for(const [name,expected,placement] of [
     ['我先自己试','student_declined','sidebar'],
-    ['稍后再看','inquiry_postponed','inline'],
+    ['加入待复盘','inquiry_postponed','inline'],
     ['本节免打扰','student_or_protocol_disabled','inline']
   ]){
     const page=await learner(browser,placement,'ask');
@@ -288,7 +363,7 @@ async function invitationControls(browser){
       if(expected==='student_declined')assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),90000);
       if(expected==='inquiry_postponed'){
         assert.equal(Date.parse(after.blockedUntil)-Date.parse(after.responseAt),180000);
-        await page.getByText('这一步先不主动提醒；需要时随时可点知点。',{exact:true}).filter({visible:true}).first().waitFor();
+        await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().deferredReviews[0]?.unitId==='GH-01-K01');
       }
       if(expected==='student_or_protocol_disabled')await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().muted);
       if(expected!=='student_declined'){
@@ -303,20 +378,299 @@ async function invitationControls(browser){
   }
 }
 
+async function coreRecoveryCase(browser){
+  const page=await learner(browser,'inline','ask');
+  try{
+    const host=await coreIntervention(page,'ask','inline',['4']);
+    const before=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
+    await button(host,'我先自己试').click();
+    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle?.closeReason==='student_declined');
+    const declined=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
+    await page.waitForFunction(previous=>{
+      const cycle=KnowledgeAssistant.designSpaceSnapshot().supportCycle;
+      return cycle?.id!==previous&&cycle?.status==='awaiting_confirmation'&&cycle.inquiry.recovery==='same_attempt_pause';
+    },before.id,{timeout:65000});
+    const recovery=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
+    assert.equal(recovery.stageId,before.stageId);
+    assert.equal(recovery.inquiry.stage.attemptId,before.inquiry.stage.attemptId);
+    assert(Date.parse(recovery.createdAt)<Date.parse(declined.blockedUntil),'persistent difficulty can bypass the ordinary interval');
+    await button(host,'请知点点拨一下').click();
+    await host.locator('.support-goal-message:not(.support-inquiry)').waitFor();
+  }finally{await page.close();}
+}
+
+async function coreHelpByLesson(browser){
+  // GH-01-K01 and GH-02-K02 are covered by coreRecoveryCase and sideCoachReturn.
+  const cases=[
+    ['GH-01-K02','height:0',async frame=>{
+      await frame.locator('#coordinate-rule-a').fill('5');
+      await frame.locator('#coordinate-rule-b').fill('6');
+      for(const value of ['4','6']){
+        await frame.locator('#height-answer').fill(value);
+        await frame.locator('#height-task button[type=submit]').click();
+      }
+    }],
+    ['GH-01-K03','construction:0',async frame=>{
+      for(const [i,value] of ['-3','-5','-4'].entries())await frame.locator(`#construction-height-${i}`).fill(value);
+      const submit=frame.locator('button[onclick="checkConstruction()"]');
+      await submit.click();
+      await frame.locator('#construction-height-1').fill('-6');
+      await submit.click();
+    }],
+    ['GH-02-K01','trend',async frame=>{
+      for(const value of ['1.9','1.2','2.8','2.1'])await frame.locator('#x-position-slider').fill(value);
+      for(const value of ['3','5']){
+        await frame.locator('#prediction-input').fill(value);
+        await frame.locator('#prediction-panel button[type=submit]').click();
+      }
+    }],
+    ['GH-02-K03','repair_decision',async frame=>{
+      await frame.locator('#jump-left').fill('-1');
+      await frame.locator('#jump-right').fill('4');
+      await frame.locator('#jump-choice').selectOption('can');
+      const submit=button(frame,'提交判断');
+      await submit.click();
+      await frame.locator('#jump-right').fill('3');
+      await submit.click();
+    }]
+  ];
+  for(const [point,stage,mistake] of cases){
+    const page=await learner(browser,'inline','ask',point);
+    try{
+      await page.evaluate(()=>LearningWorkspace.openCore());
+      const frame=page.frameLocator('[data-original-core-task] iframe[data-interaction-ready=true]');
+      if(point==='GH-02-K03'){
+        await frame.locator('#jump-left').waitFor();
+        await screenshot(page,'continuity-repair-lab');
+      }
+      await mistake(frame);
+      const invite=page.locator('.support-inquiry:visible');
+      await invite.waitFor({timeout:35000});
+      const cycle=await page.evaluate(()=>KnowledgeAssistant.designSpaceSnapshot().supportCycle);
+      assert.equal(cycle.scope,point);
+      assert.equal(cycle.inquiry.stage?.stageId,stage);
+      await button(invite,'请知点点拨一下').click();
+      await page.locator('.support-goal-message:not(.support-inquiry):visible').waitFor();
+      console.log('PASS verified difficulty and help',point,stage);
+    }finally{await page.close();}
+  }
+}
+
+async function quizCheckRestore(browser){
+  const page=await learner(browser,'sidebar','cue','GH-02-K01');
+  try{
+    const unit='GH-02-K01-formative';
+    await page.evaluate(async id=>{
+      ensureAgenticPath().pendingPlan=null;agenticUnlockUnit(id,'review_restore_fixture');
+      selectUnit(id);await syncLearningSnapshot('review_restore_fixture');
+    },unit);
+    const bank=require('../lib/assessments/functions-limits-registry');
+    for(const q of bank.formative(3,bank.version)){
+      const wrong=q.options.find(o=>!q.answer.includes(o.value));
+      await page.locator(`.question-card[data-question="${q.id}"] input[value="${wrong.value}"]`).check();
+    }
+    await page.locator('[data-submit-quiz]:visible').click();
+    await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().offer?.questionId);
+    const host=page.locator(hosts),notice=page.locator('#workspace-support-notice:visible');
+    await host.or(notice).first().waitFor();if(!await host.isVisible())await notice.click();
+    await button(host,'用一道题独立检验').click();
+    const check=page.locator('[data-quiz-check-host] [data-proactive-check-id]');
+    await check.waitFor();
+    const checkId=await check.getAttribute('data-proactive-check-id');
+    assert.equal(await page.locator('.quiz-card').isVisible(),false);
+    await check.getByRole('radio').last().click();
+    await page.evaluate(()=>syncLearningSnapshot('verify_quiz_check_reload'));
+    const cdp=await page.context().newCDPSession(page);
+    await cdp.send('Page.reload',{ignoreCache:true});
+    await page.waitForFunction(id=>window.KnowledgeAssistant?.pendingIndependentCheck()?.checkId===id,checkId);
+    await check.waitFor();
+    assert.equal(await check.getAttribute('data-proactive-check-id'),checkId);
+    assert.equal(await check.getByRole('radio').last().getAttribute('aria-checked'),'true');
+    assert.equal(await page.locator('.quiz-card').isVisible(),false);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await page.evaluate(()=>ThreeArmStudyUI.openReview());
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await screenshot(page,'quiz-check-hard-reload');
+    const saved=page.waitForResponse(r=>r.url().endsWith('/api/learning/proactive/check')&&r.request().postDataJSON()?.checkId===checkId);
+    await button(check,'提交检查').click();
+    const receipt=await saved,submission=receipt.request().postDataJSON();
+    assert.equal(receipt.status(),200);
+    const result=await receipt.json();
+    assert.equal(result.checkResult.status,'incorrect');
+    await page.waitForFunction(()=>!KnowledgeAssistant.pendingIndependentCheck());
+    await page.locator('.quiz-card').waitFor();
+    const late=await page.evaluate(body=>fetch('api/learning/proactive/check',{method:'POST',
+      headers:{Authorization:`Bearer ${state.authToken}`,'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()),submission);
+    assert.equal(late.ok,true);
+    const feedback=page.locator('[data-check-result="incorrect"]:visible');
+    const helpEntry=page.locator('#workspace-support-notice:visible,#workspace-tools-toggle[aria-expanded=false]:visible');
+    await feedback.or(helpEntry).first().waitFor();
+    if(!await feedback.isVisible())await helpEntry.first().click();
+    await button(feedback,'回课件练习').click();
+    await page.waitForFunction(()=>getUnit()?.id==='GH-02-K01'&&state.returnToQuiz?.unitId==='GH-02-K01-formative');
+    await page.locator('#learning-action-dock [data-learning-primary-action]').click();
+    await page.waitForFunction(()=>getUnit()?.id==='GH-02-K01-formative');
+    await page.evaluate(()=>ThreeArmStudyUI.openReview());
+    await page.getByRole('dialog',{name:'学习回顾'}).waitFor();
+  }finally{await page.close();}
+}
+
+async function sideCoachReturn(browser){
+  const page=await learner(browser,'inline','ask','GH-02-K02');
+  try{
+    await page.evaluate(()=>LearningWorkspace.openCore());
+    const frame=page.frameLocator('[data-original-core-task] iframe');
+    const details=frame.locator('#core-side-options');
+    await details.locator('summary').click();
+    await frame.locator('#approach_speed-slider').fill('3');
+    await frame.locator('#epsilon-slider').fill('0.05');
+    await details.locator('summary').click();
+    const start=frame.locator('#mainBtn'),submit=frame.locator('#core-side-classification button[type=submit]');
+    await start.click();
+    await frame.locator('#core-side-judgment').selectOption('different');
+    await frame.locator('#side-basis').selectOption('each');
+    await submit.click();
+    const host=page.locator(hosts);
+    await button(host,'请知点点拨一下').click();
+    const reply=host.locator('.support-goal-message:not(.support-inquiry)');
+    assert.match(await reply.innerText(),/调整观察参数.*靠近距离.*0\.10 和 0\.05.*启动/s);
+    await frame.locator('.preset-btn').filter({hasText:'情形 B'}).click();
+    await button(host,'打开靠近距离').click();
+    const range=frame.locator('#epsilon-slider');
+    await range.waitFor();
+    assert.match(await frame.locator('.preset-btn.active').innerText(),/情形 A/);
+    assert.equal(await range.evaluate(n=>n===document.activeElement),true);
+    await range.fill('0.1');await start.click();
+    await frame.locator('#core-side-classification').waitFor();
+    assert.equal(await frame.locator('#core-side-judgment').inputValue(),'different');
+    assert.equal(await frame.locator('#side-basis').inputValue(),'each');
+    assert.equal(await frame.locator('#side-recent-readings tbody tr').count(),2);
+    await frame.locator('#core-side-judgment').selectOption('same');await submit.click();
+    await button(frame,'继续情形 B').click();
+    assert.match(await frame.locator('.preset-btn.active').innerText(),/情形 B/);
+    await screenshot(page,'side-case-after-guidance');
+  }finally{await page.close();}
+}
+
+async function quizCoursewareReturn(browser,point){
+  const unit=point+'-formative',side=point==='GH-02-K02';
+  const page=await learner(browser,'inline','cue',point);
+  try{
+    await require('./test-three-arm-browser').nativeLesson(page,point,'A',{openQuiz:false});
+    const frame=page.frameLocator('[data-original-core-task] iframe');
+    if(side)await frame.getByRole('button',{name:/^情形 A/}).click();
+    // This rehearsal opens a lesson in isolation, so prepare its assessment
+    // directly after completing the real courseware.
+    await page.evaluate(async id=>{
+      ensureAgenticPath().pendingPlan=null;agenticUnlockUnit(id,'side_quiz_return_test');
+      selectUnit(id);await syncLearningSnapshot('side_quiz_return_test');
+    },unit);
+    const bank=require('../lib/assessments/functions-limits-registry');
+    const [correctItem,reviewItem]=bank.formative(side?4:5,bank.version);
+    const wrong=reviewItem.options.find(o=>!reviewItem.answer.includes(o.value));
+    const answer=(question,value)=>page.locator(`.question-card[data-question="${question.id}"] input[value="${value}"]`);
+    await answer(correctItem,correctItem.answer[0]).check();
+    await answer(reviewItem,wrong.value).check();
+    await page.locator('[data-submit-quiz]:visible').click();
+    const offer=await page.waitForFunction(id=>{
+      const current=KnowledgeAssistant.designSpaceSnapshot().offer;
+      return current?.questionId===id&&current;
+    },reviewItem.id).then(handle=>handle.jsonValue());
+    const host=page.locator(hosts);
+    await button(host,'回课件练习').click();
+    if(side){
+      await frame.locator('.preset-btn.active').filter({hasText:'情形 C'}).waitFor();
+      await frame.getByRole('button',{name:/^情形 B/}).click();
+      await frame.locator('#mainBtn').click();
+      await frame.locator('#core-side-classification').waitFor();
+      assert.equal(await frame.locator('#core-side-judgment').inputValue(),'different');
+      assert.equal(await frame.locator('#side-basis').inputValue(),'each');
+    }else{
+      await frame.locator('#repair-jump.active input#jump-left:focus').waitFor();
+      assert.equal(await frame.locator('#jump-left').inputValue(),'-1');
+      assert.equal(await frame.locator('#jump-right').inputValue(),'4');
+      assert.equal(await frame.locator('#jump-choice').inputValue(),'cannot');
+    }
+    assert.equal(await page.evaluate(()=>CoreLearningActivity.originalResult(getUnit()).stageCount),side?3:2);
+    await page.evaluate(()=>syncLearningSnapshot('quiz_courseware_return_test'));
+    await page.reload();
+    await page.waitForFunction(({point,unit})=>getUnit()?.id===point&&state.returnToQuiz?.unitId===unit,{point,unit});
+    await page.locator('#learning-action-dock [data-learning-primary-action]').click();
+    await page.waitForFunction(({unit,decisionId})=>getUnit()?.id===unit&&KnowledgeAssistant.designSpaceSnapshot().offer?.decisionId===decisionId,{unit,decisionId:offer.decisionId});
+    assert.equal(await answer(correctItem,correctItem.answer[0]).isChecked(),true);
+    assert.equal(await answer(reviewItem,wrong.value).isChecked(),true);
+  }finally{await page.close();}
+}
+
 async function manualCase(browser){
-  const page=await learner(browser,'sidebar','cue');
+  const page=await learner(browser,'sidebar','cue','GH-01-K02');
   try{
     await page.evaluate(()=>KnowledgeAssistant.open({focus:false}));
     const host=page.locator('.knowledge-assistant-panel:visible'),start=host.locator('[data-knowledge-quick] button').first();
-    await turn(page,host,start,await start.innerText(),'ask');
+    assert.match(await start.innerText(),/横坐标和纵坐标/);
+    const {reply}=await turn(page,host,start,await start.innerText(),'ask');
+    assert.match(reply,/横坐标.{0,28}输入/);
+    assert.match(reply,/纵坐标.{0,28}输出/);
     const rephrase=host.locator('[data-assistant-intent=rephrase]').last();
     if(!await rephrase.count()){
       const typed='为什么同一个输入只能有一个输出？';await host.locator('[data-knowledge-input]').fill(typed);await turn(page,host,host.locator('[data-knowledge-send]'),typed,'ask');
     }
-    await turn(page,host,rephrase,'请换一种方式解释刚才这部分，尽量更直观一些。','ask');
+    const rewritten=await turn(page,host,rephrase,'请换一种方式解释刚才这部分，尽量更直观一些。','ask');
+    assert.match(rewritten.reply,/输入.+输出/);
     const self=host.locator('[data-assistant-intent=self_check]').last();await self.click();assert.equal(await host.locator('[data-knowledge-input]').inputValue(),'我理解为：');
     await turn(page,host,host.locator('[data-assistant-intent=practice]').last(),'请围绕刚才的内容出一道小题，先不要给答案。','ask');
     assert.equal(await host.locator('[data-knowledge-input]').inputValue(),'我理解为：');
+  }finally{await page.close();}
+}
+
+async function constructionStages(browser){
+  const page=await learner(browser,'inline','ask','GH-01-K03');
+  try{
+    await page.evaluate(()=>LearningWorkspace.openCore());
+    const frame=page.frameLocator('[data-original-core-task] iframe');
+    const submit=frame.locator('.action-bar .btn-primary');
+    const next=frame.locator('.r7-continue');
+    const stage=frame.locator('#level-info');
+    async function submitHeights(values){
+      for(const [index,value] of values.entries())await frame.locator(`#construction-height-${index}`).fill(String(value));
+      await submit.click();
+    }
+    await submitHeights([-1,0,-1]);
+    assert.match(await stage.innerText(),/第 1 \/ 3 关/);
+    assert.equal(await next.count(),0);
+    await page.waitForFunction(()=>{
+      const result=CoreLearningActivity.originalResult(getUnit());
+      return result?.latestCorrect===false&&result.stageCount===0;
+    });
+    await page.evaluate(()=>syncLearningSnapshot('construction_retry_test'));
+    await page.reload();
+    await stage.waitFor();
+    assert.match(await stage.innerText(),/第 1 \/ 3 关/);
+    assert.equal(await next.count(),0);
+    await submitHeights([-3,-1,-2]);
+    await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);
+    await next.click();
+    await submitHeights([3,0,2]);
+    assert.match(await stage.innerText(),/第 2 \/ 3 关/);
+    assert.equal(await next.count(),0);
+    await submitHeights([3,1,2]);
+    await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===2);
+    await next.click();
+    const reason=frame.locator('#explanation');
+    for(const width of [1440,820,390]){
+      await page.setViewportSize({width,height:900});
+      const centered=await reason.evaluate(node=>{
+        const r=node.getBoundingClientRect(),p=node.parentElement.getBoundingClientRect();
+        return Math.abs((r.left+r.right-p.left-p.right)/2)<5&&r.width<=p.width;
+      });
+      assert(centered,`reasoning layout must be centered at ${width}px`);
+      if(width!==820)await screenshot(page,`construction-reason-${width}`);
+    }
+    assert.match(await reason.locator('#below-heights').innerText(),/-3 → -1/);
+    await reason.locator('[data-reason=A]').click();
+    assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
+    await reason.locator('[data-reason=B]').click();
+    await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.completed===true);
   }finally{await page.close();}
 }
 async function issueArchivedMasteryActivity(page, point) {
@@ -423,6 +777,14 @@ if(require.main===module)(async()=>{
     cases.quizCue=()=>quizCase(browser,'sidebar','cue',true);
     cases.quizAskSidebar=()=>quizCase(browser,'sidebar','ask',false,true);
     cases.quizCueInline=()=>quizCase(browser,'inline','cue');
+    cases.quizDeferred=()=>quizCase(browser,'inline','ask',false,false,true);
+    cases.quizCheckRestore=()=>quizCheckRestore(browser);
+    cases.coreRecovery=()=>coreRecoveryCase(browser);
+    cases.coreHelpByLesson=()=>coreHelpByLesson(browser);
+    cases.sideCoachReturn=()=>sideCoachReturn(browser);
+    cases.sideQuizReturn=()=>quizCoursewareReturn(browser,'GH-02-K02');
+    cases.continuityQuizReturn=()=>quizCoursewareReturn(browser,'GH-02-K03');
+    cases.construction=()=>constructionStages(browser);
     cases.askStop=()=>stopCase(browser,'ask');cases.cueStop=()=>stopCase(browser,'cue');
     cases.cueActivityReceipt=()=>cueActivityReceipt(browser);
     cases.cueActivityButton=()=>cueActivityReceipt(browser,true);

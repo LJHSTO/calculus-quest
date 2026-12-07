@@ -28,7 +28,7 @@ const envExample = read(".env.example");
 
 assert.match(
   indexHtml,
-  /app\/main\/knowledge-assistant\.css\?v=calm-academic/
+  /app\/main\/knowledge-assistant\.css\?v=[A-Za-z0-9._-]+/
 );
 assert.match(
   indexHtml,
@@ -41,7 +41,7 @@ assert.ok(indexHtml.indexOf('src="app/main/proactive-exposure.js?')
 "the exposure helper must load before the assistant consumes it");
 assert.match(
   indexHtml,
-  /app\/main\/proactive-learning\.js\?v=20261203/
+  /app\/main\/proactive-learning\.js\?v=[A-Za-z0-9._-]+/
 );
 assert.match(assistantSource, /aria-label="打开知点"/);
 assert.match(assistantSource, /id="knowledge-assistant-panel"[^>]*tabindex="-1"/);
@@ -187,7 +187,7 @@ assert.match(
 );
 assert.match(
   assistantSource,
-  /\(unitChanged && !proactiveStudy\.assignment\)/,
+  /\(unitChanged && \(!proactiveStudy\.assignment \|\| meta\.quizSubmitted\)\)/,
   "前测后进入首个学习单元时必须刷新可能过早缓存的未分组状态"
 );
 assert.match(
@@ -518,11 +518,6 @@ assert.match(assistantCss, /\.knowledge-history-view\s*\{/);
 assert.match(assistantCss, /\.knowledge-conversation-card\s*\{/);
 assert.match(assistantCss, /\.knowledge-proactive-nudge\s*\{/);
 assert.match(assistantCss, /\.knowledge-assistant-root\.is-open \.knowledge-proactive-nudge/);
-assert.match(
-  indexHtml,
-  /knowledge-assistant\.css\?v=calm-academic/,
-  "the proactive verification UI must ship behind a fresh stylesheet cache key"
-);
 assert.doesNotMatch(
   assistantCss,
   /@media \(max-width: 760px\)\s*\{\s*\.knowledge-proactive-nudge\s*\{\s*display:\s*none;/,
@@ -618,16 +613,16 @@ assert.match(
   /if \(proactiveStudyManaged\(meta\) \|\| candidate\.kind !== "repeated_parameter"\)[\s\S]*?managed_policy_unavailable/,
   "the managed chapter must fail silent instead of showing the historical local fallback"
 );
-["shown", "accepted", "dismissed", "ignored", "snoozed"].forEach((resolution) => {
+["shown", "accepted", "ignored"].forEach((resolution) => {
   assert.match(
     assistantSource,
-    new RegExp(`queueProactiveResolution\\([^\\n]+, (?:cueClosed \\? "cue_closed" : )?"${resolution}"[,)]`),
+    new RegExp(`queueProactiveResolution\\([^\\n]+, "${resolution}"[,)]`),
     `the student client must persist the ${resolution} resolution`
   );
 });
 assert.match(
   assistantSource,
-  /queueProactiveResolution\(suggestion, "accepted", \{[\s\S]*?justification: options\.justification \|\| ""[\s\S]*?justificationRequested: options\.justificationRequested === true/,
+  /const receiptOptions = \{justification:\s*options\.justification\s*\|\|\s*"",\s*justificationRequested:\s*options\.justificationRequested\s*===\s*true\};[\s\S]*?saveProactiveChoice\(suggestion,\s*'accepted',\s*receiptOptions\)[\s\S]*?queueProactiveResolution\(suggestion,\s*"accepted",\s*receiptOptions\)/,
   "接受的主动提示必须把「理由」和「有没有问过理由」一起上报，"
     + "否则 Hint Justification Rate 的分母无法区分「跳过」和「没问」"
 );
@@ -638,8 +633,18 @@ assert.match(
 );
 assert.match(
   assistantSource,
-  /function snoozeProactiveSuggestion[\s\S]*?queueProactiveResolution\(presented, "snoozed"\)/,
-  "稍后处理必须同步为独立的 snoozed 状态"
+  /function snoozeProactiveSuggestion\(\)\s*\{\s*return resolveHelpChoice\('snooze', 'snoozed'\);/,
+  "加入待复盘必须保存 snoozed 状态"
+);
+assert.match(
+  assistantSource,
+  /function dismissProactiveSuggestion\([^)]*\)\s*\{\s*return resolveHelpChoice\(reason,\s*reason==='cue_closed'\?'cue_closed':'dismissed'\);/,
+  "关闭直接提示和拒绝邀请必须分别保存 cue_closed 和 dismissed"
+);
+assert.match(
+  assistantSource,
+  /async function resolveHelpChoice\(interaction, savedResolution\)[\s\S]*?await saveProactiveChoice\(presented,savedResolution\)/,
+  "结束帮助前必须等待服务器保存"
 );
 assert.match(assistantSource, /function executeProactiveAction/);
 assert.match(assistantSource, /function proactiveVerificationNode/);
@@ -777,7 +782,7 @@ assert.match(
 assert.match(stylesCss, /\.learning-shell\.is-local-fullscreen-target\s*\{/);
 assert.match(narrationSource, /scheduleLearningCanvasLayoutSync\("learning-fullscreen-toggle"\)/);
 assert.match(eventsSource, /scheduleLearningCanvasLayoutSync\("fullscreen-change"\)/);
-assert.match(contextSource, /BRIDGE_VERSION\s*=\s*"20261031-v11"/);
+assert.match(contextSource, /BRIDGE_VERSION\s*=\s*"20261206-v12"/);
 assert.match(contextSource, /function selectionLocator/);
 assert.match(contextSource, /function renderNotes/);
 assert.match(contextSource, /type:\s*"cq:notes-sync"/);

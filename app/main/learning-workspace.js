@@ -86,7 +86,7 @@
       if (regulationGuard.querySelector('h2').textContent !== title) regulationGuard.querySelector('h2').textContent = title;
       // A hidden top-layer dialog would leave the resume card inert. Close only
       // the old learning/configuration dialogs, never the current task or auth UI.
-      document.querySelectorAll('#learner-setup[open],#three-arm-dialog[open]').forEach(dialog => dialog.close());
+      document.querySelectorAll('#learner-setup[open],#three-arm-dialog[open],#deferred-review-dialog[open]').forEach(dialog => dialog.close());
       if (!global.RegulationTransferUI?.opened && (document.activeElement === document.body || shell.contains(document.activeElement))) {
         regulationGuard.querySelector('button').focus({ preventScroll: true });
       }
@@ -278,6 +278,94 @@
   global.addEventListener('blur',()=>{pauseObserver.activity('action');pauseEntry.hidden=true;});
   document.addEventListener('visibilitychange',tickHelpEntry);
   global.addEventListener('cq:proactive-state',tickHelpEntry);
+
+  const deferredReviewButton = $('#workspace-deferred-review');
+  const deferredReviewDialog = document.querySelector('#deferred-review-dialog');
+  let deferredReviewListKey = '';
+  let deferredReviewOwner = '';
+
+  function openDeferredReview(review) {
+    const unit = getUnit(review.unitId);
+    if (!unit) return;
+    deferredReviewDialog.close();
+    if (!selectUnit(unit.id)) return;
+    if (unit.type === 'quiz') {
+      if (compactWorkspace()) setMobilePane('course');
+      requestAnimationFrame(() => {
+        if (getUnit()?.id !== unit.id) return;
+        const card = review.questionId && document.querySelector(`.question-card[data-question="${CSS.escape(review.questionId)}"]`);
+        const target = card || $('#lesson-player');
+        target.tabIndex = -1;
+        target.scrollIntoView({block:'start'});
+        target.focus({preventScroll:true});
+      });
+      return;
+    }
+    if (review.sceneType === 'slide') global.LearningWorkspace.showLecture();
+    else if (!review.sceneType || !showCoreOrAlternate(review.sceneType)) {
+      if (!openCore()) global.LearningWorkspace.showInteractive();
+    }
+  }
+
+  function syncDeferredReviews(next) {
+    if (!deferredReviewButton || !deferredReviewDialog) return;
+    const reviews = next.deferredReviews || [];
+    const owner = `${next.ownerKey}:${next.learningGeneration}:${next.runId}`;
+    if (deferredReviewDialog.open && (owner !== deferredReviewOwner || !next.active || next.locked || next.check
+      || next.supportCycle?.status === 'awaiting_check' || global.FirstSessionBudget?.closed)) deferredReviewDialog.close();
+    deferredReviewOwner = owner;
+    deferredReviewButton.hidden = reviews.length === 0;
+    deferredReviewButton.textContent = `待复盘 ${reviews.length}`;
+    if (!deferredReviewDialog.open) return;
+    const key = JSON.stringify(reviews);
+    if (key === deferredReviewListKey) return;
+    deferredReviewListKey = key;
+    const list = deferredReviewDialog.querySelector('#deferred-review-items');
+    const status = deferredReviewDialog.querySelector('#deferred-review-status');
+    list.replaceChildren();
+    status.textContent = reviews.length ? '' : '待复盘清单已清空。';
+    for (const review of reviews) {
+      const row = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = review.title;
+      row.append(title);
+      if (review.prompt) {
+        const prompt = document.createElement('p');
+        prompt.textContent = review.prompt;
+        row.append(prompt);
+      }
+      const actions = document.createElement('div');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = review.questionId ? '打开原题' : '回到课件';
+      open.onclick = () => openDeferredReview(review);
+      const complete = document.createElement('button');
+      complete.type = 'button';
+      complete.textContent = '标为已复盘';
+      complete.onclick = async () => {
+        const controls = [...list.querySelectorAll('button')];
+        controls.forEach(button => { button.disabled = true; });
+        status.textContent = '正在保存…';
+        try {
+          if (await global.KnowledgeAssistant.completeDeferredReview(review)) {
+            syncDeferredReviews(global.KnowledgeAssistant.designSpaceSnapshot());
+            deferredReviewDialog.querySelector('form button').focus();
+          }
+        } catch (error) { status.textContent = error.message; }
+        finally { controls.forEach(button => { button.disabled = false; }); }
+      };
+      actions.append(open, complete);
+      row.append(actions);
+      list.append(row);
+    }
+  }
+  deferredReviewButton?.addEventListener('click', () => {
+    const next = global.KnowledgeAssistant?.designSpaceSnapshot();
+    if (!next?.deferredReviews.length) return;
+    deferredReviewListKey = '';
+    deferredReviewDialog.showModal();
+    syncDeferredReviews(next);
+  });
 
   // This is a locator, not a help exposure receipt. Content stays beside the task.
   const ongoingSupport = document.createElement('button');
@@ -670,7 +758,8 @@
   }
 
   function knowledgePrimaryAction(unit = typeof getUnit === 'function' ? getUnit() : null) {
-    if (!global.StudyEntry || unit?.chapterId !== 'V14-C1' || unit.type !== 'knowledge') return null;
+    if (unit?.chapterId !== 'V14-C1' || unit.type !== 'knowledge'
+      || !global.StudyEntry&&!coreLearningTaskEnabled(unit)) return null;
     if (independentCheckActive()) return { kind: 'independent_check', label: '先完成独立检查', disabled: true };
     const submitted = (state.submittedQuizzes || []).includes(unit.id + '-formative');
     const pane = $('.multi-scene-slide-panel');
@@ -685,7 +774,7 @@
     }
     const sceneType = typeof selectedKnowledgeSceneType === 'function' ? selectedKnowledgeSceneType(unit) : '';
     if (!sceneType) return { kind: 'choose_interaction', label: '选择一个互动场景', disabled: false };
-    const finishedBefore = (state.completed || []).includes(unit.id) && submitted;
+    const finishedBefore = (state.completed || []).includes(unit.id) && (submitted||global.CoreLearningActivity?.hasFormativeSkip(unit.id));
     if (!finishedBefore && !attemptedKnowledgeActivity(unit)) {
       if(coreLearningTaskEnabled(unit)&&sceneType!=='core')return {kind:'return_core',label:'返回核心互动',disabled:false};
       return { kind: 'attempt_interaction', label: coreLearningTaskEnabled(unit)?'先完成本节互动任务':'请先完成一次互动操作', disabled: true };
@@ -694,7 +783,7 @@
       return {kind:'settle_core_help',label:'正在整理本次互动记录…',disabled:true};
     }
     const next = !submitted && !global.LOCAL_REVIEW ? '进入本节检测' : hasCommonTableTask(unit) ? '进入本节检测 · 先读数表' : '完成学习，进入检测';
-    return { kind: 'complete', label: finishedBefore ? '继续下一节' : next, disabled: false };
+    return { kind: 'complete', label: finishedBefore ? '继续下一节' : global.CoreLearningActivity?.mayChooseNext(unit) ? '选择下一步' : next, disabled: false };
   }
 
   function advanceKnowledge(unit) {
@@ -744,7 +833,7 @@
     const interactionTab=$('[data-workspace-canvas="interactive"]');
     if(interactionTab){interactionTab.setAttribute('aria-disabled',String(!lecture.ready));interactionTab.title=lecture.ready?'进入互动探索':`先阅读讲解页（已查看 ${lecture.seen}/${lecture.total} 页），再进入互动探索。`;}
     const action = knowledgePrimaryAction(unit);
-    const key = JSON.stringify([unit?.id, action]);
+    const key = JSON.stringify([unit?.id,action,Boolean(global.CoreLearningActivity?.originalResult(unit)?.independentMastery)]);
     if (key === primaryActionKey) return;
     primaryActionKey = key;
     if (typeof renderBottomNextButton === 'function') renderBottomNextButton();
@@ -1404,6 +1493,7 @@
   global.addEventListener('cq:proactive-state',event=>{
     syncSupportNotice(event.detail);
     syncIndependentNavigationLock();
+    syncDeferredReviews(event.detail);
     syncKnowledgePrimaryAction();
   });
   global.LearningWorkspace = Object.freeze({ announceSupportAction, sync, syncPlayback, hasCommonTableTask, knowledgePrimaryAction, advanceKnowledge, regulationCourseProtected, resumeRegulationTask,

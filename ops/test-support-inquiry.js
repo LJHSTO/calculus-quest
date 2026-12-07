@@ -79,6 +79,13 @@ async function main(){
  assert.equal(store.current('legacy',scope,1).closeReason,'automatic_reflection_disabled','升级后撤回尚未接受的旧探索邀请，保留历史记录');
  const restored=new SQL.Database(database.export()),again=createStore({db:{...db,getDbSync:()=>restored},experimentId:'synthetic-inquiry',clock:()=>time});
  assert.equal(again.current('bob',scope,1).closeReason,'student_declined');assert.equal(again.current('alice',scope,1).inquiry.sourceIds[0],'answer-2');
+ const deferred=again.deferredReviews('alice',1)[0];
+ assert.equal(deferred.closeReason,'inquiry_postponed');
+ assert.equal(again.completeDeferredReview('bob',1,deferred.id),false);
+ assert.equal(again.completeDeferredReview('alice',2,deferred.id),false);
+ assert.equal(again.completeDeferredReview('alice',1,deferred.id),true);
+ assert.equal(again.completeDeferredReview('alice',1,deferred.id),true);
+ assert.equal(again.deferredReviews('alice',1).length,0);
  for(const name of ['inquiry_offered','inquiry_exposed','inquiry_confirmed','inquiry_postponed','inquiry_retracted','inquiry_expired','closed'])assert.ok(events.some(e=>e.payload.eventType==='support_cycle_'+name),name);
  console.log('主动询问核心测试通过：证据边界、六知识点、确认后生成、拒绝和暂缓、曝光、持久化、隔离、过期与撤回。');
 }

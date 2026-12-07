@@ -177,9 +177,11 @@
     let currentUnit = null;
     let enteredAt = 0;
     let activity = timing.start(0), lastFailureAt = null, nextDwellAt = 0;
+    let coreFailure = null, nextCoreRecoveryAt = 0;
     let snoozedUnit = '';
     function unlockStage(previousStage) {
       if (!activity.stageId || activity.stageId === previousStage) return;
+      coreFailure=null;nextCoreRecoveryAt=0;
       cooldowns.delete(currentUnit.unitId);
       if (snoozedUnit === currentUnit.unitId) snoozedUnit = '';
     }
@@ -213,6 +215,7 @@
         cooldowns.delete(snoozedUnit); snoozedUnit=''; lastFailureAt=null;
       }
       currentUnit = next;
+      coreFailure=null;nextCoreRecoveryAt=0;
       enteredAt = at;
       activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:'+(event.data?.page||1) : '', event.data||{}); nextDwellAt=0;
       activeSuggestion = null;
@@ -233,6 +236,7 @@
       practiceFailures.clear();
       if (snoozedUnit !== currentUnit.unitId) cooldowns.delete(currentUnit.unitId);
       currentUnit = { ...currentUnit, sceneType };
+      coreFailure=null;nextCoreRecoveryAt=0;
       enteredAt = at;
       activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:'+(event.data?.page||1) : '', event.data||{}); nextDwellAt=0;
       activity.slideBacktrackFromFailure = sceneType === 'slide' && lastFailureAt !== null && at-lastFailureAt<=300000;
@@ -250,6 +254,7 @@
 
     function resetActivityBoundary(at) {
       enteredAt = at;
+      coreFailure=null;nextCoreRecoveryAt=0;
       activity = timing.start(at, activity.stageId, {page:activity.page}); nextDwellAt=0;
       activeSuggestion = null;
       commits.clear();
@@ -258,7 +263,8 @@
 
     function canSuggest(kind, at, options = {}) {
       if (!currentUnit?.unitId || !currentUnit.supported || activeSuggestion) return false;
-      return (options.bypassCooldown === true && ['independent_attempt_outcome','formative_outcome','quiz_review'].includes(kind) && snoozedUnit !== currentUnit.unitId)
+      return options.verifiedCoreFailure === true
+        || (options.bypassCooldown === true && ['independent_attempt_outcome','formative_outcome','quiz_review'].includes(kind) && snoozedUnit !== currentUnit.unitId)
         || at >= Number(cooldowns.get(currentUnit.unitId) || 0);
     }
 
@@ -516,8 +522,12 @@
             return null;
           }
           if(summary?.verifiedAttempt&&summary.attemptId===original.attemptId){
-            if(summary.latestCorrect===false)return createSuggestion('task_difficulty',at,{...content,
-              title:'要一起检查这一步吗？',body:collision(),errorFocus},{bypassCooldown:true});
+            if(summary.latestCorrect===false){
+              coreFailure={...content,title:'要一起检查这一步吗？',body:collision(),errorFocus,failedAt:at};
+              nextCoreRecoveryAt=at+timing.coreRecoveryWaitMs;
+              return createSuggestion('task_difficulty',at,coreFailure,{verifiedCoreFailure:true});
+            }
+            coreFailure=null;nextCoreRecoveryAt=0;
             if(summary.completed&&summary.correct===true&&!summary.independentMastery)return createSuggestion('mastery_enrichment',at,{...content,
               title:'想试试一个新情形吗？',body:'把刚才的经验用到新的问题。'},{bypassCooldown:true});
           }
@@ -559,11 +569,15 @@
           const attempt = globalThis.CoreLearningTask?.verifyAttempt?.(currentUnit.unitId,data);
           if(!attempt?.completed || typeof attempt.correct!=='boolean')return null;
           advanceStage('core:verify',at);lastFailureAt=attempt.correct?null:at;noteAttempt(attempt.correct,'concept',at);
-          return createSuggestion(attempt.correct?'mastery_enrichment':'task_difficulty',at,{
+          const content={
             sourceEventType:eventType,attemptId:data.attempt_id,contextMode:'unit',
+            stageId:'core:verify',
             title:attempt.correct?'想挑战一个新情境吗？':'要一起核对刚才的发现吗？',
             body:attempt.correct?'试着把这里的发现用到另一种情况。':coreTasks.perspectiveCollision(currentUnit.unitId,'concept',{stageId:'core:verify'})
-          },{bypassCooldown:true});
+          };
+          coreFailure=attempt.correct?null:{...content,failedAt:at};
+          nextCoreRecoveryAt=at+timing.coreRecoveryWaitMs;
+          return createSuggestion(attempt.correct?'mastery_enrichment':'task_difficulty',at,content,{verifiedCoreFailure:!attempt.correct});
         }
         if(eventType==='courseware_challenge_result' && data.independent===false
           && ['coordinate_height_practice','assisted_game_attempt','concept_exploration_attempt','openmaic_game_attempt','guided_courseware_r7','native_construction_r9','native_construction_r10'].includes(data.evidence_scope) && typeof data.is_correct==='boolean') {
@@ -621,6 +635,12 @@
       const at = timestamp(atValue);
       if (activeSuggestion) return activeSuggestion;
       if (!currentUnit?.supported || currentUnit.unitType === "quiz") return null;
+      if(coreFailure && coreFailure.stageId===activity.stageId && at>=nextCoreRecoveryAt
+        && at-coreFailure.failedAt<timing.coreFailureWindowMs
+        && at-activity.lastMicroActivityAt>=timing.coreRecoveryQuietMs){
+        nextCoreRecoveryAt=at+30000;
+        return createSuggestion('task_difficulty',at,{...coreFailure,stageRecovery:true},{verifiedCoreFailure:true});
+      }
       const readingScene = currentUnit.unitType === "slide" || currentUnit.sceneType === "slide";
       if (at < nextDwellAt) return null;
       if (activity.slideBacktrackFromFailure && at-lastFailureAt>300000) activity.slideBacktrackFromFailure=false;
@@ -675,6 +695,7 @@
       recentQuestionSignals = [];
       enteredAt = 0;
       activity=timing.start(0);lastFailureAt=null;nextDwellAt=0;
+      coreFailure=null;nextCoreRecoveryAt=0;
       activeSuggestion = null;
       lastResolution = null;
       commits.clear();
@@ -696,6 +717,7 @@
       supportResolved(reason,at=Date.now()) {
         if(!currentUnit)return;
         advanceStage(activity.stageId,at); activity.pageEnteredAt=at;
+        if(coreFailure)nextCoreRecoveryAt=Math.max(nextCoreRecoveryAt,at+timing.coreRecoveryWaitMs);
         const snoozed=reason==='inquiry_postponed'||reason==='postponed';
         if(!snoozed&&snoozedUnit===currentUnit.unitId&&at<cooldowns.get(currentUnit.unitId))return;
         snoozedUnit=snoozed?currentUnit.unitId:'';

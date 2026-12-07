@@ -98,12 +98,12 @@
     if(host?.dataset.originalCoreTask!==unit.id||!label)return;
     const summary=originalResult(unit),scene=contract.originalScenes[unit.id];
     if(summary?.completed||isComplete(unit)){
-      label.textContent=summary?.correct===false?'已提交全部必做步骤。可以再试，也可以进入检测。':'本节互动已完成，可以进入检测。';
+      label.textContent=summary?.correct===false?'已提交全部必做步骤。可以再试，也可以进入检测。':'本节互动已完成。';
       label.dataset.done='true';
     }
     else if(originalSceneVersion(unit)===contract.originalVersion){
       const total=summary?.requiredCount||(unit.id==='GH-02-K01'?2:contract.requiredOriginalStages[unit.id]?.length||1);
-      label.textContent='已提交 '+(summary?.stageCount||0)+' / '+total+' 项';
+      label.textContent=(unit.id==='GH-01-K03' ? '已通过 ' : '已提交 ')+(summary?.stageCount||0)+' / '+total+' 项';
       delete label.dataset.done;
     }else if(unit.id==='GH-02-K02'&&summary){
       const group=summary.records.some(r=>r.value.comparisonGroup==='same');
@@ -272,13 +272,72 @@
     return true;
   }
   function openExtension(unit, origin = null){
-    if(!result(unit)?.correct)return false;
+    if(!result(unit)?.correct&&!originalResult(unit)?.independentMastery)return false;
     const original=document.querySelector('[data-original-core-task] iframe[data-courseware-frame]');
     if(original){if(root.CoreAdvancedChallenge?.open?.(unit, origin))return true;original.contentWindow?.postMessage({type:'cq:focus-core-extension'},'*');original.scrollIntoView({block:'nearest'});original.focus({preventScroll:true});return true;}
     const p=progress(unit);p.extensionOpen=true;if(origin&&typeof origin==='object')p.extensionOrigin=origin;persist(unit,p);
     const details=document.querySelector('[data-core-learning-task] .core-task-extension');
     if(details){details.open=true;details.scrollIntoView({block:'nearest',behavior:'smooth'});}
     return true;
+  }
+  function hasFormativeSkip(unitId){
+    const choice=state.knowledgeTransitionChoices?.[unitId],receipt=choice?.receipt;
+    return Boolean(!root.StudyEntry&&choice?.source==='verified_core_mastery'
+      &&receipt?.unitId===unitId&&receipt.generation===learningSnapshotGeneration);
+  }
+  function mayChooseNext(unit){
+    return Boolean(!root.StudyEntry&&isSignedIn()&&!hasFormativeSkip(unit.id)
+      &&(state.submittedQuizzes||[]).includes('V14-C1-pre')&&contract.firstPassMastery(originalResult(unit)));
+  }
+  async function chooseNext(unit){
+    if(!mayChooseNext(unit))return {choice:'formative'};
+    const session=learningSession();
+    const current=()=>unit.id===currentUnitId&&learningSessionIsCurrent(session);
+    const send=action=>apiRequest('/api/learning/core-formative-choice',{unitId:unit.id,action},{timeoutMs:12000});
+    const dialog=element('dialog',undefined,'core-next-choice');
+    dialog.setAttribute('aria-label','选择下一步');
+    const status=element('p','正在核对前测和本节互动记录…');
+    status.setAttribute('role','status');
+    const actions=element('div',undefined,'core-next-actions');
+    const action=(label,primary=false)=>{
+      const button=element('button',label,primary?'button primary':'button soft');
+      button.type='button';actions.append(button);return button;
+    };
+    const formative=action('完成本节检测');
+    const challenge=action('选做延伸挑战');
+    const skip=action('跳过检测，进入下一节',true);
+    const dismiss=action('返回课件');
+    challenge.hidden=skip.hidden=true;
+    dialog.append(element('h2','选择下一步'),status,actions);
+    (document.fullscreenElement||document.body).append(dialog);
+    let selection={choice:'cancel'};
+    const done=new Promise(resolve=>{
+      dialog.addEventListener('close',()=>{dialog.remove();resolve(selection);},{once:true});
+    });
+    const finish=choice=>{selection=choice;dialog.close();};
+    formative.onclick=()=>finish({choice:'formative'});
+    challenge.onclick=()=>finish({choice:'challenge'});
+    dismiss.onclick=()=>finish({choice:'cancel'});
+    skip.onclick=async()=>{
+      for(const button of actions.children)button.disabled=true;
+      status.textContent='正在保存学习路径…';
+      try{
+        const {receipt}=await send('skip');
+        if(!receipt?.id)throw new Error('未收到路径保存回执，请重试。');
+        finish(current()?{choice:'continue',receipt}:{choice:'cancel'});
+      }catch(error){
+        status.textContent=error.message;
+        for(const button of actions.children)button.disabled=false;
+      }
+    };
+    dialog.showModal();
+    ensureReceipt(unit,true).then(()=>dialog.open&&current()?send('eligibility'):null).then(data=>{
+      if(!dialog.open||!current())return;
+      if(!data?.eligible){finish({choice:'formative'});return;}
+      status.textContent='前测客观题得分达到 83⅓%，本节必做步骤均首次答对。可以选做拓展或直接去下一节。';
+      challenge.hidden=skip.hidden=false;
+    }).catch(()=>{if(dialog.open)status.textContent='暂时无法核对记录。可以返回课件重试，或进入本节检测。';});
+    return done;
   }
   // The unified workbench ports the original OpenMAIC sliders, graph markers,
   // and construction challenges into the existing, verified core-task contract.
@@ -607,12 +666,12 @@
     if(!comparisonComplete(task,p))return 'exploration';
     return 'verification';
   }
-  function focusCurrentStep(unit,{step='',animate=true}={}){
+  function focusCurrentStep(unit,{step='',stageId='',target:destination='',animate=true}={}){
     if(!unit||unit.id!==currentUnitId)return false;
     const original=document.querySelector('[data-original-core-task] iframe[data-courseware-frame]');
     if(original?.getClientRects().length){
       original.scrollIntoView({block:'nearest',behavior:'auto'});original.focus({preventScroll:true});
-      original.contentWindow?.postMessage({type:'cq:focus-core-task'},'*');
+      original.contentWindow?.postMessage({type:'cq:focus-core-task',stageId,target:destination},'*');
       return true;
     }
     const host=document.querySelector('[data-core-learning-task]');
@@ -630,5 +689,5 @@
     }
     return true;
   }
-  root.CoreLearningActivity=Object.freeze({mount,enterStage,markStageHelp,progress,isComplete,result,canContinue,ensureReceipt,authorizeAlternate,alternateAllowed,wasAccelerated,accelerate,openExtension,currentStep,focusCurrentStep,usingLegacy,acceptOriginalEvent,originalResult,originalSceneVersion,updateOriginalStatus});
+  root.CoreLearningActivity=Object.freeze({mount,enterStage,markStageHelp,progress,isComplete,result,canContinue,ensureReceipt,authorizeAlternate,alternateAllowed,wasAccelerated,accelerate,openExtension,currentStep,focusCurrentStep,usingLegacy,acceptOriginalEvent,originalResult,originalSceneVersion,updateOriginalStatus,mayChooseNext,chooseNext,hasFormativeSkip});
 })(window);

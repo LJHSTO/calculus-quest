@@ -120,6 +120,7 @@
   let proactiveCandidateId = "";
   let proactiveStudyRequestId = 0;
   let proactiveStudyKey = "";
+  let deferredReviewRevision = 0;
   let proactiveStudyInFlight = null;
   let proactiveStudyRetry = null;
   let proactiveStudyRetryTimer = null;
@@ -168,10 +169,13 @@
     try{return Boolean(id && localStorage.getItem(feedbackStorageKey(id)));}catch{return false;}
   }
   function feedbackFromResult(result,scopeKey) {
+    const quizReview=Boolean(result.unitId?.endsWith('-formative'));
     return {...result,id:`${result.checkId}:${result.at||''}`,scopeKey,unitId:result.unitId||scopeKey,
       tone:result.status==='correct'?'success':result.status==='incorrect'?'warning':'neutral',
       title:result.status==='correct'?'本轮检查通过':result.status==='incorrect'?'这道题还需要巩固':'已结束本轮检查',
-      text:result.status==='correct'?'这道题回答正确。你可以继续学习，也可以回看下面的解释。':result.status==='incorrect'?'本次回答尚未正确。对照答案和解释，再决定下一步。':'你没有提交这道检查，可以继续学习。'};
+      text:result.status==='correct'?quizReview?'核对答对的理由，再继续学习。':'回到课件，用同样的思路核对当前关卡。'
+        :result.status==='incorrect'?quizReview?'对照理由，点「回课件练习」重试相关操作。':'对照理由，点「回当前关卡再试」练一次。'
+        :'本轮检查已跳过。可以回到原题或继续学习。'};
   }
   function checkFeedbackHistory(meta=courseMeta()) {
     const records=(proactiveStudy.agentRuntime?.memory||[]).map(row=>({...row.payload?.outcome,scopeKey:row.scope,at:row.payload?.outcome?.at||row.created_at}));
@@ -236,6 +240,7 @@
       proactiveVerificationCheck(meta));
     const surfaceReady=meta.taskReady!==false||boundHelp;
     const eligible = isSignedInNow() && meta.supported && surfaceReady && !locked && learningViewActive();
+    const check = eligible && !global.FirstSessionBudget?.closed ? proactiveVerificationCheck(meta) : null;
     const offer = eligible && !global.FirstSessionBudget?.closed && proactiveDecision?.unitId === meta.unitId
       && (meta.unitType==='knowledge' || !proactiveDecision.sceneType || proactiveDecision.sceneType === (meta.sceneType||'slide'))
       && !global.SupportCycleUI?.deferCue?.(proactiveDecision)
@@ -266,7 +271,7 @@
       managed: proactiveStudyManaged(meta), loaded: proactiveStudy.loaded,
       collectionEnabled: proactiveCollectionEnabled(meta),
       muted: proactiveScopeMuted(meta), preference: proactiveStudy.studentPreference,
-      mode: proactiveStudy.mode, view: { ...supportView },
+      mode: proactiveStudy.mode, view: check&&meta.unitType==='quiz' ? { ...supportView, placement:'inline' } : { ...supportView },
       assignment: proactiveStudy.assignment || null,
       researchControls: proactiveStudy.researchControls || null,
       agentRuntime: eligible ? proactiveStudy.agentRuntime || null : null,
@@ -278,11 +283,15 @@
       returnScene:offer?'':returnScene,
       conversationId:activeConversationId, loadingTaskHistory:loadingConversations||loadingHistory,
       prediction:eligible?learnerQuestionPrediction(meta,savedCycle,offer):null,
-      check: eligible && !global.FirstSessionBudget?.closed ? proactiveVerificationCheck(meta) : null,
+      check,
       checkSelection: eligible ? proactiveCheckSelection : "",
       prompt: eligible && usableProactivePrompt(pendingProactivePrompt, meta)
         ? { ...pendingProactivePrompt } : null,
       feedback: eligible ? currentCheckFeedback(meta) : null,
+      deferredReviews: eligible && (meta.unitType==='knowledge'||meta.quizResourceUnitId) && !proactiveVerificationCheck(meta)
+        && savedCycle?.status!=='awaiting_check' && !global.FirstSessionBudget?.closed
+        && proactiveStudyKey===`${state?.participant?.participantId||''}|${meta.chapterId}`
+        ? proactiveStudy.deferredReviews || [] : [],
       preparingQuestion: preparingTaskQuestion?.unitId===meta.unitId && preparingTaskQuestion?.sceneType===meta.sceneType ? preparingTaskQuestion.question : '',
       busy: Boolean(global.FirstSessionBudget?.closed) || proactiveChoiceSaving || proactiveCheckSubmitting || isAsking || Boolean(preparingTaskQuestion),
       responsePending: Boolean(activeRequest),
@@ -365,7 +374,7 @@ const proactiveJustificationDrafts = new Map();
           <p data-knowledge-proactive-body></p>
           <div class="knowledge-proactive-actions" role="group" aria-label="回应知点邀请" data-knowledge-proactive-actions>
             <button type="button" data-knowledge-proactive-accept>带我看看</button>
-            <button type="button" data-knowledge-proactive-snooze>稍后再看</button>
+            <button type="button" data-knowledge-proactive-snooze>加入待复盘</button>
             <button type="button" data-knowledge-proactive-decline hidden>我先自己试</button>
           </div>
           <div class="knowledge-proactive-justify-slot" data-knowledge-proactive-justify-slot hidden></div>
@@ -2781,6 +2790,7 @@ const proactiveJustificationDrafts = new Map();
           withdrawn: false
         },
         studentPreference: "standard",
+        deferredReviews: [],
         policyStates: []
       };
       clearProactivePresentation();
@@ -2807,9 +2817,11 @@ const proactiveJustificationDrafts = new Map();
     flight.promise=(async()=>{
 
     const requestId = ++proactiveStudyRequestId;
+    const reviewRevision = deferredReviewRevision;
+    const quizContext = meta.quizSubmitted ? `&unitId=${encodeURIComponent(meta.unitId)}` : '';
     try {
       const response = await fetch(
-        `api/learning/proactive/state?chapterId=${encodeURIComponent(meta.chapterId)}`,
+        `api/learning/proactive/state?chapterId=${encodeURIComponent(meta.chapterId)}${quizContext}`,
         {
           headers: { Authorization: `Bearer ${state.authToken}` }
         }
@@ -2829,7 +2841,9 @@ const proactiveJustificationDrafts = new Map();
       }
       proactiveStudyKey = key;
       clearTimeout(proactiveStudyRetryTimer);proactiveStudyRetryTimer=null;proactiveStudyRetry=null;
-      applyProactiveStudy(payload.data || {}, courseMeta());
+      const data = payload.data || {};
+      if(reviewRevision!==deferredReviewRevision)delete data.deferredReviews;
+      applyProactiveStudy(data, courseMeta());
       if (proactiveStudy.assignment && proactiveStudyManaged(meta)) {
         await loadProactiveOutcomes({
           force: options.force === true,
@@ -2961,9 +2975,20 @@ const proactiveJustificationDrafts = new Map();
           resolution,
           reason: error.code || error.message || "request_failed"
         });
-        return null;
+        return options.requireReceipt ? {errorCode:error.code||"",message:error.message} : null;
       });
     return proactiveResolutionChain;
+  }
+
+  function receiveDeferredReviews(items, reviewId) {
+    if(!Array.isArray(items))return;
+    const updated=items.find(item=>item.id===reviewId);
+    deferredReviewRevision++;
+    proactiveStudy.deferredReviews=[
+      ...(updated?[updated]:[]),
+      ...(proactiveStudy.deferredReviews||[]).filter(item=>item.id!==reviewId)
+    ].sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));
+    scheduleDesignSpaceSync();
   }
 
   function persistLauncherPlacement() {
@@ -3434,8 +3459,8 @@ const proactiveJustificationDrafts = new Map();
     els.proactiveBody.hidden = !els.proactiveBody.textContent;
     els.proactiveAccept.textContent = suggestion.followupConfirmationRequired?'我还需要，再帮一次':confirmFirst?'看看知点的提示':suggestion.actionLabel || "带我看看";
     const directCue=suggestion.authority?.level==='A2'&&!suggestion.followupConfirmationRequired&&suggestion.action!=='switch_representation';
-    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired?'我先自己试':directCue?'结束本轮帮助':'稍后再看';
-    els.proactiveDecline.hidden = !confirmFirst || suggestion.followupConfirmationRequired || directCue;
+    els.proactiveSnooze.textContent = suggestion.followupConfirmationRequired||!suggestion.serverIssued?'我先自己试':directCue?'结束本轮帮助':'加入待复盘';
+    els.proactiveDecline.hidden = !confirmFirst || suggestion.followupConfirmationRequired || directCue || !suggestion.serverIssued;
     const options = suggestion.learnerOptions || {};
     els.proactiveAlternative.hidden = options.canRequestAlternative !== true;
     els.proactiveMute.hidden = options.canMuteScope !== true;
@@ -3592,35 +3617,13 @@ const proactiveJustificationDrafts = new Map();
   }
 
   function announceProactiveSnooze() {
-    const message = '这一步先不主动提醒；需要时随时可点知点。';
+    const message = '已加入「路径」里的待复盘清单。';
     setStatus(message);
     global.LearningWorkspace?.announceSupportAction(message);
   }
 
   function snoozeProactiveSuggestion() {
-    const presented = proactiveDecision;
-    if (presented) markProactiveSuggestionShown(presented, { interaction: "snooze" });
-    const resolution = proactiveCoach?.resolve?.("snooze", Date.now()) || {};
-    if (!presented && !resolution.id) return false;
-    if (presented?.serverIssued) {
-      queueProactiveResolution(presented, "snoozed");
-    }
-    proactiveDecisionRequest?.abort();
-    proactiveDecisionRequest = null;
-    proactiveDecision = null;
-    proactiveCandidateId = "";
-    resetProactiveJustification();
-    render();
-    announceProactiveSnooze();
-    track("knowledge_proactive_suggestion_snoozed", {
-      suggestionId: presented?.id || resolution.id || "",
-      decisionId: presented?.decisionId || "",
-      interventionId: presented?.interventionId || "",
-      suggestionKind: presented?.kind || resolution.kind || "",
-      unitId: presented?.unitId || resolution.unitId || "",
-      cooldownUntil: resolution.cooldownUntil || 0
-    });
-    return true;
+    return resolveHelpChoice('snooze', 'snoozed');
   }
 
   function executeProactiveAction(suggestion) {
@@ -3725,8 +3728,8 @@ const proactiveJustificationDrafts = new Map();
       els.input.value = "";
       setStatus(
         suggestion.action === "review_mistake"
-          ? "先回答上面的诊断问题；可点选一个起点，也可以自己写。"
-          : "先回答上面的问题即可；是否发送仍由你决定。",
+          ? "你可以选择一条回应，也可以写下你的想法。"
+          : "写下你的回答，或指出想先弄清的地方。",
         ""
       );
     } else {
@@ -3743,9 +3746,9 @@ const proactiveJustificationDrafts = new Map();
     return true;
   }
 
-  function acceptProactiveSuggestion(options = {}) {
+  async function acceptProactiveSuggestion(options = {}) {
     const suggestion = proactiveDecision;
-    if (!suggestion) return false;
+    if (!suggestion || proactiveChoiceSaving) return false;
     markProactiveSuggestionShown(suggestion, { interaction: "accept" });
     // 需要理由的提示：先把「你觉得这一步为什么是对的」摆出来，学生提交或一
     // 键跳过后才真正执行。理由在**看到提示之前**写才算自我解释；先给答案再问
@@ -3758,6 +3761,9 @@ const proactiveJustificationDrafts = new Map();
       return true;
     }
     const sceneSwitch = suggestion.action === "switch_representation";
+    const quizReceipt = suggestion.serverIssued && courseMeta().isQuiz && !sceneSwitch;
+    const receiptOptions = {justification:options.justification||"",justificationRequested:options.justificationRequested===true};
+    if(quizReceipt&&!await saveProactiveChoice(suggestion,'accepted',receiptOptions))return false;
     if (sceneSwitch) {
       proactiveDecision = null;
       proactiveCandidateId = "";
@@ -3770,13 +3776,8 @@ const proactiveJustificationDrafts = new Map();
       return false;
     }
     const resolution = proactiveCoach.resolve("accept", Date.now()) || {};
-    if (suggestion.serverIssued) {
-      queueProactiveResolution(suggestion, "accepted", {
-        justification: options.justification || "",
-        // 没被问过理由的接受（换表征、卡片展示不出来时的降级）不进
-        // Hint Justification Rate 的分母，否则比例会被凭空压低。
-        justificationRequested: options.justificationRequested === true
-      });
+    if (suggestion.serverIssued && !quizReceipt) {
+      queueProactiveResolution(suggestion, "accepted", receiptOptions);
     }
     proactiveDecision = null;
     proactiveCandidateId = "";
@@ -3808,37 +3809,77 @@ const proactiveJustificationDrafts = new Map();
     return true;
   }
 
-  function dismissProactiveSuggestion(reason = "dismiss") {
-    const presented = proactiveDecision;
-    const cueClosed = reason === "cue_closed";
-    if (presented) markProactiveSuggestionShown(presented, { interaction: cueClosed ? "cue_closed" : "dismiss" });
-    const resolution = proactiveCoach?.resolve?.(cueClosed ? "cue_closed" : "dismiss", Date.now()) || {};
-    const suggestion = presented || resolution;
-    if (!suggestion) return false;
-    if (presented?.serverIssued) {
-      queueProactiveResolution(presented, cueClosed ? "cue_closed" : "dismissed");
+  async function saveProactiveChoice(presented, resolution, options={}) {
+    const owner=state.authToken,generation=exposureGeneration;
+    const current=()=>owner===state.authToken&&generation===exposureGeneration&&presented.unitId===courseMeta().unitId;
+    proactiveChoiceSaving=true;
+    taskRequestError=null;
+    render();
+    let receipt=await queueProactiveResolution(presented,resolution,{...options,requireReceipt:true});
+    if(current()&&receipt?.errorCode==='proactive_resolution_shown_required'){
+      await queueProactiveResolution(presented,'shown',{exposureSource:'explicit_interaction'});
+      if(current())receipt=await queueProactiveResolution(presented,resolution,{...options,requireReceipt:true});
     }
+    proactiveChoiceSaving=false;
+    if(!current()){render();return null;}
+    if(receipt?.decisionId)return receipt;
+    const terminal=['proactive_decision_expired','proactive_decision_inactive','proactive_decision_paused','engineering_profile_changed','proactive_resolution_replayed'].includes(receipt?.errorCode);
+    if(terminal&&proactiveDecision?.decisionId===presented.decisionId){
+      proactiveDecision=null;
+      proactiveCandidateId='';
+      resetProactiveJustification();
+      await loadProactiveStudy(courseMeta(),{force:true});
+      if(!current())return null;
+      const lifecycle=proactiveScopeState()?.lifecycle;
+      if(resolution==='accepted'&&lifecycle?.phase==='accepted_pending_response'&&lifecycle.activeDecisionId===presented.decisionId)
+        return {decisionId:presented.decisionId};
+    }
+    const message=receipt?.message||'选择还没保存，请重试。';
+    taskRequestError={unitId:presented.unitId,sceneType:courseMeta().sceneType||'slide',message};
+    global.LearningWorkspace?.announceSupportAction(message);
+    render();
+    return null;
+  }
+
+  async function resolveHelpChoice(interaction, savedResolution) {
+    if(proactiveChoiceSaving)return false;
+    const presented = proactiveDecision;
+    if(!presented)return false;
+    markProactiveSuggestionShown(presented, {interaction});
+    const receipt=presented.serverIssued?await saveProactiveChoice(presented,savedResolution):null;
+    if(presented.serverIssued&&!receipt)return false;
+    receiveDeferredReviews(receipt?.deferredReviews,presented.decisionId);
+    const resolution = proactiveCoach?.resolve?.(interaction, Date.now()) || {};
     proactiveDecisionRequest?.abort();
     proactiveDecisionRequest = null;
-    proactiveDecision = null;
-    proactiveCandidateId = "";
-    resetProactiveJustification();
-    renderProactiveSuggestion();
-    track(cueClosed ? "knowledge_proactive_cue_closed" : "knowledge_proactive_suggestion_dismissed", {
-      suggestionId: suggestion.id,
-      decisionId: presented?.decisionId || "",
-      interventionId: suggestion.interventionId || "",
-      suggestionKind: suggestion.kind,
-      unitId: suggestion.unitId,
-      reason,
-      resolution: resolution.resolution || reason,
+    if(proactiveDecision?.id===presented.id||presented.decisionId&&proactiveDecision?.decisionId===presented.decisionId){
+      proactiveDecision=null;
+      proactiveCandidateId='';
+      resetProactiveJustification();
+    }
+    render();
+    if(savedResolution==='snoozed'&&Array.isArray(receipt?.deferredReviews))announceProactiveSnooze();
+    const event = interaction==='snooze' ? 'knowledge_proactive_suggestion_snoozed'
+      : interaction==='cue_closed' ? 'knowledge_proactive_cue_closed' : 'knowledge_proactive_suggestion_dismissed';
+    track(event, {
+      suggestionId: presented.id,
+      decisionId: presented.decisionId || "",
+      interventionId: presented.interventionId || "",
+      suggestionKind: presented.kind || resolution.kind || "",
+      unitId: presented.unitId || resolution.unitId || "",
+      reason: interaction,
+      resolution: resolution.resolution || interaction,
       dismissStreak: resolution.dismissStreak || 0,
       cooldownUntil: resolution.cooldownUntil || 0,
-      createdAt: suggestion.createdAt || "",
+      createdAt: resolution.createdAt || presented.createdAt || "",
       resolvedAt: resolution.resolvedAt || new Date().toISOString(),
       latencyMs: resolution.latencyMs || 0
     });
     return true;
+  }
+
+  function dismissProactiveSuggestion(reason = "dismiss") {
+    return resolveHelpChoice(reason, reason==='cue_closed'?'cue_closed':'dismissed');
   }
 
   function ignoreProactiveSuggestion(reason = "context-change") {
@@ -3919,6 +3960,10 @@ const proactiveJustificationDrafts = new Map();
       || !learningViewActive()
       || global.SupportCycleUI?.interactionBusy
     ) return false;
+    if(candidate.stageRecovery && global.SupportCycleUI?.active(designSpaceSnapshot().supportCycle)){
+      proactiveCoach.resolve('not-shown',Date.now());
+      return false;
+    }
     if (proactiveCandidateId === candidate.id && (proactiveDecision || proactiveDecisionRequest)) return true;
     if (proactiveDecision?.serverIssued && proactiveDecision.unitId===meta.unitId) return true;
     if(proactiveDecisionRequest?.dispatched){
@@ -3984,6 +4029,7 @@ const proactiveJustificationDrafts = new Map();
             attemptId: candidate.attemptId,
             stageId: candidate.stageId,
             originalVersion: candidate.originalVersion,
+            stageRecovery: candidate.stageRecovery === true,
             dwellSeconds: candidate.dwellSeconds,
             unproductiveStageDwell: candidate.unproductiveStageDwell === true,
             dismissStreak: candidate.dismissStreak,
@@ -4854,7 +4900,8 @@ const proactiveJustificationDrafts = new Map();
     const sourceAt=family?cycle.createdAt:attemptAt;
     if(sourceFamily&&sourceAt)signals.push({unitId:meta.unitId,sceneType:cycle.sceneType,signalFamily:sourceFamily,at:Date.parse(sourceAt)});
     if(offer?.predictionSignal)signals.push({unitId:meta.unitId,sceneType:offer.sceneType,...offer.predictionSignal});
-    return Core.predictLearnerQuestions({...activeContext,unitId:meta.unitId,sceneType:meta.sceneType,
+    return Core.predictLearnerQuestions({...activeContext,unitId:meta.unitId,unitLabel:meta.unitLabel,
+      knowledgePointId:meta.knowledgePointId,sceneType:meta.sceneType,slidePage,
       scope:meta.isQuiz?'quiz':activeContext?.scope,quizSubmitted:meta.quizSubmitted,slideTopic:slideTopic||meta.resourceTitle||meta.unitLabel},signals);
   }
   function openingQuestions(meta=courseMeta()) {
@@ -5060,7 +5107,7 @@ const proactiveJustificationDrafts = new Map();
     article.dataset.checkResult=resultStatus;
     heading.appendChild(label);
     const body = document.createElement("p");
-    setQuestionMathContent(body, notSubmitted?'你没有提交这道检查，可以继续学习。':resultStatus==='incorrect'?'对照下面的解释，看看哪一步需要调整。':resultStatus==='correct'?'你已完成这道检查题，可以继续学习。':feedback.text || "");
+    setQuestionMathContent(body, feedback.text||'');
     article.append(heading, body);
     article.setAttribute('role','status');
     const details=document.createElement('dl');details.className='support-check-details';
@@ -5070,11 +5117,19 @@ const proactiveJustificationDrafts = new Map();
     }
     if(details.childNodes.length)article.append(details);
     if(!history && feedback.tone!=='error'){
-      const note=document.createElement('p');note.textContent=feedback.status==='incorrect'||feedback.tone==='warning'
-        ?'本次回答已保存。你可以继续学习，也可以再请知点解释。'
-        :'本次回答已保存。';if(!notSubmitted)article.append(note);
+      if(!notSubmitted){
+        const saved=document.createElement('p');saved.textContent='本次回答已保存。';article.append(saved);
+      }
       if(feedback.questionId){const cards=[...document.querySelectorAll('.question-card[data-question]')],index=cards.findIndex(c=>c.dataset.question===feedback.questionId);if(index>=0){const context=document.createElement('p');context.textContent=`这是针对本次检测第 ${index+1} 题提供帮助后的独立练习，不改变原题的提交结果。`;article.append(context);}}
       const review=otherFormativeReviewNode(feedback.questionId);if(review)article.append(review);
+      const quizReview=courseMeta().isQuiz;
+      if(resultStatus==='incorrect'||resultStatus==='correct'&&!quizReview){
+        const practice=document.createElement('button');
+        practice.type='button';
+        practice.textContent=quizReview?'回课件练习':resultStatus==='correct'?'回课件继续':'回当前关卡再试';
+        practice.onclick=()=>global.TaskSupport?.returnToTask({questionId:feedback.questionId||''});
+        article.append(practice);
+      }
     }
     if(!history && feedback.id){
       const done=document.createElement('button');done.type='button';done.textContent=notSubmitted?'继续学习':'收起结果，继续学习';
@@ -5119,6 +5174,7 @@ const proactiveJustificationDrafts = new Map();
   }
 
   function proactiveInlineOfferNode(suggestion, { recordShown = true } = {}) {
+    const meta=courseMeta();
     global.SupportCycleUI?.markCuePresented?.(suggestion);
     const article = document.createElement("article");
     article.className = "knowledge-message assistant knowledge-proactive-inline-offer";
@@ -5185,7 +5241,9 @@ const proactiveJustificationDrafts = new Map();
       steps.append(summary,activityHost);detail.append(steps);
     }
     if(confirmFirst) {
-      detail.textContent=suggestion.invitation||'刚才这一步有个条件值得对一对。要一起找找它在哪儿起作用吗？';
+      detail.textContent=suggestion.invitation||(suggestion.questionContext?.position
+        ?`要和知点一起核对第 ${suggestion.questionContext.position} 题的作答吗？`
+        :'要和知点一起核对这一步吗？');
     }
     else if(format==="disclosure") {
       const wrapper=document.createElement("div"), toggle=document.createElement("button");
@@ -5225,14 +5283,14 @@ const proactiveJustificationDrafts = new Map();
       && suggestion.action !== 'switch_representation';
     const dismiss = document.createElement("button");
     dismiss.type = "button";
-    dismiss.textContent = isCue ? '结束本轮帮助' : '我先自己试';
+    dismiss.textContent = isCue ? '结束本轮帮助' : meta.isQuiz ? '我自己看解析' : '我先自己试';
     dismiss.addEventListener("click", () => {
       dismissProactiveSuggestion(isCue ? "cue_closed" : "dismiss");
     });
     actions.append(accept, dismiss);
     if(isCue){
       const back=document.createElement('button');back.type='button';back.className='is-primary';
-      back.textContent=enrichmentCue?'试试延伸挑战':recordShown?'回课件试一试':'← 回到题目自己试';
+      back.textContent=enrichmentCue?'试试延伸挑战':meta.isQuiz||recordShown?'回课件练习':'← 回到题目自己试';
       accept.classList.remove('is-primary');
       back.addEventListener('click',()=>{
         const currentSnapshot=designSpaceSnapshot();
@@ -5242,14 +5300,16 @@ const proactiveJustificationDrafts = new Map();
           global.LearningWorkspace.openCoreExtension(origin);
           return;
         }
-        track('proactive_return_to_task',{decisionId:suggestion.decisionId,scopeKey:proactiveScopeKey(courseMeta())});global.TaskSupport?.returnToTask();
+        track('proactive_return_to_task',{decisionId:suggestion.decisionId,scopeKey:proactiveScopeKey(courseMeta())});
+        global.TaskSupport?.returnToTask({questionId:suggestion.questionId||''});
       });
       actions.removeAttribute('aria-label');actions.prepend(back);
       if(enrichmentCue||!recordShown)accept.remove();
       if(!recordShown&&!enrichmentCue){actions.dataset.zhidiCueActions='';actions.className='zhidi-footer-actions';dismiss.classList.add('support-quiet-action');}
-    }else if(!suggestion.followupConfirmationRequired){
-      const later=document.createElement('button');later.type='button';later.textContent='稍后再看';later.onclick=snoozeProactiveSuggestion;actions.append(later);
+    }else if(!suggestion.followupConfirmationRequired&&suggestion.serverIssued){
+      const later=document.createElement('button');later.type='button';later.textContent='加入待复盘';later.onclick=snoozeProactiveSuggestion;actions.append(later);
     }
+    if(proactiveChoiceSaving)for(const button of actions.querySelectorAll('button'))button.disabled=true;
     if(!confirmFirst)article.append(heading);
     const challenge=enrichmentCue&&global.CoreAdvancedChallengeContent?.tasks[suggestion.unitId||proactiveScopeKey(courseMeta())];
     if(challenge&&!confirmFirst){
@@ -5259,6 +5319,11 @@ const proactiveJustificationDrafts = new Map();
       article.append(premise);
     }
     article.append(content, justify, actions);
+    const choiceStatus=designSpaceSnapshot().taskError;
+    if(choiceStatus && !article.querySelector('.task-response-status')){
+      const status=document.createElement('p');status.className='task-response-status';status.setAttribute('role','status');
+      status.textContent=choiceStatus;article.append(status);
+    }
     const starters=isCue&&promptReplyOptions(suggestion);if(starters)article.append(starters);
     const reasoning=proactiveOfferReasoning(suggestion);
     if(reasoning){
@@ -5386,36 +5451,13 @@ const proactiveJustificationDrafts = new Map();
       const nextSupportAuthorized = decision.intervene
         && decision.action !== "stay_silent"
         && serverAuthorizedProactiveDecision(payload, meta);
-      const maximumSupportReached = payload.study?.policyState?.lifecycle?.phase
-        === "maximum_support_reached";
-      const nextSupportCopy = {
-        L2: "一条概念关系线索",
-        L3: "一次子目标拆分",
-        L4: "一个可执行的下一步",
-        L5: "一个保留最后步骤的部分例题"
-      }[decision.supportLevel] || "更具体的说明";
-      proactiveCheckFeedback = {
-        ...result,id:result.checkId||check.id,checkId:result.checkId||check.id,at:result.at||new Date().toISOString(),
-        scopeKey,
-        unitId: meta.unitId, sceneType: meta.sceneType || 'slide',
-        tone: result.status === "correct"
-          ? "success"
-          : result.status === "incorrect" ? "warning" : "neutral",
-        title: result.status === "correct"
-          ? "本轮检查通过"
-          : result.status === "incorrect"
-            ? "还差一个关键关系"
-            : "已结束本轮检查",
-        text: result.status === "correct"
-          ? "这道题的判断正确。可以继续学习；还有疑问时再来和我讨论。"
-          : result.status === "incorrect"
-            ? nextSupportAuthorized
-              ? `这道检查题还有没弄懂的地方。点击“还没弄懂，继续讲解”，知点会接着解释。`
-              : maximumSupportReached
-                ? "这次作答仍有卡点，本轮帮助已到上限，知点不再追加提示。你可以回看课件，或主动提问梳理困难。"
-                : "这次作答仍有卡点，本轮不再追加提示。你可以继续学习，或主动提问。"
-            : "可以回课件再试试，也可以直接向知点提问。"
-      };
+      proactiveCheckFeedback = feedbackFromResult({
+        ...result,checkId:result.checkId||check.id,at:result.at||new Date().toISOString(),
+        unitId:meta.unitId,sceneType:meta.sceneType||'slide'
+      },scopeKey);
+      if(result.status==='incorrect'&&nextSupportAuthorized){
+        proactiveCheckFeedback.text='对照理由，再回课件练一次，或点「还没弄懂，继续讲解」。';
+      }
       global.TaskSupport?.leaveConversation();
       if (nextSupportAuthorized) {
         proactiveDecision = {
@@ -5472,12 +5514,12 @@ const proactiveJustificationDrafts = new Map();
     article.className = "knowledge-message assistant knowledge-proactive-verification";
     article.dataset.independentCheck = 'true';
     article.dataset.proactiveCheckId = check.id || "";
-    const heading = document.createElement("div");
-    const label = document.createElement("strong");
-    label.textContent = "独立检查";
-    const badge = document.createElement("small");
-    badge.textContent = "本轮新题";
-    heading.append(label, badge);
+    article.setAttribute('aria-label','独立检查');
+    if(meta.unitType!=='quiz'){
+      const heading=document.createElement('strong');
+      heading.textContent='独立检查';
+      article.append(heading);
+    }
     const prompt = document.createElement("p");
     setQuestionMathContent(prompt, check.prompt || "");
     const options = document.createElement("div");
@@ -5527,13 +5569,13 @@ const proactiveJustificationDrafts = new Map();
     const decline = document.createElement("button");
     decline.type = "button";
     decline.disabled = proactiveCheckSubmitting;
-    decline.textContent = "结束本轮帮助";
+    decline.textContent = "跳过检查，结束帮助";
     decline.addEventListener("click", () => {
       submitProactiveVerification(check, { declined: true,binding });
     });
     actions.append(submit, decline);
-    const help=document.createElement('p');help.textContent='独立完成一次，再看反馈；本题提交后保留首次结果。';
-    article.append(heading, help, prompt, options, actions);
+    const help=document.createElement('p');help.textContent='选一个答案，再提交查看反馈。';
+    article.append(help, prompt, options, actions);
     if(check.figure&&typeof renderAssessmentFigure==='function'){const figure=document.createElement('div');figure.innerHTML=renderAssessmentFigure(check.figure);if(figure.childNodes.length)article.insertBefore(figure,options);}
     return article;
   }
@@ -5721,7 +5763,7 @@ const proactiveJustificationDrafts = new Map();
     const s=designSpaceSnapshot(),offer=s.offer;
     if(!offer)return true;
     if(offer.action==='switch_representation'||(!studentQuestion&&(offer.authority?.level!=='A2'||proactiveOfferNeedsConfirmation(offer))))return false;
-    if(!acceptProactiveSuggestion({studentQuestion:studentQuestion||offer.authority?.level==='A2'}))return false;
+    if(!await acceptProactiveSuggestion({studentQuestion:studentQuestion||offer.authority?.level==='A2'}))return false;
     await proactiveResolutionChain;
     const now=designSpaceSnapshot();
     if(now.ownerKey!==s.ownerKey||now.generation!==s.generation||now.unitId!==s.unitId||now.sceneType!==s.sceneType)return false;
@@ -5749,7 +5791,10 @@ const proactiveJustificationDrafts = new Map();
     const used=s.taskMessages.filter(m=>m.role==='assistant'&&(!bound||m.contextRef?.proactiveInterventionId===bound)
       &&(!questionId||m.contextRef?.questionId===questionId)&&[further,example].includes(m.contextRef?.inputActionLabel)).length;
     if(used<turnFollowups(s.offer||s.prompt||message)){
-      for(const label of onRequest?[further]:[further,example]){const chip=add(label,()=>global.KnowledgeAssistant.askInTask(label,questionId,{inputOrigin:'action_button',inputActionLabel:label}));chip.dataset.zhidiFollowup='';}
+      for(const label of onRequest?[further]:[further,example]){
+        const question=label===example?'请举一个同类例子，说明这一步该怎样判断。':'请把刚才的提示拆成更小的步骤，告诉我先核对什么。';
+        const chip=add(label,()=>global.KnowledgeAssistant.askInTask(question,questionId,{inputOrigin:'action_button',inputActionLabel:label}));chip.dataset.zhidiFollowup='';
+      }
     }else if(!sticky&&!s.offer){
       add('回到题目自己试',()=>global.TaskSupport?.returnToTask());
     }
@@ -5821,7 +5866,7 @@ const proactiveJustificationDrafts = new Map();
           button.setAttribute("data-knowledge-self-check", intent === "self_check" ? "true" : "false");
           button.setAttribute("data-assistant-intent", intent);
           button.textContent = {
-            self_check: "用一句话复述",
+            self_check: "核对我的理解",
             rephrase: "换一种解释",
             practice: "出一道小题"
           }[intent] || intent;
@@ -7203,20 +7248,23 @@ const proactiveJustificationDrafts = new Map();
       });
     }
     if ((unitChanged || participantChanged || supportChanged) && proactiveDecision) {
-      ignoreProactiveSuggestion(participantChanged ? "participant-change" : "unit-change");
+      const review=state.returnToQuiz;
+      if(!participantChanged&&review?.unitId===proactiveDecision.unitId&&review?.targetUnitId===meta.unitId
+        &&review.unitId===`${meta.unitId}-formative`)clearProactivePresentation();
+      else ignoreProactiveSuggestion(participantChanged ? "participant-change" : "unit-change");
     }
     if (participantChanged) proactiveCoach?.reset?.({ clearCooldowns: true });
     if (participantChanged) {
       supportView = { placement: "inline", modality: "tip", format:"plain" };
       proactiveCheckFeedback=null;proactiveCheckSubmitting=false;
-      proactiveStudy.supportCycles=[];proactiveStudy.agentRuntime=null;proactiveStudy.policyStates=[];
+      proactiveStudy.supportCycles=[];proactiveStudy.deferredReviews=[];proactiveStudy.agentRuntime=null;proactiveStudy.policyStates=[];
       proactiveStudy.learningMemory = null;
       syncProactiveExposureOwner();
     }
     loadProactiveStudy(meta, {
       force: participantChanged
         || quizStateChanged
-        || (unitChanged && !proactiveStudy.assignment)
+        || (unitChanged && (!proactiveStudy.assignment || meta.quizSubmitted))
         || proactiveStudyKey !== `${nextParticipantId}|${meta.chapterId}`
     }).catch(() => {});
     syncProactiveUnit(meta, { force: unitChanged || participantChanged || supportChanged });
@@ -7392,7 +7440,7 @@ const proactiveJustificationDrafts = new Map();
   });
   els.proactiveSnooze.addEventListener("click", () => {
     const suggestion=proactiveDecision;
-    if(suggestion?.followupConfirmationRequired)return dismissProactiveSuggestion();
+    if(suggestion?.followupConfirmationRequired||!suggestion?.serverIssued)return dismissProactiveSuggestion();
     if(suggestion?.authority?.level==='A2'&&suggestion.action!=='switch_representation')return dismissProactiveSuggestion('cue_closed');
     return snoozeProactiveSuggestion();
   });
@@ -7699,12 +7747,28 @@ const proactiveJustificationDrafts = new Map();
       const cycle=result.data.cycle;
       if((cycle?.status==='closed'||cycle?.status==='postponed') && cycle.revision!==s.supportCycle?.revision)
         proactiveCoach?.supportResolved?.(cycle.closeReason||cycle.status);
-      if (action.action === 'postpone') announceProactiveSnooze();
+      if (Array.isArray(result.data.deferredReviews)) {
+        receiveDeferredReviews(result.data.deferredReviews,cycle.id);
+        announceProactiveSnooze();
+      }
       if(["report","start_check"].includes(action.action)){
         if((proactiveDecision?.decisionId||'')===decisionAtStart)proactiveDecision=null;
         if((pendingProactivePrompt?.interventionId||'')===promptAtStart)pendingProactivePrompt=null;
       }
       render();scheduleDesignSpaceSync();return result.data;
+    },
+    async completeDeferredReview(item) {
+      const initial=designSpaceSnapshot(),token=state.authToken;
+      if(!initial.deferredReviews.some(review=>review.id===item.id&&review.source===item.source))return false;
+      const response=await fetch("api/learning/proactive/deferred-reviews/complete",{
+        method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
+        body:JSON.stringify({id:item.id,source:item.source})
+      });
+      const payload=await response.json();
+      if(token!==state.authToken||initial.generation!==exposureGeneration)return false;
+      if(!response.ok||!payload.ok)throw new Error(payload.message||"复盘记录还没保存，请重试。");
+      receiveDeferredReviews(payload.data.deferredReviews,item.id);
+      return true;
     },
     async proactiveActivityRequest(command) {
       const s=designSpaceSnapshot(),owner=state.authToken,decision=proactiveDecision;
@@ -7973,7 +8037,7 @@ const proactiveJustificationDrafts = new Map();
       loadingConversations = false;
       resetProactiveJustification();
       proactiveCheckFeedback=null;proactiveCheckSubmitting=false;
-      proactiveStudy.supportCycles=[];proactiveStudy.agentRuntime=null;proactiveStudy.policyStates=[];
+      proactiveStudy.supportCycles=[];proactiveStudy.deferredReviews=[];proactiveStudy.agentRuntime=null;proactiveStudy.policyStates=[];
       proactiveStudy.learningMemory = null;
       syncProactiveExposureOwner();
       const ownerKey = noteOwnerKey();
@@ -7997,7 +8061,7 @@ const proactiveJustificationDrafts = new Map();
     async finishTaskDiscussion() {
       cancelResponse('discussion_closed');
       const s=designSpaceSnapshot(),life=s.policyState?.lifecycle;
-      if(life?.phase==='accepted_pending_response'&&life.activeDecisionId&&!global.SupportCycleUI?.active(s.supportCycle)){
+      if(life?.phase==='accepted_pending_response'&&life.activeDecisionId&&s.policyState.checkContext?.unitId===s.unitId&&!global.SupportCycleUI?.active(s.supportCycle)){
         const owner=state.authToken,generation=exposureGeneration;
         try{
           const r=await fetch('api/learning/proactive/check',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${owner}`},
@@ -8006,7 +8070,10 @@ const proactiveJustificationDrafts = new Map();
           if(owner!==state.authToken||generation!==exposureGeneration||courseMeta().unitId!==s.unitId)return false;
           if(!r.ok)throw new Error(payload.message||'这轮帮助暂未结束，请重试。');
           if(payload.data?.policyState)applyProactiveStudy({...proactiveStudy,policyState:payload.data.policyState});
-        }catch(error){setStatus(error.message,'warning');return false;}
+        }catch(error){
+          taskRequestError={unitId:s.unitId,sceneType:s.sceneType||'slide',message:error.message};
+          setStatus(error.message,'warning');render();return false;
+        }
       }
       global.TaskSupport?.markDiscussionClosed?.();
       pendingProactivePrompt=null;pendingGeneratedDraft='';

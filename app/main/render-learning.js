@@ -858,7 +858,7 @@ function renderKnowledgeUnit(unit) {
   const actualScene=originalCore?candidate.nativeSceneType:selectedTypeId;
   const nativeFrame=selectedTypeId&&candidate?`<div class="iframe-container multi-scene-courseware-stage" data-knowledge-scene-stage>
       <div class="iframe-loader"><div class="iframe-loader-spinner"></div><p>课件加载中…</p></div>
-      <iframe class="embed-frame" data-courseware-frame ${originalCore?'data-core-scene="true"':''} data-context-id="interactive-frame:${escapeHtml(unit.id)}:${escapeHtml(actualScene)}" data-context-kind="viewport" data-context-scope="interactive" data-context-confidence="low" data-context-scene-type="${escapeHtml(actualScene)}" data-context-label="${escapeHtml(candidate.title || unit.label)}" title="${escapeHtml(candidate.title || unit.label)}" sandbox="allow-scripts allow-forms allow-pointer-lock allow-popups" allow="fullscreen; autoplay"></iframe>
+      <iframe class="embed-frame" data-courseware-frame ${originalCore?'data-core-scene="true"':''} data-context-id="interactive-frame:${escapeHtml(unit.id)}:${escapeHtml(actualScene)}" data-context-kind="viewport" data-context-scope="interactive" data-context-confidence="low" data-context-scene-type="${escapeHtml(actualScene)}" data-context-label="${escapeHtml(candidate.title || unit.label)}" title="${escapeHtml(candidate.title || unit.label)}" sandbox="allow-scripts allow-forms allow-pointer-lock allow-popups" allow="fullscreen; autoplay${originalCore?'; focus-without-user-activation *':''}"></iframe>
     </div>`:'';
   const resourceBody = coreSelected&&!originalCore
     ? `<div class="multi-scene-courseware-stage core-learning-activity" data-core-learning-task data-knowledge-scene-stage data-context-id="core-task:${escapeHtml(unit.id)}" data-context-kind="interaction" data-context-scope="interactive" data-context-confidence="medium" data-context-scene-type="core" data-context-label="${escapeHtml(candidate.title)}" tabindex="-1"></div>`
@@ -944,7 +944,7 @@ function renderKnowledgeUnit(unit) {
         iframeEl.style.pointerEvents = '';
         iframeEl.dataset.interactionReady = 'true';
         const node = loader();
-        if (node) { node.classList.add('hidden'); window.setTimeout(() => node.remove(), 300); }
+        node?.remove();
       }));
       try {
         setupIframeInteractionTracking(iframeEl, unit);
@@ -1255,6 +1255,7 @@ function renderQuiz(unit) {
       unit.label,
       `
         ${submitted ? '' : renderAssessmentBanner(unit)}
+        <div data-quiz-check-host></div>
         <div class="quiz-card" data-context-id="quiz:${escapeHtml(unit.id)}:page" data-context-kind="quiz" data-context-scope="quiz" data-context-confidence="medium" data-context-label="${escapeHtml(unit.label)}">
           ${quizTopBanner}
           ${researchReceipt?'<p class="quiz-version-notice">符号说明：f(a)是输入恰好为a时的输出；x→a表示x接近a。简答可以用日常语言说明，提交前可以回来修改。</p>':''}

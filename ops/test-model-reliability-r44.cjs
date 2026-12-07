@@ -39,9 +39,11 @@ async function main(){
   assert.equal(calls,1);
   calls=0;global.fetch=async()=>{calls++;return httpError(429,'35');};
   const rate={...options,apiKey:'synthetic-rate-error'};
-  await assert.rejects(llm.completeChat(rate),e=>e.status===429&&e.retryAfterMs===35000);
+  for(let attempt=0;attempt<3;attempt++){
+    await assert.rejects(llm.completeChat(rate),e=>e.status===429&&e.retryAfterMs===35000&&e.transport.attempts===1);
+  }
   await assert.rejects(llm.completeChat(rate),e=>e.code==='MODEL_SERVICE_UNAVAILABLE'&&e.retryAfterMs>33000);
-  assert.equal(calls,1);
+  assert.equal(calls,3);
   calls=0;global.fetch=async()=>{calls++;return httpError(503,'10');};
   await assert.rejects(llm.completeChat({...options,apiKey:'synthetic-backoff'}),e=>e.status===503&&e.retryAfterMs===10000);
   assert.equal(calls,1,'long Retry-After is not retried within the classroom turn');
@@ -63,7 +65,8 @@ async function main(){
   const cancelled=new AbortController();cancelled.abort();
   await assert.rejects(support.generateSupport(input,{signal:cancelled.signal,complete:()=>assert.fail('aborted support called provider')}),{name:'AbortError'});
   let now=0;const breaker=createCircuitBreaker({clock:()=>now,cooldownMs:15000});
-  breaker.finish(breaker.begin('safe'),Object.assign(new Error('fixture'),{code:'MODEL_HTTP_ERROR',status:429,retryAfterMs:22000}));
+  const rateLimit=Object.assign(new Error('fixture'),{code:'MODEL_HTTP_ERROR',status:429,retryAfterMs:22000});
+  for(let failure=0;failure<3;failure++)breaker.finish(breaker.begin('safe'),rateLimit);
   now=22000;const probe=breaker.begin('safe');assert(probe.probe);
   breaker.finish(probe,Object.assign(new Error('cancelled'),{name:'AbortError',code:'MODEL_CANCELLED'}));
   now=23000;breaker.finish(breaker.begin('safe'));assert.equal(breaker.snapshot('safe').failures,0);

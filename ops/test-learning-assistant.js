@@ -10,8 +10,15 @@ const {
   mockAssistantAnswer,
   parseInterventionDecision,
   quizReviewContinuation,
+  quizReviewReady,
   resolveAssistantContext
 } = require("../lib/learning-assistant");
+
+const adaptiveUnit = {quizQuestions:[{id:"core",adaptiveRole:"core"},{id:"diagnostic",adaptiveRole:"diagnostic"}]};
+const failedCore = {question_id:"core",is_correct:0};
+assert.equal(quizReviewReady(adaptiveUnit,[failedCore]),false);
+assert.equal(quizReviewReady(adaptiveUnit,[failedCore,{question_id:"diagnostic",is_correct:0}]),true);
+assert.equal(quizReviewReady(adaptiveUnit,[{question_id:"core",is_correct:1}]),true);
 
 const route = {
   versionId: "assistant-fixture-v1",

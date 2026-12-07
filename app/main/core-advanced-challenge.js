@@ -68,7 +68,6 @@
     section.addEventListener('cq:challenge-shown',syncOriginal);
     const close=el('button','收起挑战','core-advanced-close');close.type='button';close.onclick=()=>{draft.open=false;persist(unit,draft);section.remove();host.classList.remove('has-advanced-challenge','advanced-show-original','has-mastery-challenge');};if(!mastery)actions.append(original);actions.append(close);title.append(actions);
     section.append(title);
-    if(mastery)section.append(el('p','独立挑战模式（纯正误反馈 · 无前置提示）'));
     section.append(el('p',task.prompt));
     if(task.table){const table=el('table');task.table.forEach((row,i)=>{const tr=el('tr');row.forEach(value=>tr.append(el(i?'td':'th',value)));table.append(tr);});section.append(table);}
     const graph=el('div',null,'core-advanced-graph');if(task.graph){drawGraph(graph,task,draft.answer);section.append(graph);}
@@ -87,7 +86,9 @@
     const result=el('p',null,'core-advanced-result');result.setAttribute('role','status');
     const last=draft.attempts.at(-1);
     function showResult(attempt){
-      result.textContent=mastery?(attempt.correct?'正。':'误。')+' '+task.keyFact:attempt.correct?'挑战完成。 '+task.feedback:task.retry?.(attempt.answer)||'再核对一次题目的各项条件，看看哪一项还没满足。';
+      const explanation=mastery?task.keyFact:attempt.correct?task.feedback:task.retry?.(attempt.answer)||task.hints.L3;
+      const next=attempt.correct?'可以收起挑战，继续本节学习。':'修改后，点「核验我的挑战」再试。';
+      result.textContent=[attempt.correct?'挑战完成。':'这次结果还需调整。',explanation,next].join(' ');
       result.dataset.correct=String(attempt.correct);
     }
     if(last&&task.fields.every(field=>String(last.answer[field.id])===String(draft.answer[field.id])))showResult(last);
@@ -118,10 +119,10 @@
     if(!content.tasks[unit?.id]||unit.id!==currentUnitId)return false;
     const draft=draftFor(unit,true);
     if(draft.challengeMode==='mastery_no_hint')return true;
-    draft.challengeMode='mastery_no_hint';draft.open=true;persist(unit,draft);
+    draft.challengeMode='mastery_no_hint';persist(unit,draft);
     analyticsTrack('dynamic_challenge_unlocked',{unitId:unit.id,eventId:'dynamic-challenge:'+draft.key,
       data:{challengeMode:draft.challengeMode,reason:'two_consecutive_independent_correct'}});
-    return mount(unit);
+    return true;
   }
   root.addEventListener('cq:lesson-rendered',()=>{const unit=typeof getUnit==='function'?getUnit():null;if(content.tasks[unit?.id])mount(unit);});
   root.addEventListener('cq:classroom-surface-change',()=>{const unit=typeof getUnit==='function'?getUnit():null;if(content.tasks[unit?.id])mount(unit);});

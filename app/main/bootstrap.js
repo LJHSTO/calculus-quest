@@ -72,6 +72,7 @@ function renderBottomNextButton() {
   nextBtn.dataset.learningPrimaryAction = "true";
   const needsQuizSubmit = unit.type === "quiz" && !unit.placeholderQuiz && !(state.submittedQuizzes || []).includes(unit.id);
   const knowledgeAction = window.LearningWorkspace?.knowledgePrimaryAction?.(unit);
+  const quizReviewBlock = unit.type==='quiz' ? window.TaskSupport?.quizReviewBlock?.() : '';
   const needsSceneChoice = !knowledgeAction && unit.type === "knowledge" && !selectedKnowledgeSceneType(unit);
   const pending = typeof agenticIsCurrentPending === "function" && agenticIsCurrentPending(unit.id);
   const returningToQuiz = typeof quizResourceReviewContext === "function"
@@ -115,6 +116,10 @@ function renderBottomNextButton() {
     nextBtn.dataset.scrollKnowledgeScene = "true";
     nextBtn.setAttribute("aria-controls", "knowledge-scene-panel");
   }
+  if (quizReviewBlock && !outcomeAction && !needsQuizSubmit) {
+    nextBtn.textContent = quizReviewBlock;
+    nextBtn.disabled = false;
+  }
   nextBtn.addEventListener("click", outcomeAction
     ? () => window.KnowledgeAssistant?.openOutcomeStage?.(outcomeAction.stageId || "")
     : completeAndAdvanceCurrentUnit);
@@ -123,12 +128,38 @@ function renderBottomNextButton() {
   if(originalCore&&originalScene&&knowledgeAction&&!['independent_check','lecture_next','enter_interaction','loading'].includes(knowledgeAction.kind)){
     const status=document.createElement('span');status.className='original-core-status';status.dataset.originalCoreStatus='';status.dataset.originalCoreUnit=unit.id;status.setAttribute('role','status');status.textContent=originalScene.completion;
     wrapper.append(status);
+    if((knowledgeAction.kind==='complete'&&window.CoreLearningActivity?.result(unit)?.correct
+      ||window.CoreLearningActivity?.originalResult(unit)?.independentMastery)
+      &&window.CoreAdvancedChallengeContent?.tasks[unit.id]){
+      const extension=document.createElement('button');
+      extension.type='button';extension.className='button soft bottom-nav-btn';extension.textContent='选做延伸挑战';
+      extension.addEventListener('click',()=>{
+        if(window.KnowledgeAssistant?.pendingIndependentCheck?.())return;
+        window.CoreLearningActivity.openExtension(unit);
+      });
+      wrapper.append(extension);
+    }
   }
   wrapper.appendChild(nextBtn);
   if(originalCore)window.CoreLearningActivity?.updateOriginalStatus?.(unit);
   wrapper.hidden = false;
   scheduleLearningActionDockPosition();
 }
+
+let quizReviewNavigationKey = '';
+window.addEventListener('cq:proactive-state', event => {
+  const next = event.detail;
+  const block = window.TaskSupport?.quizReviewBlock?.(next) || '';
+  const key = block ? `${next.unitId}:${block}` : '';
+  if (key !== quizReviewNavigationKey) {
+    quizReviewNavigationKey = key;
+    renderBottomNextButton();
+  }
+  document.querySelectorAll('[data-quiz-review-next]').forEach(button => {
+    const label = block || button.dataset.quizReviewNext;
+    if (button.textContent !== label) button.textContent = label;
+  });
+});
 
 let authMode = "login";
 
