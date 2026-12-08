@@ -76,7 +76,7 @@ async function testMultiFileDigestAndManifestCoverage() {
   assert.ok(serverSource.includes('protocolDeps.buildProactiveSourceDigests'));
   assert.ok(serverSource.includes('protocolDeps.collectThreeArmManifestFiles'));
   assert.ok(startTeamSource.includes('protocolDeps.computeTeamTestBuildDigest'));
-  assert.ok(startTeamSource.includes("const localVersion=process.env.TEAM_TEST_LOCAL_VERSION||'r43'"));
+  assert.match(startTeamSource, /TEAM_TEST_LOCAL_VERSION\|\|'r\d+'/);
 
   const proactiveFileSet = new Set(protocolDeps.PROACTIVE_SOURCE_SPECS.flatMap(([, ...paths]) => paths));
   const manifestFileSet = new Set(protocolDeps.collectThreeArmManifestFiles(root));

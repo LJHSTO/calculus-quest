@@ -23,14 +23,66 @@ function figure(parent,q){const f=q.figure;if(f?.src){const img=el('img');img.sr
 function rubric(parent,r){if(!r)return;const box=el('section',undefined,'rubric');box.append(el('strong','教师评分依据'));if(r.criteria)for(const c of r.criteria){box.append(el('p',c.label));const list=el('ol');list.start=0;c.levels.forEach(v=>list.append(el('li',v)));box.append(list);}else box.append(el('p',strings(r)));if(r.guide)box.append(el('p',r.guide));if(r.mathKeys)for(const [key,v]of Object.entries(r.mathKeys))box.append(el('p',(key==='initial'?'初次尝试':'新题检查')+'：'+v.answer+'。'+v.analysis));if(r.missingPolicy)box.append(el('p',r.missingPolicy));if(r.automaticScoringRules){box.append(el('strong','客观计分规则'));for(const rule of r.automaticScoringRules)box.append(el('p',rule));}parent.append(box);}
 const phaseTitle={attempt:'先作判断',support:'选择核对方式',check:'独立完成新题',reflect:'根据新记录决定下一步'};
 function multiChoiceInstruction(q){const labels=(q.exclusiveOptions||[]).map(value=>q.options[value-1]);return labels.length?'可以多选。'+labels.map(label=>'“'+label+'”单独选择。').join(''):'可以多选。';}
-function companionCopy(message){return message ? [message.modeBadge,message.speaker,message.text].filter(Boolean).join('　') : ''; }
-function phaseCopy(p){return [p.notice,p.maxInspections&&`核验配额：最多 ${p.maxInspections} 项`,p.evidencePrompt,p.evidence?.map(o=>optionLabel(o)).join(' / '),p.invitation,p.actions?.map(o=>o.label).join(' / '),...(p.observations||[]),p.closureBanner,p.newEvidence,companionCopy(p.aiFollowup),p.decisions?.map(o=>o.label).join(' / '),p.responsePrompt,...(!p.caseCard&&p.reasonOptions ? [p.reasonPrompt,p.reasonOptions.map(o=>o.label).join(' / ')] : [])].filter(Boolean);}
+function phaseCopy(p){return [p.notice,p.maxInspections&&`核验配额：最多 ${p.maxInspections} 项`,p.invitation,p.closureBanner,p.newEvidence,p.responsePrompt].filter(Boolean);}
 function scenarioChoices(q){return [[q.evidencePrompt,q.evidenceOptions],['设置方案',q.planChoices],[q.verificationPrompt,q.verificationOptions],...(q.caseCard?[[q.reasonPrompt,q.reasonOptions]]:[])].filter(([,options])=>options?.length);}
+function phaseChoices(phase) {
+  return [
+    [phase.evidencePrompt, phase.evidence, phase.evidenceSelection],
+    ['结论与下次回应知点的做法', phase.decisions],
+    [phase.reasonPrompt, phase.reasonOptions]
+  ].filter(([, options]) => options?.length);
+}
+function optionsList(parent, prompt, options, selection) {
+  if (prompt) parent.append(el('h5', prompt));
+  const list = el('ul', undefined, 'item-options');
+  for (const option of options) {
+    const item = el('li');
+    if (selection) {
+      const marker = el('span', '☐ ');
+      marker.setAttribute('aria-hidden', 'true');
+      item.append(marker);
+    }
+    item.append(document.createTextNode(optionLabel(option)));
+    list.append(item);
+  }
+  parent.append(list);
+}
+function companionSnapshot(parent, message) {
+  if (!message) return;
+  const card = el('aside', undefined, 'regulation-review-record');
+  card.append(el('strong', message.speaker));
+  const settings = message.settingPills?.join(' · ') || message.modeBadge;
+  if (settings) card.append(el('p', settings, 'small'));
+  card.append(el('p', message.text));
+  parent.append(card);
+}
+const observationRows = phase => (phase.observations || []).map((entry, index) =>
+  typeof entry === 'string' ? [phase.actions?.[index]?.label || `记录 ${index + 1}`, entry] : [entry.label, entry.text]);
+function regulationPhase(parent, phase) {
+  const sub = el('section', undefined, 'regulation-review-phase');
+  sub.append(el('h4', phase.stageLabel || phaseTitle[phase.phase]));
+  companionSnapshot(sub, phase.aiIntervention || phase.aiDraft);
+  if (phase.independentBanner) sub.append(el('p', phase.independentBanner, 'question-text'));
+  regulationVisual(sub, phase);
+  question(sub, { ...phase, context: null, phases: null });
+  for (const line of phaseCopy(phase)) sub.append(el('p', line));
+  const records = observationRows(phase);
+  if (records.length) table(sub, ['可打开的核查记录', '打开后显示的内容'], records);
+  else if (phase.actions?.length) optionsList(sub, '可打开的核查记录', phase.actions);
+  companionSnapshot(sub, phase.aiFollowup);
+  for (const [prompt, options, selection] of phaseChoices(phase)) optionsList(sub, prompt, options, selection);
+  parent.append(sub);
+}
 function regulationVisual(parent, phase) {
   if (phase.visual?.models) {
-    const { models, measurements } = phase.visual;
+    const { models, measurements, candidateInputs } = phase.visual;
     table(parent, ['候选方案', '预测坐标'], models.map(({ label, points }) => [label, points.map(([x, y]) => `(${x}, ${y})`).join(' → ')]));
     table(parent, ['输入 x', '实测输出'], measurements.map(([x, value]) => [x, value ?? '待测']));
+    if (candidateInputs) parent.append(el('p', `可测候选点　${candidateInputs.map(x => `x = ${x}`).join(' · ')}`));
+    return;
+  }
+  if (phase.visual?.graphEvidence) {
+    table(parent, ['图像位置', '此阶段可见的记录'], phase.visual.graphEvidence);
     return;
   }
   if (phase.formulas) {
@@ -52,8 +104,71 @@ function regulationSettings(parent, task) {
   parent.append(el('h4', '原设置对应的知点行为'));
   table(parent, ['设置', '行为预览'], task.dimensions.map(({ label, id }) => [label, task.behaviorByOption[id][task.currentSettings[id]]]));
 }
-function question(parent,q){if(q.context&&!q.caseCard)parent.append(el('p',q.context,'question-text'));if(q.causalEpisode){parent.append(el('h4',q.caseCard.student+' · 设置与学习记录'));table(parent,['阶段','记录'],q.causalEpisode.map(({step,badge,text})=>[`${step}. ${badge}`,text]));}else if(q.caseCard){const {student,goodAt,trouble,quote}=q.caseCard;parent.append(el('h4',student+' · 同学求助卡'));table(parent,['记录','详情'],[['学习表现',goodAt],['刚遇到的困扰',trouble],['同学原话',quote]]);}const text=q.phases?.length?null:(q.question?.prompt||q.question||q.prompt||q.text||(!q.phase&&q.title));if(typeof text==='string'&&text!==q.context)parent.append(el('p',text,'question-text'));if(!q.phases?.length)figure(parent,q.question&&typeof q.question==='object'?q.question:q);const options=q.phases?.length?null:(q.question?.options||(q.planChoices?null:q.options));if(options){const list=el('ol',undefined,'item-options');options.forEach((o,i)=>list.append(el('li',optionLabel(o,i))));parent.append(list);}if(q.scale&&!options)parent.append(el('p',q.scale,'small'));if(q.responseLabels)parent.append(el('p',q.responseLabels.join(' · '),'small'));if(q.allowNotApplicable)parent.append(el('p','可选：'+q.notApplicableLabel,'small'));if(q.notApplicable)parent.append(el('p','可选：'+(typeof q.notApplicable==='string'?q.notApplicable:q.notApplicable.label),'small'));if(q.type==='multi_choice')parent.append(el('p',multiChoiceInstruction(q),'small'));if(q.source){const source=el('p','依据：'+q.source,'small');if(q.sourceUrl){const a=el('a','查看资料');a.href=q.sourceUrl;a.target='_blank';a.rel='noopener';source.append(document.createTextNode(' '),a);}parent.append(source);}if(q.showIf)parent.append(el('p','仅在相关经历适用时出现。','small'));if(q.answer!==undefined||q.analysis)parent.append(el('div','参考答案　'+answerLabel(q)+(q.analysis&&q.analysis!==q.referenceAnswer?'\n解析　'+q.analysis:''),'answer-box'));if(q.meaning&&q.meaning!==q.text)parent.append(el('p',q.meaning));if(q.preferenceOptions)table(parent,['选项','会怎样提醒或帮助'],q.preferenceOptions.map(o=>[o.label,o.detail||'—']));if(q.example)parent.append(el('p',q.example));if(q.help)parent.append(el('div',q.help.text,'answer-box'));if(q.phases?.length)for(const phase of q.phases){const sub=el('section');sub.append(el('h4',phase.stageLabel||phaseTitle[phase.phase]));const intervention=companionCopy(phase.aiIntervention||phase.aiDraft);if(intervention)sub.append(el('p',intervention,'question-text'));if(phase.independentBanner)sub.append(el('p',phase.independentBanner,'question-text'));regulationVisual(sub,phase);question(sub,{...phase,context:phase.context===q.context?'':phase.context,phases:null});for(const line of phaseCopy(phase))sub.append(el('p',line));parent.append(sub);}for(const [prompt,options] of scenarioChoices(q)){parent.append(el('h4',prompt));const list=el('ul',undefined,'item-options');for(const option of options)list.append(el('li',option.label));parent.append(list);}if(q.dimensions)regulationSettings(parent,q);rubric(parent,q.rubric);if(q.rubric?.scoringProcedure)parent.append(el('p',q.rubric.scoringProcedure));if(q.rubric?.scoringAnchors?.length)table(parent,['评分例子','观察到的记录','怎样评分'],q.rubric.scoringAnchors.map(a=>[a.case,a.example,a.rule]));if(q.rubric?.dimensionEvidence&&Object.keys(q.rubric.dimensionEvidence).length)table(parent,['维度','情境中的证据'],Object.entries(q.rubric.dimensionEvidence).map(([id,value])=>[q.dimensions?.find(d=>d.id===id)?.label||id,value]));}
-function editableText(q){let s=q.causalEpisode?.map(({step,badge,text})=>`${step}. ${badge}　${text}`).join('\n') || (q.context?q.context+'\n\n':'');s+=q.phases?.length?'':strings(q.question?.prompt||q.question||q.prompt||q.text||(!q.phase&&q.title));const options=q.phases?.length?null:(q.question?.options||(q.planChoices?null:q.options));if(options)s+='\n'+options.map((o,i)=>`${i+1}. ${optionLabel(o,i)}`).join('\n');const figureData=q.question&&typeof q.question==='object'?q.question:q;if(!q.phases?.length&&figureData.table)s+='\n表格：\n'+figureData.table.map(row=>row.join(' | ')).join('\n');if(!q.phases?.length&&figureData.figure)s+='\n图形说明：'+figureData.figure.alt;if(q.scale)s+='\n量表：'+q.scale;if(q.source)s+='\n依据：'+q.source;if(q.type==='multi_choice')s+='\n'+multiChoiceInstruction(q);if(q.answer!==undefined)s+='\n参考答案：'+answerLabel(q);if(q.analysis)s+='\n解析：'+q.analysis;if(q.phases)for(const p of q.phases)s+='\n\n'+(p.stageLabel||phaseTitle[p.phase])+'\n'+editableText({...p,context:p.context===q.context?'':p.context,phases:null})+'\n'+[companionCopy(p.aiIntervention||p.aiDraft),p.independentBanner,...phaseCopy(p)].filter(Boolean).join('\n');if(q.preferenceOptions)s+='\n'+q.preferenceOptions.map(o=>o.label+' · '+o.detail).join('\n');if(q.help)s+='\n'+q.help.text;for(const [prompt,options] of scenarioChoices(q))s+='\n'+prompt+'\n'+options.map(option=>option.label).join('\n');if(q.rubric)s+='\n评分说明：'+strings(q.rubric);if(q.dimensions)s+='\n当前设置：'+q.dimensions.map(d=>d.label+'：'+d.options.find(o=>o[0]===q.currentSettings?.[d.id])?.[1]).join('；');return s;}
+const evidenceLabels = { aiIntervention:'知点提示', initialReason:'核查计划', inspections:'实际核查',
+  independentCheck:'独立检验', reflectionDecision:'后续决定', reflectionReasonChoice:'后续依据',
+  evidenceChoice:'关键证据', choice:'设置方案', verificationChoice:'核验标准', reasonChoice:'安排依据' };
+function question(parent,q){
+  if(q.context&&!q.caseCard)parent.append(el('p',q.context,'question-text'));
+  if(q.causalEpisode){
+    parent.append(el('h4',q.caseCard.student+' · 设置与学习记录'));
+    for(const {step,badge,text} of q.causalEpisode){
+      const card=el('section',undefined,'regulation-review-record');
+      card.append(el('strong',`${step}. ${badge}`),el('p',text));
+      parent.append(card);
+    }
+  }else if(q.caseCard){
+    const {student,goodAt,trouble,quote}=q.caseCard;
+    parent.append(el('h4',student+' · 同学求助卡'));
+    table(parent,['记录','详情'],[['学习表现',goodAt],['刚遇到的困扰',trouble],['同学原话',quote]]);
+  }
+  const text=q.phases?.length?null:(q.question?.prompt||q.question||q.prompt||q.text||(!q.phase&&q.title));
+  if(typeof text==='string'&&text!==q.context)parent.append(el('p',text,'question-text'));
+  if(!q.phases?.length)figure(parent,q.question&&typeof q.question==='object'?q.question:q);
+  const options=q.phases?.length?null:(q.question?.options||(q.planChoices?null:q.options));
+  if(options){
+    const list=el('ol',undefined,'item-options');
+    for(const option of options)list.append(el('li',optionLabel(option)));
+    parent.append(list);
+  }
+  if(q.scale&&!options)parent.append(el('p',q.scale,'small'));
+  if(q.responseLabels)parent.append(el('p',q.responseLabels.join(' · '),'small'));
+  if(q.allowNotApplicable)parent.append(el('p','可选：'+q.notApplicableLabel,'small'));
+  if(q.notApplicable)parent.append(el('p','可选：'+(typeof q.notApplicable==='string'?q.notApplicable:q.notApplicable.label),'small'));
+  if(q.type==='multi_choice')parent.append(el('p',multiChoiceInstruction(q),'small'));
+  if(q.source){
+    const source=el('p','依据：'+q.source,'small');
+    if(q.sourceUrl){
+      const link=el('a','查看资料');link.href=q.sourceUrl;link.target='_blank';link.rel='noopener';
+      source.append(document.createTextNode(' '),link);
+    }
+    parent.append(source);
+  }
+  if(q.showIf)parent.append(el('p','仅在相关经历适用时出现。','small'));
+  if(q.answer!==undefined||q.analysis)parent.append(el('div','参考答案　'+answerLabel(q)+(q.analysis&&q.analysis!==q.referenceAnswer?'\n解析　'+q.analysis:''),'answer-box'));
+  if(q.meaning&&q.meaning!==q.text)parent.append(el('p',q.meaning));
+  if(q.preferenceOptions)table(parent,['选项','会怎样提醒或帮助'],q.preferenceOptions.map(o=>[o.label,o.detail||'—']));
+  if(q.example)parent.append(el('p',q.example));
+  if(q.help)parent.append(el('div',q.help.text,'answer-box'));
+  for(const phase of q.phases || [])regulationPhase(parent,phase);
+  for(const [prompt,choices] of scenarioChoices(q))optionsList(parent,prompt,choices);
+  if(q.dimensions)regulationSettings(parent,q);
+  rubric(parent,q.rubric);
+  if(q.rubric?.scoringProcedure)parent.append(el('p',q.rubric.scoringProcedure));
+  if(q.rubric?.scoringAnchors?.length)table(parent,['评分例子','观察到的记录','怎样评分'],q.rubric.scoringAnchors.map(a=>[a.case,a.example,a.rule]));
+  if(q.rubric?.dimensionEvidence&&Object.keys(q.rubric.dimensionEvidence).length)table(parent,['维度','情境中的证据'],Object.entries(q.rubric.dimensionEvidence).map(([id,value])=>[evidenceLabels[id]||q.dimensions?.find(d=>d.id===id)?.label||id,value]));
+}
+function editableText(q){
+  const content=el('div');
+  question(content,q);
+  return [...content.children].map(section => readableText(section)).filter(Boolean).join('\n\n');
+}
+function readableText(node){
+  if(node.matches('table'))return [...node.rows].map(row=>[...row.cells].map(cell=>cell.textContent).join(' | ')).join('\n');
+  if(node.matches('img'))return node.alt;
+  if(node.matches('ol, ul'))return [...node.children].map((item,index)=>`${index+1}. ${item.textContent}`).join('\n');
+  if(node.matches('section, aside'))return [...node.children].map(readableText).filter(Boolean).join('\n');
+  return node.textContent;
+}
 function badge(key){const status=shared.edits[key]?.status||'pending';return el('span',({pending:'待确认',approved:'已确认',needs_changes:'需修改'})[status],'badge '+status);}
 function editor(parent,key,original){const saved=shared.edits[key];const sharedView=el('div');parent.append(sharedView);const showSaved=s=>{sharedView.replaceChildren();if(s){sharedView.append(el('h4','共同修订稿'),el('div',s.text,'shared-copy'),el('p',s.editor+' · '+new Date(s.at).toLocaleString('zh-CN'),'small'));if(s.note)sharedView.append(el('p','审阅意见：'+s.note));}};showSaved(saved);const details=el('details');details.append(el('summary','修改内容或填写审阅意见'));const form=el('form',undefined,'edit-form'),text=el('textarea'),note=el('textarea'),select=el('select');form.dataset.editKey=key;
 const who=el('input'),nameLabel=el('label','本条审阅人姓名');who.dataset.reviewer='';who.maxLength=80;who.required=true;who.autocomplete='name';who.value=$('#reviewer').value;who.placeholder='填写一次，全页通用';nameLabel.className='review-name';nameLabel.append(who);form.append(nameLabel);

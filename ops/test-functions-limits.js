@@ -53,11 +53,12 @@ for (const point of chapter.modules.flatMap((module) => module.knowledgePoints))
 assert.equal(checks.common.length + checks.specific.length, 96);
 for (const [id, version] of [
   ["fl-r14-pre-X-1", "functions-limits-readable-r14-20261112"],
-  ["fl-r37-pre-X-1", registry.version],
+  ["fl-r37-pre-X-1", "functions-limits-blueprint-r37-20261119"],
+  ["fl-r52-pre-X-1", registry.version],
   ["V14-C1-fl-r2-pre-1", "functions-limits-assessment-r4"]
 ]) assert.equal(registry.versionForQuestionId(id), version);
 
-console.log(`函数与极限 r37 校验通过：前后测各 8 题/10 分、6 个知识点各 2 道形成题、${checks.common.length + checks.specific.length} 道 r37 独立检查。`);
+console.log(`函数与极限校验通过：r52 前后测各 8 题/10 分、6 个知识点各 2 道形成题及 ${checks.common.length + checks.specific.length} 道 r37 历史独立检查。`);
 
 const r50Checks = require('../lib/assessments/functions-limits-checks-r50');
 const r50Adapter = require('../lib/proactive-policy/adapters/functions-limits-r50');

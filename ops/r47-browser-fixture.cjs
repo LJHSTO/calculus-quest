@@ -42,6 +42,7 @@ async function withStudyServer(channel, test) {
         DB_PATH: path.join(dbFolder, `${channel}-r47.db`), ADMIN_TOKEN: admin, LOCAL_ADMIN_AUTH_BYPASS: 'false',
         LLM_PROVIDER: 'mock', GRADING_LLM_PROVIDER: 'mock', ASSESSMENT_LLM_ENABLED: 'false',
         PROACTIVE_POLICY_MODE: 'active', PROACTIVE_PARTICIPATION_MODE: 'implicit-pilot',
+        PROACTIVE_ASSIGNMENT_SALT: 'isolated-browser-fixture',
         PROACTIVE_EXPERIMENT_CHAPTER_ID: 'V14-C1', PROACTIVE_EXPERIMENT_ARMS: 'treatment_full',
         PROACTIVE_DISPLAY_ARMS: 'treatment_full', PROACTIVE_ADAPTER_VERSION: 'functions-limits-adapter-r37',
         PROACTIVE_OUTCOME_INSTRUMENT_VERSION: 'functions-limits-retention-r4', RESEARCH_CONTROLS_ENABLED: 'true',

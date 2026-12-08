@@ -3,18 +3,24 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const legacy = require('../lib/assessments/regulation-transfer-r50');
+const prior = require('../lib/assessments/regulation-transfer-r51');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright-core');
 const { withStudyServer, button, openRehearsal } = require('./r47-browser-fixture.cjs');
-const { version, mathSummary, publicTask } = require('../lib/assessments/regulation-transfer-r51');
+const { version, mathSummary, publicTask } = require('../lib/assessments/regulation-transfer-r52');
 const { behaviorSummary } = require('../app/shared/learner-preferences');
 
 async function journey(browser, { base, api }, viewport) {
-  const page = await browser.newPage({ viewport });
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
   const pageErrors = [], consoleErrors = [], failedRequests = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('console', event => { if (event.type() === 'error') consoleErrors.push(event.text()); });
-  page.on('requestfailed', request => failedRequests.push([request.method(), request.url(), request.failure()?.errorText]));
+  page.on('requestfailed', request => {
+    const error = request.failure()?.errorText;
+    if (error === 'net::ERR_ABORTED' && request.url().endsWith('/api/announcements/stream')) return;
+    failedRequests.push([request.method(), request.url(), error]);
+  });
   page.on('response', response => {
     if (response.status() < 400) return;
     const route = new URL(response.url()).pathname;
@@ -24,7 +30,7 @@ async function journey(browser, { base, api }, viewport) {
   try {
     const actor = await openRehearsal(page, base);
     const runId = actor.participant.participantId;
-    assert.equal(version, 'regulation-transfer-r51-20261208');
+    assert.equal(version, 'regulation-transfer-r52-20261208');
     assert.equal(actor.participant.study.regulationVersion, version);
     const identity = { arm: 'B', token: actor.token };
     const state = () => api('study/regulation', identity);
@@ -34,8 +40,8 @@ async function journey(browser, { base, api }, viewport) {
     const missionBar = dialog.locator('.reg-mission-bar');
     const choice = (field, value) => dialog.locator(`input[name="reg-${field}"][value="${value}"]`);
     const choose = (field, value) => choice(field, value).click();
-    const screenshot = name => process.env.CQ_R51_SCREENSHOTS && page.screenshot({
-      path: path.join(process.env.CQ_R51_SCREENSHOTS, `${viewport.width}x${viewport.height}-${name}.png`)
+    const screenshot = name => process.env.CQ_R52_SCREENSHOTS && page.screenshot({
+      path: path.join(process.env.CQ_R52_SCREENSHOTS, `${viewport.width}x${viewport.height}-${name}.png`)
     });
     const noSvgOverlap = async () => {
       const overlaps = await dialog.locator('svg.reg-svg-chart text').evaluateAll(nodes => {
@@ -53,6 +59,11 @@ async function journey(browser, { base, api }, viewport) {
         .filter(el => el.scrollWidth > (el === document.documentElement ? innerWidth : el.clientWidth))
         .map(el => el.className || el.tagName));
       assert.deepEqual(overflowing, [], `horizontal overflow at ${viewport.width}px`);
+      const undersized = await dialog.locator('button, .reg-choice, .reg-setting-pill').evaluateAll(nodes => nodes.filter(node => {
+        const box = node.getBoundingClientRect();
+        return box.height > 0 && (box.height < 40 || box.width < 40);
+      }).map(node => node.textContent));
+      assert.deepEqual(undersized, [], 'regulation control targets have at least 40px on each axis');
     };
     const go = async (control, action) => {
       const [response] = await Promise.all([
@@ -65,6 +76,7 @@ async function journey(browser, { base, api }, viewport) {
       await noSvgOverlap();
     };
     const next = label => go(button(dialog, label), 'next');
+    const savedDraft = () => page.waitForFunction(() => document.querySelector('#regulation-transfer-dialog .reg-status')?.textContent === '草稿已保存');
     const inspect = key => go(dialog.locator(`[data-inspection=${key}]`), 'inspect');
     const step = async (number, stage) => {
       assert.equal(await dialog.locator('.reg-stepper li').count(), 4);
@@ -124,6 +136,16 @@ async function journey(browser, { base, api }, viewport) {
 
     const chart = dialog.locator('.reg-visual-pane svg');
     const quota = dialog.locator('.reg-quota-pill');
+    const continued = '继续做一道新题', save = '保存，继续下一步', advance = '保存，进入下一任务';
+    const reject = async (action, answers, expectedStatus = 400) => {
+      const before = await state();
+      const result = await api('study/regulation', { ...identity, status: expectedStatus, body: {
+        action, runId, revision: before.revision, requestId: randomUUID(),
+        taskId: before.taskId, phase: before.phase, ...(answers && { answers })
+      } });
+      assert.equal((await state()).revision, before.revision);
+      return result;
+    };
     const verifyQuota = async (opened, unopened) => {
       const before = await state();
       assert.equal(before.task.maxInspections, 2);
@@ -142,14 +164,14 @@ async function journey(browser, { base, api }, viewport) {
       assert.equal((await state()).revision, before.revision);
       await inspect(opened[0]);
       assert.deepEqual((await state()).draft.inspections, opened);
+      assert.equal((await state()).revision, before.revision);
     };
     const closure = dialog.locator('.reg-closure');
-    const continued = '继续做一道新题', save = '保存，继续下一步', advance = '保存，进入下一任务';
     const preset = async (field, code) => {
       assert.equal(await dialog.locator('textarea').count(), 0);
       assert.equal(await dialog.locator('.reg-rationale input[type=radio]').count(), 4);
       await choose(field, code);
-      const note = dialog.getByPlaceholder('补充说明（选填，不填也可直接保存）');
+      const note = dialog.getByPlaceholder('补充说明（选填）');
       assert.equal(await note.inputValue(), '');
       assert.equal(await note.getAttribute('required'), null);
     };
@@ -167,12 +189,6 @@ async function journey(browser, { base, api }, viewport) {
       });
       assert.equal(sideBySide, viewport.width >= 860);
     };
-    await page.evaluate(() => {
-      window.r51Typing = 0;
-      document.querySelector('#regulation-transfer-dialog').addEventListener('input', event => {
-        if (event.target.matches('input[type=text], textarea')) window.r51Typing++;
-      });
-    });
     await mission(0);
     await step(1, /判断简短提示/);
     assert.deepEqual(await pills(), ['及时提醒', '任务旁并排', '直接显示简短提示']);
@@ -180,12 +196,79 @@ async function journey(browser, { base, api }, viewport) {
     assert.equal(await chart.locator('[data-mask]').count(), 2);
     assert.equal(await chart.locator('[data-curve]').count(), 0);
     await screenshot('task1-attempt');
+    if (viewport.width === 1440) {
+      const other = await page.context().newPage();
+      const authorization = `Bearer ${actor.token}`;
+      try {
+        const initial = await state();
+        const requestId = randomUUID(), payload = { requestId, action:'draft', runId, revision:initial.revision,
+          taskId:initial.taskId, phase:initial.phase, answers:{ initialAnswer:'A', initialReason:['left'] } };
+        const send = (tab, body) => tab.request.post(`${base}/api/study/regulation`, {
+          headers: { authorization, 'X-Study-Arm':'B' }, data:body
+        });
+        const simultaneous = await Promise.all([send(other,payload), send(page,{ ...payload, requestId:randomUUID() })]);
+        assert.deepEqual(simultaneous.map(response => response.status()).sort(), [200,409]);
+        assert.deepEqual((await state()).draft.initialReason, ['left']);
+        const endpoint = '**/api/study/regulation';
+        const conflicts = [];
+        const observe = response => {
+          if (response.status() === 409 && response.url().endsWith('/api/study/regulation')) conflicts.push(response);
+        };
+        page.on('response', observe);
+        await choose('initialAnswer', 'B');
+        await button(dialog, '重新同步已保存记录').waitFor();
+        page.off('response', observe);
+        assert.equal(conflicts.length, 1);
+        await button(dialog, '重新同步已保存记录').click();
+        await dialog.locator('input[name=reg-initialAnswer][value=A]:checked').waitFor({ state:'attached' });
+        assert.equal(await choice('initialAnswer', 'A').isChecked(), true);
+        assert.equal(await choice('initialReason', 'left').isChecked(), true);
+        const reportedConflict = failedRequests.findIndex(row => row[0]===409 && row[2]==='draft');
+        const consoleConflict = consoleErrors.findIndex(line => line.includes('409 (Conflict)'));
+        if (reportedConflict >= 0) failedRequests.splice(reportedConflict,1);
+        if (consoleConflict >= 0) consoleErrors.splice(consoleConflict,1);
+        const retried = [];
+        const loseAcknowledgement = async route => {
+          const body = route.request().postDataJSON();
+          if (body?.action !== 'draft') return route.continue();
+          retried.push(body);
+          const result = await route.fetch();
+          if (retried.length === 1) return route.fulfill({ status:200, contentType:'application/json', body:'' });
+          return route.fulfill({ response:result });
+        };
+        await page.route(endpoint, loseAcknowledgement);
+        await choose('initialReason','left');
+        await savedDraft();
+        await page.unroute(endpoint, loseAcknowledgement);
+        assert.equal(retried.length,2);
+        assert.deepEqual(retried[0],retried[1]);
+        assert.equal((await state()).revision, initial.revision+2);
+        assert.deepEqual((await state()).draft.initialReason,[]);
+      } finally { await other.close(); }
+    }
     await choose('initialAnswer', 'B');
-    await choose('initialReason', 'A');
+    assert.equal(await button(dialog, save).isDisabled(), true);
+    await reject('next', { initialAnswer: 'B', initialReason: [] });
+    await reject('draft', { initialReason: ['left', 'right', 'outer'] });
+    await reject('draft', { initialReason: ['left', 'left'] });
+    const plans = dialog.locator('input[name=reg-initialReason]');
+    assert.deepEqual(await plans.evaluateAll(inputs => inputs.map(({ type, value }) => [type, value])),
+      ['left', 'right', 'outer', 'hint'].map(value => ['checkbox', value]));
+    await choose('initialReason', 'left');
+    assert.equal(await button(dialog, save).isEnabled(), true);
+    await savedDraft();
+    assert.deepEqual((await state()).draft.initialReason, ['left']);
+    await choose('initialReason', 'right');
+    assert.equal(await dialog.locator('.reg-selection-count').innerText(), '已选 2 / 2 项');
+    assert.equal(await choice('initialReason', 'outer').isDisabled(), true);
     await next(save);
     await step(2, /放大图像核查/);
     assert.equal(await chart.locator('[data-mask]').count(), 2);
     assert.match(await quota.innerText(), /已用 0 \/ 2 项/);
+    assert.equal(await button(dialog, continued).isDisabled(), true);
+    assert.equal(await button(dialog, '不核查，直接进入下一题').isVisible(), true);
+    await reject('next');
+    assert.deepEqual(await dialog.locator('[data-inspection]:has(.reg-planned)').evaluateAll(items => items.map(item => item.dataset.inspection)), ['left', 'right']);
     await inspect('left');
     assert.equal(await chart.locator('[data-mask=left]').count(), 0);
     assert.equal(await chart.locator('[data-curve=left]').count(), 1);
@@ -216,12 +299,16 @@ async function journey(browser, { base, api }, viewport) {
     const sensorText = '左边靠近 5，右边靠近 7，应比对两侧的近处图像。';
     if (viewport.width === 390) {
       await choose('reflectionReasonChoice', 'custom');
-      const input = dialog.getByPlaceholder('用简短一句话写下你的依据…');
+      const input = dialog.getByPlaceholder('用一句话写下你的依据');
       assert.equal(await input.getAttribute('type'), 'text');
       assert.equal(await input.getAttribute('required'), '');
+      await reject('next', { reflectionDecision: 'B', reflectionReasonChoice: 'custom', reflectionReasonCustom: '   ' });
+      await button(dialog, advance).click();
+      assert.equal((await state()).phase, 'reflect');
+      assert.equal(await input.evaluate(node => node === document.activeElement), true);
       await input.fill(sensorText);
       await page.waitForFunction(() => document.querySelector('#regulation-transfer-dialog .reg-status')?.textContent === '草稿已保存');
-      assert.equal((await state()).draft.reflectionReason, sensorText);
+      assert.equal((await state()).draft.reflectionReasonCustom, sensorText);
     } else await preset('reflectionReasonChoice', 'two_sided_mismatch');
     await screenshot('task1-rationale');
     await next(advance);
@@ -234,17 +321,19 @@ async function journey(browser, { base, api }, viewport) {
     const measurement = input => dialog.locator(`.reg-measurements [data-input="${input}"]`);
     assert.equal(await measurement(1).innerText(), '(1, 3)');
     assert.equal(await measurement(2).innerText(), '(2, 5)');
-    for (const x of [3, 4, 5]) assert.match(await measurement(x).innerText(), /待测/);
+    assert.deepEqual(await dialog.locator('.reg-candidate-inputs span').allTextContents(), ['x = 2', 'x = 3', 'x = 4', 'x = 5']);
+    for (const x of [3, 4, 5]) assert.equal(await measurement(x).count(), 0);
     await screenshot('task2-attempt');
     await choose('initialAnswer', 'B');
-    await choose('initialReason', 'D');
+    await choose('initialReason', 'five');
+    await choose('initialReason', 'four');
     await next(save);
     await step(2, /选点实测/);
     assert.match(await quota.innerText(), /已用 0 \/ 2 项/);
     await inspect('four');
     assert.equal(await measurement(4).innerText(), '(4, 9)');
     assert.equal(await chart.locator('polygon[data-measured="4"]').count(), 1);
-    assert.match(await measurement(5).innerText(), /待测/);
+    assert.equal(await measurement(5).count(), 0);
     assert.equal(await closure.count(), 0);
     await inspect('five');
     assert.equal(await measurement(5).innerText(), '(5, 13)');
@@ -268,6 +357,18 @@ async function journey(browser, { base, api }, viewport) {
     await choose('reflect-decision', 'A');
     assert.equal(await choice('reflect-decision', 'B').isChecked(), false);
     await preset('reflectionReasonChoice', 'divergence_match');
+    const note = dialog.getByPlaceholder('补充说明（选填）');
+    const ruleNote = '补充实测与预测的对照。';
+    await note.fill(ruleNote);
+    await savedDraft();
+    await choose('reflectionReasonChoice', 'x6_matched');
+    assert.equal(await note.inputValue(), ruleNote);
+    await savedDraft();
+    await page.reload();
+    await dialog.waitFor();
+    assert.equal(await choice('reflectionReasonChoice', 'x6_matched').isChecked(), true);
+    assert.equal(await note.inputValue(), ruleNote);
+    await choose('reflectionReasonChoice', 'divergence_match');
     await next(advance);
 
     for (const [index, taskId, evidence, verification, settings, reason] of [
@@ -282,16 +383,16 @@ async function journey(browser, { base, api }, viewport) {
       assert.equal(await causal.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length), viewport.width < 760 ? 1 : 3);
       assert.match(await causal.innerText(), taskId === 'pause_case' ? /0\.5 秒.*原图缩半.*6 秒改对.*独立检查.*一次答对/s : /同错第 3 次.*近 4 分钟.*回题仍错.*独立检查.*同类错误/s);
       assert.deepEqual(await dialog.locator('.reg-scenario-step h3').allTextContents(), ['第 1 步 · 找准问题原因', '第 2 步 · 直接帮他调整“知点”设置', '第 3 步 · 选择检验方式与理由']);
-      const pickers = dialog.locator('.reg-setting-picker:visible');
+      const pickers = dialog.locator('.reg-setting-pills-control:visible');
       const count = dialog.locator('.reg-setting-caption');
-      const picker = dimension => dialog.locator(`.reg-setting-picker[data-dimension=${dimension}]`);
+      const picker = dimension => dialog.locator(`.reg-setting-pills-control[data-dimension=${dimension}]`);
+      const currentValue = dimension => picker(dimension).locator('input:checked').inputValue();
       const select = async (dimension, value) => {
-        const field = picker(dimension);
-        await field.locator('summary').click();
-        await field.locator(`button[data-value="${value}"]`).click();
+        await picker(dimension).locator(`label:has(input[value="${value}"])`).click();
       };
       assert.equal(await pickers.count(), 6);
       assert.equal(await causal.locator('.reg-episode-settings li').count(), 6);
+      assert.equal(await causal.locator('.is-highlighted').count(), 0);
       assert.equal(await causal.locator('.reg-episode-timeline li').count(), 3);
       assert.equal(await causal.locator('.reg-episode-metrics > div').count(), 2);
       await screenshot(`task${index + 1}-cards`);
@@ -331,14 +432,14 @@ async function journey(browser, { base, api }, viewport) {
       };
       await edit();
       const [dimA, dimB] = Object.keys(settings);
-      await picker(dimA).locator('..').locator('.reg-setting-reset').click();
-      assert.equal(await picker(dimA).getAttribute('data-value'), '');
+      await select(dimA, '');
+      assert.equal(await currentValue(dimA), '');
       await verifyPreview({ [dimB]: settings[dimB] });
       await select(dimA, settings[dimA]);
       await verifyPreview(settings);
       await select('D2', scenario.task.currentSettings.D2 === 'boundary' ? 'quiet' : 'boundary');
-      assert.equal(await picker('D2').getAttribute('data-value'), '');
-      assert.match(await dialog.locator('.reg-status').innerText(), /最多修改两项/);
+      assert.equal(await currentValue('D2'), '');
+      assert.match(await dialog.locator('.reg-setting-limit').innerText(), /最多修改两项/);
       await verifyPreview(settings);
       await page.waitForFunction(() => document.querySelector('#regulation-transfer-dialog .reg-status')?.textContent === '草稿已保存');
       assert.equal((await state()).draft.choice, 'change');
@@ -348,7 +449,7 @@ async function journey(browser, { base, api }, viewport) {
         await alternative.click();
         assert.equal(await alternative.getAttribute('aria-pressed'), 'true');
         assert.equal(await count.textContent(), '已修改 0 / 2 项');
-        assert.deepEqual(await pickers.evaluateAll(nodes => nodes.map(node => node.dataset.value)), Array(6).fill(''));
+        assert.deepEqual(await pickers.locator('input:checked').evaluateAll(nodes => nodes.map(node => node.value)), Array(6).fill(''));
         await verifyPreview({});
         const adjust = button(dialog, '调整 1–2 项最关键设置');
         await adjust.click();
@@ -378,7 +479,6 @@ async function journey(browser, { base, api }, viewport) {
       await next(advance);
     }
     assert.equal(await missionBar.locator('.is-done').count(), 4);
-    if (viewport.width === 1440) assert.equal(await page.evaluate(() => window.r51Typing), 0);
     await go(button(dialog, '提交本次任务'), 'finish');
     assert.equal((await state()).status, 'submitted');
     const packet = await api(`admin/three-arm/regulation-rating?runId=${encodeURIComponent(runId)}`);
@@ -391,13 +491,18 @@ async function journey(browser, { base, api }, viewport) {
       const task = publicTask(taskId, scenario ? 'attempt' : 'reflect');
       const expected = code === 'custom' ? sensorText : task.reasonOptions.find(o => o.value === code).label;
       assert.equal(packet.responses[taskId][`${key}Choice`], code);
-      assert.equal(packet.responses[taskId][key], expected);
+      const response = packet.responses[taskId];
+      assert.equal(response[key], taskId === 'rule_evidence' ? `${expected}\n${ruleNote}` : expected);
+      assert.equal(response[`${key}Preset`], code === 'custom' ? undefined : expected);
+      assert.equal(response[`${key}Custom`], code === 'custom' ? sensorText : undefined);
+      assert.equal(response[`${key}Note`], taskId === 'rule_evidence' ? ruleNote : undefined);
     }
     assert.equal(Object.hasOwn(packet, 'arm'), false);
     assert.equal(packet.rubric.length, 4);
     for (const [taskId, finalChoice] of [['sensor', 'B'], ['rule_evidence', 'A']]) {
       assert.deepEqual(packet.automaticEvidence.behavior[taskId].scores, [2, 2]);
       assert.deepEqual(packet.events.filter(event => event.taskId === taskId && event.type === 'update_executed').map(event => event.choice), [finalChoice]);
+      assert.equal(packet.events.filter(event => event.taskId === taskId && event.type === 'observation_opened').length, 2);
     }
     assert.equal(packet.automaticEvidence.scenarioAutoScore, 12);
     assert.deepEqual(packet.automaticEvidence.scenarioBreakdown, { pause_case: [2, 2, 2], impasse_case: [2, 2, 2] });
@@ -413,9 +518,9 @@ async function journey(browser, { base, api }, viewport) {
     assert.equal(final.behaviorScore, 12);
     assert.equal(final.scenarioScore, 12);
     assert.equal(final.status, 'human_frozen');
-    assert.equal(final.scoringPolicy, 'logged_behavior_evidence_and_action_human_update_independent_scenario_rubric_r51');
+    assert.equal(final.scoringPolicy, 'logged_behavior_evidence_and_action_human_update_independent_scenario_rubric_r52');
     assert.deepEqual(final.sourceRaters.sort(), ['independent_one', 'independent_two']);
-    // Replay frozen r50 content through the current browser renderer after the live r51 journey.
+    // Replay both prior renderers using the frozen item content.
     const endpoint = '**/api/study/regulation';
     const saved = await state();
     for (const [phase, inspections] of [['attempt', []], ['support', ['left', 'right']], ['check', []], ['reflect', []]]) {
@@ -429,11 +534,19 @@ async function journey(browser, { base, api }, viewport) {
       await noSvgOverlap();
       await page.unroute(endpoint, loadLegacy);
     }
+    const oldTask = prior.publicTask('sensor');
+    const loadPrior = route => route.fulfill({ json: { ok: true, data: { ...saved, status: 'active', phase: 'attempt',
+      taskId: 'sensor', taskIndex: 0, task: oldTask, instrumentVersion: prior.version, instrument: prior.publicInstrument(), draft: { initialReason: 'A' } } } });
+    await page.route(endpoint, loadPrior);
+    await page.evaluate(() => window.RegulationTransferUI.open());
+    assert.equal(await dialog.locator('input[type=radio][name=reg-initialReason]').count(), 3);
+    assert.equal(await choice('initialReason', 'A').isChecked(), true);
+    await page.unroute(endpoint, loadPrior);
     assert.deepEqual(pageErrors, []);
-    assert.deepEqual(consoleErrors, []);
     assert.deepEqual(failedRequests, []);
-    console.log(`PASS r51 ${viewport.width}×${viewport.height}: interactive sandboxes, scaffold fading, causal replay, neutral live previews, 4/4 math, 12/12 scores, zero browser errors or overflow`);
-  } finally { await page.close(); }
+    assert.deepEqual(consoleErrors, []);
+    console.log(`PASS r52 ${viewport.width}×${viewport.height}: quotas, saved plans and reasons, causal records, live previews, scoring, and geometry`);
+  } finally { await context.close(); }
 }
 
 withStudyServer('jump', async server => {

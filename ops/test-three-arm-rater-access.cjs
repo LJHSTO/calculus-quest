@@ -22,15 +22,17 @@ async function main(){
     const historical=require('../lib/assessments/regulation-transfer-r37');
     const r48=require('../lib/assessments/regulation-transfer-r48');
     const r50=require('../lib/assessments/regulation-transfer-r50');
-    const instrument=require('../lib/assessments/regulation-transfer-r51');assert.equal(p.regulationVersion,instrument.version);
+    const r51=require('../lib/assessments/regulation-transfer-r51');
+    const instrument=require('../lib/assessments/regulation-transfer-r52');assert.equal(p.regulationVersion,instrument.version);
     const date=new Date().toISOString(),old={...p,id:'synthetic-historic-protocol',fingerprint:'f'.repeat(64),regulationVersion:historical.version};
     const oldR48={...p,id:'synthetic-r48-protocol',fingerprint:'e'.repeat(64),regulationVersion:r48.version};
     const oldR50={...p,id:'synthetic-r50-protocol',fingerprint:'d'.repeat(64),regulationVersion:r50.version};
-    for(const protocol of [old,oldR48,oldR50])db.run('INSERT INTO three_arm_protocols VALUES(?,?)',[protocol.id,JSON.stringify(protocol)]);
+    const oldR51={...p,id:'synthetic-r51-protocol',fingerprint:'c'.repeat(64),regulationVersion:r51.version};
+    for(const protocol of [old,oldR48,oldR50,oldR51])db.run('INSERT INTO three_arm_protocols VALUES(?,?)',[protocol.id,JSON.stringify(protocol)]);
     const q=registry.forVersion(p.assessmentVersion).questions('pre','X').find(q=>q.type==='short_answer');
-    const ids={main:'synthetic-formal-private-id',pilot:'synthetic-pilot-private-id',withdrawn:'synthetic-withdrawn-private-id',old:'synthetic-historic-private-id',oldR48:'synthetic-r48-private-id',oldR50:'synthetic-r50-private-id'};
+    const ids={main:'synthetic-formal-private-id',pilot:'synthetic-pilot-private-id',withdrawn:'synthetic-withdrawn-private-id',old:'synthetic-historic-private-id',oldR48:'synthetic-r48-private-id',oldR50:'synthetic-r50-private-id',oldR51:'synthetic-r51-private-id'};
     for(const [key,id] of Object.entries(ids)){
-      const protocol={old,oldR48,oldR50}[key]||p,run={id,ownerId:id,studyId:protocol.id,mode:'formal',arm:'B',dataUse:key==='pilot'?'human_pilot':'formal',status:key==='withdrawn'?'withdrawn':'active',protocolFingerprint:protocol.fingerprint,assessmentVersion:p.assessmentVersion,assessmentOrder:'XY',regulationVersion:protocol.regulationVersion};
+      const protocol={old,oldR48,oldR50,oldR51}[key]||p,run={id,ownerId:id,studyId:protocol.id,mode:'formal',arm:'B',dataUse:key==='pilot'?'human_pilot':'formal',status:key==='withdrawn'?'withdrawn':'active',protocolFingerprint:protocol.fingerprint,assessmentVersion:p.assessmentVersion,assessmentOrder:'XY',regulationVersion:protocol.regulationVersion};
       db.run('INSERT INTO users(id,nickname,created_at) VALUES(?,?,?)',[id,'Synthetic '+key,date]);db.run('INSERT INTO three_arm_runs VALUES(?,?,?,?,?,?)',[id,id,protocol.id,'formal','B',JSON.stringify(run)]);
       db.run(`INSERT INTO quiz_results(id,user_id,chapter_id,unit_id,question_id,question_type,phase,points,response,is_correct,status,score,max_score,learning_generation,created_at,research_context_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [`record-${key}`,id,'V14-C1','V14-C1-pre',q.id,'short_answer','pre',q.points,'合成学生回答 '+key,-1,'pending_review',null,q.points,1,date,JSON.stringify({instrumentVersion:q.instrumentVersion,questionDigest:digest(q)})]);
@@ -39,7 +41,7 @@ async function main(){
     const responses={sensor:{initialReason:'A',initialAnswer:'A',inspections:['left','right'],reflectionDecision:'B',reflectionReason:'左侧趋近 12，右侧趋近 15。'},rule_evidence:{initialReason:'D',initialAnswer:'A',inspections:['four'],reflectionDecision:'A',reflectionReason:'实测 13 符合丁的预测，丙预测 11。'},pause_case:{choice:'change',configPlan:{D4:'sidebar',D5:'ask'},evidenceChoice:'independent_and_crowded',verificationChoice:'independent_and_visible',reason:'根据最近一次观察。',verification:'独立核对时看画面大小。'},impasse_case:{choice:'change',configPlan:{D3:'guided',D6:'adaptive'},evidenceChoice:'repeated_after_hint',verificationChoice:'independent_and_unstuck',reason:'此前的线索不足。',verification:'独立解释一张新图。'}};
     const events=['sensor','rule_evidence'].flatMap(taskId=>['initial_attempt_saved','support_action_saved','reflection_saved'].map((type,i)=>({taskId,type,sequence:i+1,at:date,inspections:responses[taskId].inspections})));
     const scenarioEvents=['pause_case','impasse_case'].map(taskId=>({taskId,type:'scenario_saved',at:date}));
-    for(const [key, regulationVersion] of [['main', instrument.version], ['oldR48', r48.version], ['oldR50', r50.version]]) {
+    for(const [key, regulationVersion] of [['main', instrument.version], ['oldR48', r48.version], ['oldR50', r50.version], ['oldR51', r51.version]]) {
       const runId=ids[key];
       const record = structuredClone(responses), log = structuredClone(events);
       if (key === 'oldR50') {
@@ -47,9 +49,20 @@ async function main(){
         record.rule_evidence.reflectionReason = '11.38 与丁的 11.40 相差 0.02，与丙的 7.41 相差 3.97。';
         record.rule_evidence.inspections = ['near_right','four'];
       } else if (key === 'main') {
-        Object.assign(record.sensor, instrument.normalizeSubmission('sensor', { reflectionReasonChoice: 'two_sided_mismatch' }));
-        Object.assign(record.rule_evidence, instrument.normalizeSubmission('rule_evidence', { reflectionReasonChoice: 'divergence_match', reflectionReason: '补充：用 x = 8 的分叉来选方案。' }));
-        Object.assign(record.pause_case, instrument.normalizeSubmission('pause_case', { reasonChoice: 'self_check_and_view' }));
+        Object.assign(record.sensor, instrument.normalizeSubmission('sensor', {
+          initialAnswer:'B', initialReason:['left','right'], checkAnswer:'C', reflectionDecision:'B', reflectionReasonChoice:'two_sided_mismatch'
+        }, { complete:true }));
+        Object.assign(record.rule_evidence, instrument.normalizeSubmission('rule_evidence', {
+          initialAnswer:'B', initialReason:['four','five'], checkAnswer:'D', reflectionDecision:'A',
+          reflectionReasonChoice:'divergence_match', reflectionReasonNote:'补充：用 x = 8 的分叉来选方案。'
+        }, { complete:true }));
+        Object.assign(record.pause_case, instrument.normalizeSubmission('pause_case', {
+          choice:'change', configPlan:record.pause_case.configPlan, evidenceChoice:record.pause_case.evidenceChoice,
+          verificationChoice:record.pause_case.verificationChoice, reasonChoice:'self_check_and_view'
+        }, { complete:true }));
+        record.rule_evidence.inspections = ['four','five'];
+        log.push({ taskId:'rule_evidence', phase:'support', type:'observation_opened', sequence:7, key:'five' });
+      } else if (key === 'oldR51') {
         record.rule_evidence.inspections = ['four','five'];
       }
       log.find(event => event.taskId === 'rule_evidence' && event.type === 'support_action_saved').inspections = record.rule_evidence.inspections;
@@ -100,14 +113,23 @@ async function main(){
     const regA=look(queueA,'regulation'),regB=look(queueB,'regulation');const ra=await expect('three-arm-rater/packet?case='+regA,a.token),rb=await expect('three-arm-rater/packet?case='+regB,b.token);
     const rs=Object.fromEntries(ra.tasks.map(task=>[task.id,task.criteria.map((_,i)=>task.automaticPoints&&i<2?null:2)]));
     assert.equal(ra.tasks.length,4);assert.equal(ra.tasks.find(t=>t.id==='impasse_case').response.evidenceChoice,'repeated_after_hint');assert(!Object.hasOwn(ra,'automaticEvidence'));assert(!JSON.stringify(ra).includes(ids.main));assert(!JSON.stringify(ra).includes(date));
-    assert.match(ra.tasks.find(t=>t.id==='sensor').update.decisions.find(({value})=>value==='B').label,/验完两侧局部证据再定案/);
+    assert.match(ra.tasks.find(t=>t.id==='sensor').update.decisions.find(({value})=>value==='B').label,/核对两侧局部图像再下结论/);
     const ratedSensor=ra.tasks.find(t=>t.id==='sensor');
+    assert.match(ratedSensor.task.companion.text,/外侧两段走势都指向高度 6/);
+    assert.deepEqual(ratedSensor.response.initialReason,['left','right']);
+    assert.equal(ratedSensor.task.evidenceSelection.maxSelect,2);
     assert.equal(ratedSensor.response.reflectionReasonChoice,'two_sided_mismatch');
     assert.equal(ratedSensor.response.reflectionReason,ratedSensor.update.reasonOptions.find(o=>o.value==='two_sided_mismatch').label);
     assert.equal(ra.tasks.find(t=>t.id==='pause_case').response.reasonChoice,'self_check_and_view');
+    assert.equal(ra.tasks.find(t=>t.id==='pause_case').task.causalEpisode.length,3);
+    assert.equal(ra.tasks.find(t=>t.id==='rule_evidence').events.at(-1).key,'five');
     await page.getByLabel('选择匿名评分任务').selectOption(regA);await page.getByRole('button',{name:'打开任务'}).click();
     for(const task of ra.tasks)for(const [i,c] of task.criteria.entries())if(!task.automaticPoints||i>=2)await page.getByRole('combobox',{name:task.title+'：'+c.label,exact:true}).selectOption('2');
-    assert.ok((await page.locator('.rater-case').innerText()).includes('重合点不能用来提前定案、补充：用 x = 8 的分叉来选方案。'));
+    assert.match(await page.locator('.rater-case').innerText(), /与丙的 14 不同\s+补充：用 x = 8 的分叉来选方案。/);
+    assert.match(await page.locator('.rater-case').innerText(), /核查计划\s+放大 x = 4 左侧近处.*放大 x = 4 右侧近处/);
+    assert.match(await page.locator('.rater-case').innerText(), /当时六维设置.*任务旁并排.*三题过程记录.*独立检查与反馈/s);
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.screenshot({path:path.join(output,'regulation-rating.png')});await page.getByRole('button',{name:'保存这份独立评分'}).click();await page.getByText('评分已提交，原始独立记录已保存。').waitFor();
     const regFinal={runId:ids.main,scores:rs,reviewer:'lead',confirmed:true,note:'核对两份独立评分'};
     await expect('admin/three-arm/regulation-rating',admin,{runId:ids.main,rater:'forged',scores:rs},403);
@@ -135,6 +157,11 @@ async function main(){
     assert.equal(packetR50.instrumentVersion,r50.version);
     assert.match(packetR50.rubric[0].title,/双级转换器/);
     assert.deepEqual(packetR50.automaticEvidence.behavior.rule_evidence.scores,[2,2]);
+    const packetR51=await expect('admin/three-arm/regulation-rating?runId='+ids.oldR51,admin);
+    assert.equal(packetR51.instrumentVersion,r51.version);
+    assert.equal(packetR51.responses.sensor.initialReason,'A');
+    assert.equal(packetR51.rubric[0].taskSnapshot.evidence.length,3);
+    assert.deepEqual(packetR51.automaticEvidence.behavior.sensor.scores,[2,2]);
     const oldPacket=await expect('admin/three-arm/math-rating?runId='+ids.old+'&recordId=record-old',admin);
     await expect('admin/three-arm/math-rating',admin,{runId:ids.old,recordId:'record-old',responseFingerprint:oldPacket.responseFingerprint,rater:'oldTeacher',scores});
     await expect('admin/three-arm/raters',admin,{name:'historicalNew',cohort:'formal',fingerprint:old.fingerprint,scopes:['math']},409);

@@ -320,3 +320,28 @@
 .reg-setting-options { display: grid; gap: 3px; margin-top: 4px; }
 .reg-setting-picker .reg-setting-options button { padding: 5px 8px; font-size: .83rem; text-align: start; }
 .reg-setting-options button[aria-pressed=true] { border-color: #8f7dcc; background: #eee9fc; }
+
+.reg-visual-workbench :is(button, .reg-choice) { min-height: 40px; }
+.reg-visual-workbench .reg-choice { box-sizing: border-box; }
+.reg-visual-workbench .reg-choice:has(input:disabled) { opacity: .55; cursor: default; }
+.reg-visual-workbench .reg-primary:disabled { opacity: .5; cursor: default; }
+.reg-selection-count { margin: 0 0 6px; color: #455675; font-size: .88rem; font-weight: 650; }
+.reg-planned { display: inline-block; margin-inline-start: 6px; color: #51458a; font-size: .78rem; white-space: nowrap; }
+.reg-inspection-skip { margin-top: 8px; }
+.reg-measurements { flex-wrap: wrap; align-items: center; }
+.reg-measurements strong { color: #354760; font-size: .8rem; }
+.reg-candidate-inputs span { background: #f5f3fd; }
+.reg-setting-meter { position: sticky; top: 0; z-index: 1; padding-block: 2px; background: #fff; }
+.reg-setting-meter .reg-setting-caption { margin: 6px 0; }
+.reg-setting-limit { margin: 3px 0; color: #92340f; font-size: .86rem; font-weight: 650; }
+.reg-setting-limit:empty { margin: 0; }
+.reg-setting-pills-control { display: grid; gap: 5px; }
+.reg-setting-pill {
+  display: flex; min-width: 0; min-height: 40px; box-sizing: border-box; align-items: center; gap: 6px;
+  padding: 5px 8px; border: 1px solid #d8d2ea; border-radius: 12px;
+  background: #fff; color: #4b3b71; cursor: pointer; font-size: .83rem; line-height: 1.35;
+}
+.reg-setting-pill:has(input:checked) { background: #eee9fc; border-color: #8f7dcc; }
+.reg-setting-pill:has(input:focus-visible) { outline: 2px solid #7055cc; outline-offset: 2px; }
+.reg-setting-pill input { flex: none; margin: 0; accent-color: #7055cc; }
+.reg-setting-pill span { min-width: 0; overflow-wrap: anywhere; }

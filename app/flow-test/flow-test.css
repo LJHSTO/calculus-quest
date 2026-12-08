@@ -13,3 +13,12 @@
 .review-item summary .item-number{display:inline-block;min-width:3em;color:#245b87;font-weight:750;margin-right:.55em;font-variant-numeric:tabular-nums}
 .review-item .question-text{font-size:1.04rem;line-height:1.7;font-weight:600;color:#1a2e40}
 .review-item .answer-box{white-space:pre-line;background:#edf7f1;color:#174f3e;border-left:3px solid #579882;padding:.6em .9em;border-radius:.3rem}
+.regulation-review-phase { margin-block: 16px; padding-block-start: 8px; border-block-start: 1px solid #e0e3ec; }
+.regulation-review-phase h5 { margin-block: 12px 4px; font-size: .95rem; }
+.regulation-review-record { margin-block: 8px; padding: 8px 12px; border-inline-start: 3px solid #c7b9e8; background: #f8f6fd; }
+.regulation-review-record p { margin-block: 4px; }
+@media (max-width: 600px) {
+  .review-item > summary { flex-wrap: wrap; gap: 6px; padding-inline: 10px; }
+  .item-body { padding-inline: 10px; }
+  .item-body :is(td, th), .overview-table :is(td, th) { padding: 6px; overflow-wrap: anywhere; }
+}

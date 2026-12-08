@@ -1706,6 +1706,7 @@ const proactiveJustificationDrafts = new Map();
   }
 
   async function loadProactiveOutcomes(options = {}) {
+    if (global.ThreeArmStudyUI?.judgmentActive) return proactiveOutcomes;
     const meta = courseMeta();
     const ownerKey = proactiveOutcomesOwner(meta);
     if (proactiveOutcomesLoading && options.force === true) {
@@ -4512,6 +4513,7 @@ const proactiveJustificationDrafts = new Map();
   }
 
   async function syncLearningNotes(meta = courseMeta()) {
+    if (global.ThreeArmStudyUI?.judgmentActive) return false;
     const ownerKey = noteOwnerKey();
     const requestId = ++noteSyncRequestId;
     if (!isSignedInNow() || !meta.unitId || !meta.supported) {

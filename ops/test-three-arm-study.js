@@ -108,7 +108,8 @@ async function main(){
   assert.equal((await api('/api/study/survey',{stage:'final',answers:{}},'B')).status,409);
   assert.equal((await api('/api/study/phase-effort',{stage:'S2',value:3},'B')).status,200);
   const postForm=(await api('/api/study/state',null,'B')).data.run.assessmentOrder[1],postQuestions=registry.forVersion(registry.version).questions('post',postForm);
-  assert.equal((await api('/api/learning/quiz/submit',{chapterId:course.id,unitId:course.id+'-post',phase:'post',answers:postQuestions.map(q=>({questionId:q.id,response:q.type==='short_answer'?'__unknown__':q.type==='multiple'?q.answer:q.answer[0]}))},'B')).status,200);
+  const post=await api('/api/learning/quiz/submit',{chapterId:course.id,unitId:course.id+'-post',phase:'post',answers:postQuestions.map(q=>({questionId:q.id,response:q.type==='short_answer'?'__unknown__':q.type==='multiple'?q.answer:q.answer[0]}))},'B');
+  assert.equal(post.status,200,JSON.stringify(post));
   const final=(await api('/api/study/survey?stage=final',null,'B')).data;assert.equal(final.items.length,measures.surveys.filter(q=>q.time==='即时后测后'&&q.group.split(' ').includes('B')).length);assert(final.items.every(q=>!q.scoringGuide));const finalAnswers=surveyAnswers(final.items);assert.equal((await api('/api/study/survey',{stage:'final',answers:finalAnswers},'B')).status,409,'后测后须先回顾');assert.equal((await api('/api/study/review',{stage:'final'},'B')).status,409,'须先打开回顾');assert.equal((await api('/api/study/review',{stage:'final'},'B')).status,409,'失败的确认不能伪造打开回顾记录');assert.equal((await api('/api/study/review',null,'B')).data.finalReview,true);assert.equal((await api('/api/study/review',{stage:'final'},'B')).status,200);assert.equal((await api('/api/study/review',{stage:'final'},'B')).status,200,'确认回顾可安全重试');assert.equal((await api('/api/study/survey',{stage:'final',answers:surveyAnswers(final.items)},'B')).status,200);
   assert.equal((await api('/api/study/survey?stage=final',null,'A')).data.items.length,measures.surveys.filter(q=>q.time==='即时后测后'&&q.group.split(' ').includes('A')).length);
   const aFinal=(await api('/api/study/survey?stage=final',null,'A')).data.items;
@@ -116,16 +117,19 @@ async function main(){
   const outcomes='/api/learning/proactive/outcomes';
   assert.equal((await api('/api/study/final-feedback',null,'B')).status,409,'独立测量结束前不能读取答案');
   assert.equal((await api('/api/study/survey?stage=followup',null,'B')).status,409,'随访问卷在调节任务后开放');
+  const lockedOutcome=(await api(outcomes+'?chapterId='+course.id,null,'B')).data;
+  assert.equal(lockedOutcome.retentionDelayHours,60);
+  assert.match(lockedOutcome.stages.find(stage=>stage.id==='retention').reason,/满 60 小时/);
   assert.equal((await api(outcomes+'/start',{chapterId:course.id,stageId:'transfer'},'B')).status,409);
   assert.equal((await api('/api/study/judgment',{action:'start'},'B')).status,409);check('阶段回顾、分组问卷及三天门槛');
-  await stop();const SQL=await require('sql.js')(),database=new SQL.Database(fs.readFileSync(env.DB_PATH));database.run("UPDATE quiz_results SET created_at=? WHERE user_id=? AND phase='post'",[new Date(Date.now()-73*3600000).toISOString(),ids.B]);fs.writeFileSync(env.DB_PATH,Buffer.from(database.export()));database.close();await boot();
+  await stop();const SQL=await require('sql.js')(),database=new SQL.Database(fs.readFileSync(env.DB_PATH));database.run("UPDATE quiz_results SET created_at=? WHERE user_id=? AND phase='post'",[new Date(Date.now()-61*3600000).toISOString(),ids.B]);fs.writeFileSync(env.DB_PATH,Buffer.from(database.export()));database.close();await boot();
   for(const stageId of ['retention','transfer']){
    const started=await api(outcomes+'/start',{chapterId:course.id,stageId},'B');assert.equal(started.status,200,JSON.stringify(started));
    const state=(await api(outcomes+'?chapterId='+course.id,null,'B')).data,stage=state.stages.find(s=>s.id===stageId);assert.ok(stage.items.length);
    const done=await api(outcomes+'/submit',{chapterId:course.id,stageId,sessionId:started.sessionId,responses:Object.fromEntries(stage.items.map(q=>[q.id,q.options?.[0]?.value||'A']))},'B');assert.equal(done.status,200,JSON.stringify(done));
   }
   assert.equal((await api('/api/study/final-feedback',null,'B')).status,409,'调节迁移结束前不能读取答案');
-  const instrument=require('../lib/assessments/regulation-transfer-r51');
+  const instrument=require('../lib/assessments/regulation-transfer-r52');
   let regulation=(await api('/api/study/regulation',null,'B')).data;assert.equal(regulation.status,'available');
   assert.equal(regulation.instrumentVersion,instrument.version);
   const regulate=async(action,answers)=>{const body={runId:ids.B,revision:regulation.revision||0,requestId:crypto.randomUUID(),action,...(action==='start'?{}:{taskId:regulation.taskId,phase:regulation.phase}),...(answers?{answers}:{})};const result=await api('/api/study/regulation',body,'B');assert.equal(result.status,200,JSON.stringify(result));regulation=result.data;return body;};
@@ -135,20 +139,23 @@ async function main(){
   while(regulation.phase!=='summary'){
    if(regulation.task.kind==='scenario'){
     const pause=regulation.taskId==='pause_case';
-    await regulate('next',{choice:'change',configPlan:pause?{D1:'selective',D4:'sidebar'}:{D3:'guided',D6:'adaptive'},reason:'合成理由',
+    await regulate('next',{choice:'change',configPlan:pause?{D1:'selective',D4:'sidebar'}:{D3:'guided',D6:'adaptive'},reasonChoice:'custom',reasonCustom:'合成理由',
       evidenceChoice:pause?'independent_and_crowded':'repeated_after_hint',verificationChoice:pause?'independent_and_visible':'independent_and_unstuck'});
    }
    else if(regulation.phase==='attempt'){
     assert(!('rubric' in regulation.task)&&!('mathKeys' in regulation.task));
     assert.deepEqual(regulation.task.question.options.map(o=>o.value).sort(),['A','B','C','D']);
-    await regulate('next',{initialAnswer:regulation.task.question.options[0].value,initialReason:regulation.task.evidence[0].value});
+    await regulate('next',{initialAnswer:regulation.task.question.options[0].value,initialReason:[regulation.task.evidence[0].value]});
    }
    else if(regulation.phase==='support'){
-    await regulate('inspect',{inspection:regulation.taskId==='sensor'?'left':'four'});
-    await regulate('next');
+    if(regulation.taskId==='sensor')await regulate('skip_inspections');
+    else{
+     await regulate('inspect',{inspection:'four'});
+     await regulate('next');
+    }
    }
    else if(regulation.phase==='check')await regulate('next',{checkAnswer:regulation.task.question.options[0].value});
-   else if(regulation.phase==='reflect'){await regulate('update',{reflectionDecision:regulation.task.decisions[0].value});await regulate('next',{reflectionReason:'合成测试：依据新记录更新决定'});}
+   else if(regulation.phase==='reflect'){await regulate('update',{reflectionDecision:regulation.task.decisions[0].value});await regulate('next',{reflectionReasonChoice:'custom',reflectionReasonCustom:'合成测试：依据新记录更新决定'});}
    else assert.fail('未预期的调节任务阶段：'+regulation.phase);
   }
   assert.equal(regulation.configurationReviews.length,2);const regulationFinish=await regulate('finish');assert.match(JSON.stringify(regulation.configurationReviews),/留步自查/);assert.equal(regulation.status,'submitted');assert.equal((await api('/api/study/regulation',regulationFinish,'B')).data.status,'submitted');
@@ -170,6 +177,8 @@ async function main(){
   assert.equal(packet.data.rubric.filter(card=>card.kind==='behavior').flatMap(card=>card.scoringAnchors).length,18);
   const regulationRating=await api('/api/admin/three-arm/regulation-rating',{runId:ids.B,rater:'synthetic_rater',scores},'',admin);assert.equal(regulationRating.status,200,JSON.stringify(regulationRating));
   const actual=regulationRating.data.automaticEvidence;
+  assert.equal(actual.behavior.sensor.directContinue,true);
+  assert.equal(actual.behavior.sensor.scores[1],0);
   const expectedRating=instrument.summarizeRatings({...scores,...Object.fromEntries(Object.entries(actual.behavior).map(([id,e])=>[id,[...e.scores,scores[id][2]]]))});
   assert.equal(regulationRating.data.behaviorScore,expectedRating.behaviorScore);assert.equal(regulationRating.data.scenarioScore,10);assert.equal(actual.scenarioAutoScore,12);
   assert.equal((await api('/api/admin/three-arm/regulation-rating',{runId:ids.B,rater:'synthetic_rater',scores},'',admin)).data.behaviorScore,expectedRating.behaviorScore);check('两道行为任务、两道情境题、答案保护和盲评分提交通过');
@@ -195,6 +204,13 @@ async function main(){
   assert.ok(exported.data.runs.find(r=>r.id===ids.B).firstLessonCalibratedAt);
   assert.equal(exported.data.records.filter(r=>r.run_id===ids.B&&r.kind==='first_lesson_calibration'&&r.document.action==='keep').length,1);
   assert.deepEqual(exported.data.regulationTransfer.sessions.find(r=>r.runId===ids.B).responses.pause_case.configPlan,{D1:'selective',D4:'sidebar'});
+  const delayedScores=exported.data.regulationTransfer.sessions.find(r=>r.runId===ids.B);
+  assert.equal(delayedScores.responses.sensor.reflectionReasonCustom,'合成测试：依据新记录更新决定');
+  const analysis=await api('/api/admin/three-arm/analysis?mode=preview',null,'',admin);
+  assert.equal(analysis.status,200,JSON.stringify(analysis));
+  const participant=analysis.data.participants.find(row=>row.runId===ids.B);
+  assert.equal(participant.retentionMaxScore,6);
+  assert.equal(participant.transferMaxScore,3);
   assert.equal(exported.data.manifest.schemaVersion,'three-arm-export-v2');assert.equal(exported.data.manifest.summaries.length,4);assert.equal(exported.data.manifest.summaries.find(r=>r.runId===ids.B).staffRecords,1);assert.ok('grading_regrade_audits' in exported.data.tables);
   const observation={runId:ids.B,category:'technical',operator:'合成主试',note:'合成幂等记录',requestId:'synthetic-retry-observation'};
   assert.equal((await api('/api/admin/three-arm/observation',observation,'B')).status,403);

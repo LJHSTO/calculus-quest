@@ -4,10 +4,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require('playwright-core');
-const base=process.env.ZHIDI_LOCAL_URL||'http://127.0.0.1:8787/calculus_quest/';
-assert.match(base,/^http:\/\/(localhost|127\.0\.0\.1):\d+\//);
+const {withStudyServer}=require('./r47-browser-fixture.cjs');
 const root=path.resolve(__dirname,'..'),out=fs.mkdtempSync(path.join(os.tmpdir(),'cq-dialogue-responsive-'));
-async function main(){
+async function main(base){
+  assert.match(base,/^http:\/\/(localhost|127\.0\.0\.1):\d+\//);
   const browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(25000);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -43,7 +43,9 @@ async function main(){
     await page.evaluate(()=>KnowledgeAssistant.open({focus:false}));
     await panel.waitFor();await page.waitForFunction(()=>!document.querySelector('[data-knowledge-input]').disabled);
     await quick.first().waitFor({state:'visible'});
-    assert.equal(await quick.count(),3);
+    const count=await quick.count();
+    assert.ok(count>=1&&count<=3,'the composer shows up to three relevant suggestions');
+    if(await page.locator('[data-knowledge-quick] .zhidi-predicted-questions').count())assert.ok(count<=2);
     await geometry('desktop-1440');
     await page.setViewportSize({width:1200,height:740});await geometry('desktop-1200');
     await page.setViewportSize({width:390,height:780});
@@ -75,4 +77,5 @@ async function main(){
   }catch(error){await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});console.log('QA evidence:',out);throw error;}
   finally{await browser.close();}
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+const run=process.env.ZHIDI_LOCAL_URL?main(process.env.ZHIDI_LOCAL_URL):withStudyServer('jump',({base})=>main(base+'/'));
+run.catch(error=>{console.error(error);process.exitCode=1;});

@@ -8,8 +8,7 @@ async function main(){
  const runtime=path.join(dir,'runtime');fs.mkdirSync(runtime);
  for(const file of ['server.js','db.js','lib','data','app','admin','assets','package.json'])fs.cpSync(path.join(root,file),path.join(runtime,file),{recursive:true});
  for(const entry of fs.readdirSync(root,{withFileTypes:true}))if(entry.isFile()&&/\.(html|css|js|json)$/.test(entry.name))fs.copyFileSync(path.join(root,entry.name),path.join(runtime,entry.name));
- const points=require('../data/multi-scene-learning-route.json').chapters.find(c=>c.id==='V14-C1').modules.flatMap(m=>m.knowledgePoints);
- for(const c of points.flatMap(p=>p.resourceCandidates)){const file='resources/'+c.root+'/'+c.file;fs.mkdirSync(path.dirname(path.join(runtime,file)),{recursive:true});fs.copyFileSync(path.join(root,file),path.join(runtime,file));}
+ fs.symlinkSync(path.join(root,'resources'),path.join(runtime,'resources'),'junction');
  const port=await new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p));});});
  const base=`http://127.0.0.1:${port}`,dbPath=path.join(dir,'synthetic.db'),log=fs.openSync(path.join(dir,'server.log'),'w');
  const env={...process.env,NODE_ENV:'test',HOST:'127.0.0.1',BASE_PATH:'',DB_PATH:dbPath,MAIN_LEARNING_PROTOCOL_FILE:'',LLM_PROVIDER:'mock',GRADING_LLM_PROVIDER:'mock',ASSESSMENT_LLM_ENABLED:'false',COACH_NARRATION_LLM_ENABLED:'false',PROACTIVE_EXPERIMENT_ID:path.basename(dir),PROACTIVE_EXPERIMENT_CHAPTER_ID:'V14-C1',PROACTIVE_POLICY_MODE:'active',PROACTIVE_ASSIGNMENT_SALT:'synthetic-only',PROACTIVE_PARTICIPATION_MODE:'implicit-pilot',PROACTIVE_EXPERIMENT_ARMS:'treatment_full',PROACTIVE_DISPLAY_ARMS:'treatment_full',RESEARCH_CONTROLS_ENABLED:'true',RESEARCH_CONTROLS_DEMO:'true',LEARNER_ONBOARDING_REQUIRED:'false',RATE_LIMIT_MAX:'100000',AUTH_RATE_LIMIT_MAX:'10000'};

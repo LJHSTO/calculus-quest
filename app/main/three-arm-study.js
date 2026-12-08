@@ -836,7 +836,28 @@
   function surveyChoiceText(title){const text=el('span',title);text.className='study-choice-text';if(String(title).length<=9)text.classList.add('study-choice-short');return text;}
   function multiChoice(parent,q,answers){
     const field=el('fieldset');field.dataset.studyQuestion=q.id;field.append(el('legend',q.text));const row=el('div');row.className='study-rating study-multiple';
-    q.options.forEach((title,i)=>{const value=i+1,label=el('label'),input=el('input');input.type='checkbox';input.name='study-'+q.id;input.value=String(value);input.checked=Array.isArray(answers[q.id])&&answers[q.id].includes(value);input.onchange=()=>{let selected=Array.isArray(answers[q.id])?[...answers[q.id]]:[];if(input.checked){selected=(q.exclusiveOptions||[]).includes(value)?[value]:[...selected.filter(v=>!(q.exclusiveOptions||[]).includes(v)),value];}else selected=selected.filter(v=>v!==value);answers[q.id]=[...new Set(selected)];for(const box of row.querySelectorAll('input'))box.checked=answers[q.id].includes(Number(box.value));};label.append(input,surveyChoiceText(title));row.append(label);});field.append(row);parent.append(field);
+    const exclusive=q.exclusiveOptions||[],max=q.maxSelect??q.options.length;
+    const selected=()=>Array.isArray(answers[q.id])?answers[q.id]:[];
+    const sync=()=>{
+      const values=selected(),used=values.filter(value=>!exclusive.includes(value)).length;
+      for(const input of row.querySelectorAll('input')){
+        const value=Number(input.value);
+        input.checked=values.includes(value);
+        input.disabled=!input.checked&&!exclusive.includes(value)&&used>=max;
+      }
+    };
+    q.options.forEach((title,i)=>{
+      const value=i+1,label=el('label'),input=el('input');
+      input.type='checkbox';input.name='study-'+q.id;input.value=String(value);
+      input.onchange=()=>{
+        answers[q.id]=!input.checked?selected().filter(v=>v!==value)
+          :exclusive.includes(value)?[value]:[...selected().filter(v=>!exclusive.includes(v)),value].slice(0,max);
+        sync();
+      };
+      label.append(input,surveyChoiceText(title));row.append(label);
+    });
+    sync();
+    field.append(row);parent.append(field);
     if(q.exclusiveOptions?.length)field.append(el('p','“'+q.exclusiveOptions.map(value=>q.options[value-1]).join('”“')+'”各自单独选择。'));
   }
 

@@ -35,7 +35,7 @@ const representationChoice = require("./lib/proactive-policy/representation-choi
 const proactivity = require("./lib/proactive-policy/proactivity");
 const outcomeRegistry = process.env.PROACTIVE_EXPERIMENT_CHAPTER_ID === "V14-C3"
   ? require("./lib/proactive-outcomes/v14-c3")
-  : require("./lib/proactive-outcomes/functions-limits-r50");
+  : require("./lib/proactive-outcomes/functions-limits-r52");
 const proactiveOutcomes = outcomeRegistry.forVersion(
   process.env.PROACTIVE_OUTCOME_INSTRUMENT_VERSION || outcomeRegistry.version
 );
@@ -312,12 +312,14 @@ const mathRouteIndexes=new Map();
 const optionOrder=require('./lib/assessment-option-order');
 const studyChecksR37=require('./lib/proactive-policy/adapters/functions-limits-r37');
 const studyChecksR50=require('./lib/proactive-policy/adapters/functions-limits-r50');
+const studyChecksR52=require('./lib/proactive-policy/adapters/functions-limits-r52');
 function verificationAdapter(chapter,user){
   const run=chapter==='V14-C1'&&user ? threeArmStudy.get(user) : null;
   const regulationRelease=Number(run?.regulationVersion?.match(/^regulation-transfer-r(\d+)-/)?.[1]);
+  if(regulationRelease>=52)return studyChecksR52;
   if(regulationRelease>=50)return studyChecksR50;
   const adapter=proactivePolicy.adapterForChapter(chapter);
-  if(run&&(optionOrder.enabled(run)||adapter?.version===studyChecksR50.version))return studyChecksR37;
+  if(run&&(optionOrder.enabled(run)||[studyChecksR50.version,studyChecksR52.version].includes(adapter?.version)))return studyChecksR37;
   return adapter;
 }
 const assessmentFigureDigests=mathInstruments.verifyFigureAssets(root);
@@ -1267,10 +1269,13 @@ function studyRunForRequest(req,participant){
   if(choice&&bound)return threeArmStudy.resolveBound(participant,bound,choice);
   return choice?threeArmStudy.resolve(participant,choice):null;
 }
+function studyRunWithRegulation(run) {
+  return { ...threeArmStudy.publicRun(run), regulationActive: regulationTransfer.protects(run.id) };
+}
 function publicParticipantForRequest(req,participant){
   let run;
   try{run=studyRunForRequest(req,participant);}catch(e){if(e.code!=='study_enrollment_required')throw e;}
-  return {...safePublicParticipant(participant),...(run?{participantId:run.id,study:threeArmStudy.publicRun(run)}:{})};
+  return {...safePublicParticipant(participant),...(run?{participantId:run.id,study:studyRunWithRegulation(run)}:{})};
 }
 function authenticate(req, body = {}) {
   const token = bearerToken(req, body);
@@ -6489,7 +6494,7 @@ async function handleApi(req, res, url) {
       if(!db.getUser(id))db.upsertUser(id,'教师体验 '+arm,at,at,{nicknameNorm:id,email:'',emailNorm:'',passwordHash:''});
       const account=db.getUser(id),token=issueSession(id,at);let run=threeArmStudy.resolve(account,arm);
       if(run.protocolFingerprint!==threeArmStudy.protocol().fingerprint)run=threeArmStudy.startCurrentPreview(account,run.id);
-      sendJson(res,200,{ok:true,token,participant:{...safePublicParticipant(account),participantId:run.id,study:threeArmStudy.publicRun(run)}});return;
+      sendJson(res,200,{ok:true,token,participant:{...safePublicParticipant(account),participantId:run.id,study:studyRunWithRegulation(run)}});return;
     }
     if(url.pathname.startsWith('/api/study/')){
       res.setHeader('Cache-Control','no-store');
@@ -6540,7 +6545,7 @@ async function handleApi(req, res, url) {
         const cycles=publicSupportCycles(user,generation,{deliver:false});
         if(url.pathname==='/api/study/state'&&req.method==='GET'){
           const feedback=studyFinalFeedback(user);
-          sendJson(res,200,{ok:true,data:{run:{...threeArmStudy.publicRun(run),regulationActive:regulationTransfer.protects(user)},preparation:ordinaryPreparation(user),orientation:threeArmStudy.orientation(user),posttestComplete:proactiveAssessmentCompletion(user,'post').ready,probe:threeArmStudy.probe(user,cycles),judgment:run.regulationVersion?null:threeArmStudy.judgmentState(user),regulation:run.regulationVersion?regulationTransfer.state(user):null,finalFeedback:{available:feedback.available,reason:feedback.available?'独立任务已结束，可以查看教学反馈。':feedback.reason}}});return;
+          sendJson(res,200,{ok:true,data:{run:studyRunWithRegulation(run),preparation:ordinaryPreparation(user),orientation:threeArmStudy.orientation(user),posttestComplete:proactiveAssessmentCompletion(user,'post').ready,probe:threeArmStudy.probe(user,cycles),judgment:run.regulationVersion?null:threeArmStudy.judgmentState(user),regulation:run.regulationVersion?regulationTransfer.state(user):null,finalFeedback:{available:feedback.available,reason:feedback.available?'独立任务已结束，可以查看教学反馈。':feedback.reason}}});return;
         }
         if(url.pathname==='/api/study/final-feedback'&&req.method==='GET'){
           const feedback=studyFinalFeedback(user);
@@ -10232,7 +10237,8 @@ async function handleApi(req, res, url) {
         sendJson(res, 400, { ok: false, message: "测验提交信息不完整。" });
         return;
       }
-      let expectedEntries = courseAssessment.assessmentEntriesForUnit(assessmentIndex, {
+      const assignedIndex = chapterId === "V14-C1" ? mathIndexesForUser(auth.participant.id).assessmentIndex : assessmentIndex;
+      let expectedEntries = courseAssessment.assessmentEntriesForUnit(assignedIndex, {
         chapterId,
         unitId,
         phase
@@ -10302,7 +10308,7 @@ async function handleApi(req, res, url) {
           return;
         }
         seen.add(questionId);
-        const entry = courseAssessment.assessmentEntry(assessmentIndex, {
+        const entry = courseAssessment.assessmentEntry(assignedIndex, {
           questionId,
           chapterId,
           unitId,

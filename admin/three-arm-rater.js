@@ -10,15 +10,65 @@
     const r=await fetch('api/three-arm-rater/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},cache:'no-store',...(body?{body:JSON.stringify(body)}:{})});
     const p=await r.json().catch(()=>({}));if(!r.ok){if(r.status===403)logout(p.message||'评分凭证无效。');throw Error(p.message||'未能读取评分材料。');}return p.data;
   }
-  function options(parent,items){if(Array.isArray(items)&&items.length){const list=el('ul');for(const o of items)list.append(el('li',`${o.value??''}　${o.label??''}`));parent.append(list);}}
-  function renderQuestion(parent,q){if(!q)return;for(const k of ['context','question','prompt','text','evidencePrompt'])if(q[k])parent.append(el('p',q[k]));
+  function options(parent,items){if(Array.isArray(items)&&items.length){const list=el('ul');for(const o of items)list.append(el('li',`${/^[A-E]$/.test(o.value)?o.value+'　':''}${o.label??''}`));parent.append(list);}}
+  function renderQuestion(parent,q){if(!q)return;for(const k of ['context','question','prompt','text','evidencePrompt'])if(typeof q[k]==='string'&&q[k])parent.append(el('p',q[k]));
     if(q.figure?.src&&/^assets\/assessment\/[A-Za-z0-9_./-]+$/.test(q.figure.src)){const fig=el('figure'),img=el('img');img.src=q.figure.src;img.alt=q.figure.alt||'题图';fig.append(img);parent.append(fig);}
     if(Array.isArray(q.table)){const table=el('table');q.table.forEach((row,i)=>{const tr=el('tr');for(const value of row)tr.append(el(i?'td':'th',value));table.append(tr);});parent.append(table);}
     options(parent,q.options);
   }
-  function renderSnapshot(parent,s,label){if(!s)return;parent.append(el('h4',label));renderQuestion(parent,s);if(s.question)renderQuestion(parent,s.question);if(s.newEvidence)parent.append(el('p',s.newEvidence));if(s.evidenceOptions)options(parent,s.evidenceOptions);if(s.verificationOptions){parent.append(el('p',s.verificationPrompt));options(parent,s.verificationOptions);}options(parent,s.evidence);options(parent,s.decisions);if(s.currentSettings)parent.append(el('p','题目中的当前设置：'+display(s.currentSettings)));}
+  function renderSnapshot(parent,s,label){
+    if(!s)return;
+    parent.append(el('h4',label));
+    const {companion,causalEpisode}=s;
+    if(causalEpisode){
+      for(const {step,badge,text} of causalEpisode){
+        const card=el('section');card.className='rater-material';
+        card.append(el('strong',`${step}. ${badge}`),el('p',text));parent.append(card);
+      }
+    }
+    if(companion){
+      const card=el('aside');card.className='rater-material';
+      card.append(el('strong',companion.speaker||'知点'));
+      const settings=companion.settingPills?.join(' · ')||companion.modeBadge;
+      if(settings)card.append(el('p',settings));
+      card.append(el('p',companion.text));parent.append(card);
+    }
+    renderQuestion(parent,{...s,context:causalEpisode?null:s.context,options:s.planChoices?null:s.options,evidencePrompt:null});
+    if(s.notice)parent.append(el('p',s.notice));
+    if(s.question)renderQuestion(parent,s.question);
+    if(s.evidencePrompt)parent.append(el('p',s.evidencePrompt));
+    if(s.evidenceSelection)parent.append(el('p',`可选 ${s.evidenceSelection.minSelect}–${s.evidenceSelection.maxSelect} 项`));
+    options(parent,s.evidence);
+    options(parent,s.evidenceOptions);
+    options(parent,s.planChoices);
+    if(s.verificationOptions){
+      parent.append(el('p',s.verificationPrompt));
+      options(parent,s.verificationOptions);
+    }
+    if(s.newEvidence)parent.append(el('p',s.newEvidence));
+    options(parent,s.decisions);
+    if(s.reasonPrompt)parent.append(el('p',s.reasonPrompt));
+    options(parent,s.reasonOptions);
+    if(s.currentSettings&&!causalEpisode)field(parent,'题目中的当前设置',settingsText(s,s.currentSettings));
+  }
   function display(value){if(value===null||value===undefined||value==='')return '未记录';if(Array.isArray(value))return value.map(display).join('、');if(typeof value==='object')return Object.entries(value).map(([k,v])=>`${k}：${display(v)}`).join('；');return String(value);}
   function field(parent,label,value){const dl=el('dl');dl.append(el('dt',label),el('dd',display(value)));parent.append(dl);}
+  function settingsText(snapshot,settings){
+    return Object.entries(settings).map(([key,value])=>{
+      const dimension=snapshot?.dimensions?.find(item=>item.id===key);
+      return `${dimension?.label||key}：${dimension?.options?.find(option=>option[0]===value)?.[1]||value}`;
+    }).join('\n');
+  }
+  function reasonText(task,key){
+    const response=task.response;
+    const chosen=response[key+'Choice'];
+    if(chosen==='custom')return response[key+'Custom']||response[key];
+    const snapshot=key==='reason'?task.task:task.update;
+    const preset=response[key+'Preset']||snapshot?.reasonOptions?.find(option=>option.value===chosen)?.label;
+    const text=response[key];
+    if(response[key+'Note']!==undefined)return [preset,response[key+'Note']].filter(Boolean).join('\n');
+    return preset&&text&&!text.startsWith(preset)?[preset,text].join('、'):text||preset;
+  }
   function scoreSelect(parent,label,max,value,disabled){
     const wrapper=el('div');wrapper.className='rater-criterion';const l=el('label',label),s=el('select');s.setAttribute('aria-label',label);s.append(new Option('请选择评分',''),new Option('未能评分（缺失）','null'));
     for(let i=0;i<=max;i++)s.append(new Option(`${i} 分`,String(i)));s.disabled=disabled;if(value!==undefined)s.value=value===null?'null':String(value);l.append(s);wrapper.append(l);parent.append(wrapper);return s;
@@ -37,9 +87,35 @@
       for(const task of packet.tasks){
         const fieldset=el('fieldset');fieldset.append(el('legend',task.title));const material=el('details');material.open=true;material.append(el('summary','题目、支架和新增证据'));renderSnapshot(material,task.task,'原任务');renderSnapshot(material,task.check,'检查题');renderSnapshot(material,task.update,'新增证据与决定');fieldset.append(material,el('h3','学生操作与回答'));
         const optionLabel=(value,arr)=>arr?.find(o=>o.value===value)?.label||display(value);
-        for(const [key,label] of Object.entries(mapped)){if(!Object.hasOwn(task.response,key))continue;let v=task.response[key];if(key==='evidenceChoice'||key==='verificationChoice')v=optionLabel(v,task.task?.[key==='evidenceChoice'?'evidenceOptions':'verificationOptions']);if(key==='choice')v=optionLabel(v,task.task?.options);if(key==='initialReason')v=optionLabel(v,task.task?.evidence);if(key==='initialAnswer')v=optionLabel(v,task.task?.question?.options);if(key==='reflectionDecision')v=optionLabel(v,task.update?.decisions);if(key==='reason'||key==='reflectionReason'){const chosen=task.response[key+'Choice'];const preset=chosen&&chosen!=='custom'&&optionLabel(chosen,(key==='reason'?task.task:task.update)?.reasonOptions);if(preset&&preset!==v)v=[preset,v];}if(key==='checkAnswer')v=optionLabel(v,task.check?.question?.options);if(key==='inspections'&&Array.isArray(v)&&task.observations)v=v.map(k=>task.observations[k]||k);field(fieldset,label,v);}
+        const inspectionLabel=key=>optionLabel(key,task.task?.evidence);
+        for(const [key,label] of Object.entries(mapped)){
+          if(key==='reason'||key==='reflectionReason'){
+            const text=reasonText(task,key);
+            if(text)field(fieldset,label,text);
+            continue;
+          }
+          if(!Object.hasOwn(task.response,key))continue;
+          let value=task.response[key];
+          const optionsFor={
+            evidenceChoice:task.task?.evidenceOptions,verificationChoice:task.task?.verificationOptions,
+            choice:task.task?.planChoices||task.task?.options,initialReason:task.task?.evidence,
+            initialAnswer:task.task?.question?.options,checkAnswer:task.check?.question?.options,reflectionDecision:task.update?.decisions
+          }[key];
+          if(key==='inspections'&&Array.isArray(value))value=value.map(k=>task.observations?.[k]||inspectionLabel(k));
+          else if(key==='configPlan')value=settingsText(task.task,value);
+          else if(optionsFor)value=Array.isArray(value)?value.map(k=>optionLabel(k,optionsFor)):optionLabel(value,optionsFor);
+          field(fieldset,key==='initialReason'&&Array.isArray(task.response[key])?'核查计划':label,value);
+        }
         if(!Object.keys(task.response).length||task.response.skipped)fieldset.append(el('p','该任务缺少作答记录，相关评分点保留缺失。'));
-        const logs=el('details');logs.append(el('summary','操作记录与材料可见情况'));for(const event of task.events||[])logs.append(el('p',`${event.sequence||''} · ${event.phase||''} · ${event.type||''} ${display(Object.fromEntries(Object.entries(event).filter(([k])=>!['sequence','phase','type'].includes(k))))}`));for(const receipt of task.receipts||[])logs.append(el('p',`${receipt.phase||''} · ${receipt.kind||''} · ${receipt.visible?'有可见记录':'无可见记录'}`));fieldset.append(logs);
+        const logs=el('details');logs.append(el('summary','操作记录与材料可见情况'));
+        for(const event of task.events||[]){
+          const {sequence,phase,type,key,inspections,...details}=event;
+          const trail=key?[inspectionLabel(key),task.observations?.[key]].filter(Boolean).join(' · ')
+            : Array.isArray(inspections)?inspections.map(inspectionLabel).join('、')||'直接进入独立检查':display(details);
+          logs.append(el('p',`${sequence||''} · ${phase||''} · ${type||''} ${trail}`));
+        }
+        for(const receipt of task.receipts||[])logs.append(el('p',`${receipt.phase||''} · ${receipt.kind||''} · ${receipt.visible?'有可见记录':'无可见记录'}`));
+        fieldset.append(logs);
         fieldset.append(el('h3','评分量规'),el('p',task.guide||''));if(task.scoringProcedure)fieldset.append(el('p',task.scoringProcedure));if(task.missingPolicy)fieldset.append(el('p',task.missingPolicy));
         if(task.scoringAnchors?.length){const anchors=el('details');anchors.append(el('summary','具体评分例子'));for(const a of task.scoringAnchors)anchors.append(el('p',`${a.case||''}：${a.example||''}。${a.rule||''}`));fieldset.append(anchors);}
         scoreControls[task.id]=[];

@@ -1,6 +1,6 @@
 {
   "sourceLineEndings": "lf",
-  "version": "4e2c702a5e6e942e67e1",
+  "version": "901a2b0ad066415aa708",
   "indexSha256": "1373962422f8cb85a92455bee766e8a9a5e0471a4cf2dfc39b80651313ec80ba",
   "scripts": [
     {
@@ -221,7 +221,7 @@
     {
       "tag": "<script src=\"app/main/knowledge-assistant.js?v=20261206-learning-review\"></script>",
       "file": "app/main/knowledge-assistant.js",
-      "sha256": "385688323b168e65a8f9a00839918c784a8ede7dabf96cc876df49c1d1f9273d"
+      "sha256": "0a4956f122817956dd6182a2a961bcfd955528b8a10d9dda9ac40cb60461d31f"
     },
     {
       "tag": "<script src=\"app/main/openmaic-slide.js?v=20260909-loading-v2\"></script>",
@@ -291,17 +291,17 @@
     {
       "tag": "<script src=\"app/main/three-arm-study.js?v=r47\"></script>",
       "file": "app/main/three-arm-study.js",
-      "sha256": "65b3732406d624546c5731e43efa978bbb519323a0ab1a08f2c4f246c03748df"
+      "sha256": "07ac23d523610dafbabb1766128e8e7690265b3bb3421132a18f12b33a783418"
     },
     {
       "tag": "<script src=\"app/main/regulation-transfer.js?v=r47\"></script>",
       "file": "app/main/regulation-transfer.js",
-      "sha256": "867fe7931519f58a066a965f8778abb5159619b94d370d25cad74508802cab99"
+      "sha256": "1478c767662a93944f8701e04492639c585fc05d0d4d94a35173c63b0407c5c7"
     },
     {
       "tag": "<script src=\"app/main/learner-setup.js?v=r47\"></script>",
       "file": "app/main/learner-setup.js",
-      "sha256": "3daec510ee9e0e1813e24c39f978dcb17e5ec70e948b2508a51adf7e3edb08b6"
+      "sha256": "547fac7e82cb5e751ac0265f4db66665b0a5fa47613d8aacd60fa4166fbd677c"
     },
     {
       "tag": "<script src=\"app/main/task-support.js?v=r47\"></script>",
@@ -311,7 +311,7 @@
     {
       "tag": "<script src=\"app/main/proactive-surface.js?v=20261018-task-support-batch2\"></script>",
       "file": "app/main/proactive-surface.js",
-      "sha256": "627c59fca88ddc7eedaf1aab142ca4368e384d380a1a59f5e1231a0115eabd30"
+      "sha256": "1d90fb9177620d2d031a6a0cb2fd146f4c94f19c82329066b09c2f1f9f329b8e"
     },
     {
       "tag": "<script src=\"app/main/proactive-hud.js?v=20261017-comfort-v1\"></script>",
@@ -385,7 +385,7 @@
       "file": "app/main/rehearsal.css"
     }
   ],
-  "styleVersion": "4764520d31bb241a2486",
+  "styleVersion": "c2e68f3aa859f986d21a",
   "styleSources": [
     {
       "file": "styles.css",
@@ -409,7 +409,7 @@
     },
     {
       "file": "app/main/regulation-transfer.css",
-      "sha256": "47e6f200e982b411fddcb94f923ae998dbd35ebb55376ab14e36dfa58992736b"
+      "sha256": "ec8b528c4e28d7120ef66671f23bcfc8d735cdf504b3f75c312487cc8a5b06c3"
     },
     {
       "file": "app/main/learning-workspace.css",
