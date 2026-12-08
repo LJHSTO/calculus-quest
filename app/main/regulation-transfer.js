@@ -23,6 +23,7 @@
   function post(action,answers,extra={}){
     const operation=async()=>{
       if(pending){const same=pending.action===action&&JSON.stringify(pending.answers||{})===JSON.stringify(answers||{})&&(!extra.receiptId||pending.receiptId===extra.receiptId);const replay=accept(await request(pending));pending=null;if(same)return replay;}
+      if(action==='visible'&&(!dialog?.open||model.receipt?.id!==extra.receiptId||model.receipt.visible))return model;
       const payload={action,runId:model.runId,revision:model.revision||0,requestId:id(),taskId:model.taskId??null,phase:model.phase,...(answers?{answers}:{}),...extra};
       // Only unacknowledged requests are replayed; reuse exactly the same body and key.
       pending=payload;try{const result=await request(payload);pending=null;return accept(result);}catch(e){if(e.status&&e.status<500&&e.status!==429)pending=null;throw e;}
@@ -61,6 +62,7 @@
     ['attempt', '初步判断与依据'], ['support', '自主核对信息'],
     ['check', '同类新题独立检验'], ['reflect', '根据补充记录决策']
   ];
+  const workbenchStepLabels = ['判断 AI 草稿', '点开数据核查', '判断新题', '选最终结论'];
   const taskTitles = {
     sensor: '看图判断仪表读数的趋势', rule_evidence: '读表判断哪种程序可能在运行',
     pause_case: '调整帮助设置 · 给小林留出读图空间', impasse_case: '调整帮助设置 · 帮小周理解左右极限'
@@ -86,7 +88,7 @@
     const stepper = el('ol', undefined, 'reg-stepper');
     stepper.setAttribute('aria-label', '当前任务的四个步骤');
     steps.forEach(([phase, label], index) => {
-      const step = el('li', `${index + 1}. ${label}`);
+      const step = el('li', `${index + 1}. ${model.instrument.directScenarioGrid ? workbenchStepLabels[index] : label}`);
       if (model.phase === phase) step.setAttribute('aria-current', 'step');
       stepper.append(step);
     });
@@ -232,24 +234,307 @@
     }
   }
 
+  function missionBar() {
+    const bar = el('ol', undefined, 'reg-mission-bar');
+    bar.setAttribute('aria-label', '四项任务进度');
+    const completed = model.phase === 'summary' || model.status === 'submitted';
+    for (const [index, task] of model.instrument.order.entries()) {
+      const current = model.taskId === task.id && !completed;
+      const done = completed || (model.taskId && index < model.taskIndex);
+      const item = el('li', undefined, done ? 'is-done' : current ? 'is-current' : 'is-pending');
+      if (current) item.setAttribute('aria-current', 'step');
+      const marker = el('span', done ? '✓' : `${index + 1}.`, 'reg-mission-number');
+      if (done) marker.setAttribute('aria-label', '已完成');
+      item.append(marker, el('span', task.title));
+      bar.append(item);
+    }
+    return bar;
+  }
+
+  function renderWorkbenchOrientation() {
+    const cards = el('div', undefined, 'reg-preview-grid');
+    const previews = [
+      ['任务 1–2', '核查 AI 草稿并点开数据验证', '判断草稿 → 点开数据 → 用新数据作结论'],
+      ['任务 3–4', '直接在卡片上帮同学调好“知点”设置', '找出困扰 → 调整设置 → 选个办法检验']
+    ];
+    for (const [range, title, instruction] of previews) {
+      const card = el('section', undefined, 'reg-preview-card');
+      card.append(el('p', range, 'reg-stage-label'), el('h3', title), el('p', instruction));
+      cards.append(card);
+    }
+    body.append(cards, el('p', '共 4 项，预计 18 分钟。可以保存进度，稍后继续。', 'reg-orientation-meta'));
+  }
+
+  function svgNode(tag, attributes = {}, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function sensorChart(visual, data = {}) {
+    const first = visual.kind === 'sensor_t7';
+    const minutes = first ? [5, 6, 7, 8, 9] : [1, 2, 3, 4, 5];
+    const values = first ? [0, 5, 9, 10] : [10, 12, 15, 16];
+    const target = minutes[2];
+    const x = minute => 64 + 132 * (minute - minutes[0]);
+    const y = value => 194 - 150 * (value - values[0]) / (values[3] - values[0]);
+    const middle = x(target);
+    const svg = svgNode('svg', { role: 'img', viewBox: '0 0 640 240', class: 'reg-svg-chart', 'data-visual': visual.kind });
+    const labels = [];
+    function line(x1, y1, x2, y2, className) {
+      svg.append(svgNode('line', { x1, y1, x2, y2, class: className }));
+    }
+    function text(atX, atY, label, className = 'reg-chart-tick', anchor = 'middle') {
+      svg.append(svgNode('text', { x: atX, y: atY, class: className, 'text-anchor': anchor }, label));
+    }
+    for (const value of values) {
+      line(64, y(value), 592, y(value), 'reg-chart-gridline');
+      text(50, y(value) + 5, value, 'reg-chart-tick', 'end');
+    }
+    line(64, 44, 64, 194, 'reg-chart-axis');
+    line(64, 194, 592, 194, 'reg-chart-axis');
+    line(middle, 34, middle, 198, 'reg-chart-reference');
+    for (const minute of minutes) text(x(minute), 215, minute);
+    text(64, 26, '读数', 'reg-chart-tick', 'start');
+    text(592, 233, '时间 t（分钟）', 'reg-chart-tick', 'end');
+
+    function masked(side, title, subtitle) {
+      const start = side === 'left' ? 76 : middle + 14;
+      svg.append(svgNode('rect', { x: start, y: 70, width: 236, height: 109, rx: 10, class: 'reg-chart-mask', 'data-mask': side }));
+      text(start + 118, subtitle ? 120 : 132, title, 'reg-chart-mask-title');
+      if (subtitle) text(start + 118, 148, subtitle, 'reg-chart-tick');
+      labels.push([title, subtitle].filter(Boolean).join(''));
+    }
+    function curve(side, points, label, labelY, warm = false) {
+      const coordinates = points.map(([time, value]) => [x(time), y(value)]);
+      const [start, a, b, end] = coordinates;
+      const path = `M ${start.join(' ')} C ${a.join(' ')}, ${b.join(' ')}, ${end.join(' ')}`;
+      const color = warm ? 'is-warm' : 'is-cool';
+      svg.append(svgNode('path', { d: path, class: 'reg-chart-curve ' + color, 'data-curve': side }));
+      const [, value] = side === 'left' ? points.at(-1) : points[0];
+      if (first || side === 'right') svg.append(svgNode('circle', { cx: middle, cy: y(value), r: 5, class: 'reg-chart-open ' + color }));
+      text(side === 'left' ? 82 : middle + 20, labelY, label, `reg-chart-annotation ${color}`, 'start');
+      labels.push(label);
+    }
+    const inspected = draft.inspections || [];
+    if (first) {
+      if (inspected.includes('left') && data.left) curve('left', data.left, `左侧趋近 ${data.left.at(-1)[1].toFixed(1)}`, 103);
+      else masked('left', '? 左侧靠近 7 分钟', '（待点开核查）');
+      if (inspected.includes('right') && data.right) curve('right', data.right, `右侧趋近 ${data.right[0][1].toFixed(1)}`, 153);
+      else masked('right', '? 右侧靠近 7 分钟', '（待点开核查）');
+    } else {
+      curve('left', [[1, 10.6], [1.6, 10.8], [2.4, 11.6], [3, 12]], '左侧趋近 12.0 · 整点 12.0', 124);
+      if (visual.rightLoaded && data.right) curve('right', data.right, `刚传回：右侧趋近 ${data.right[0][1].toFixed(1)}`, 103, true);
+      else masked('right', '⏳ 右侧数据尚未传回');
+    }
+    const reading = first ? 9 : 12;
+    svg.append(svgNode('circle', { cx: middle, cy: y(reading), r: 6, class: 'reg-chart-point' }));
+    if (first) {
+      svg.append(svgNode('rect', { x: middle + 13, y: 40, width: 158, height: 27, rx: 6, class: 'reg-chart-point-badge' }));
+      text(middle + 23, 59, 't=7 整点读数 9.0', 'reg-chart-annotation is-point', 'start');
+      labels.unshift('t=7 整点读数 9.0');
+    }
+    svg.setAttribute('aria-label', labels.join('；'));
+    const wrap = el('figure', undefined, 'reg-live-chart');
+    wrap.append(svg, el('figcaption', labels.join(' · '), 'reg-chart-caption'));
+    return wrap;
+  }
+
+  function experimentTable(visual, rows, measured = {}) {
+    const first = visual.kind === 'table_ab';
+    const formulas = first ? ['甲', '乙'] : ['丙', '丁'];
+    const table = el('table', undefined, 'reg-evidence-table reg-live-table');
+    table.dataset.visual = visual.kind;
+    const head = el('thead'), headers = el('tr');
+    for (const label of ['输入 x', '实测输出', ...formulas.map(name => `${name}预测`)]) {
+      const cell = el('th', label);
+      cell.scope = 'col';
+      headers.append(cell);
+    }
+    head.append(headers);
+    const content = el('tbody');
+    const inspections = draft.inspections || [];
+    for (const [input, a, b, known] of rows) {
+      const row = el('tr');
+      row.dataset.input = input;
+      const label = el('th', `x = ${input}`);
+      label.scope = 'row';
+      const actual = el('td');
+      actual.dataset.measurement = '';
+      const revealed = first ? inspections.includes(input === 3 ? 'three' : 'four') : visual.sixLoaded;
+      const result = known ?? (revealed ? measured[input] : undefined);
+      if (result !== undefined) {
+        if (known === undefined) row.classList.add('is-new');
+        actual.append(el('span', known === undefined ? '【新测出】' : '已测', 'reg-data-badge'), el('strong', result));
+      } else actual.append(el('span', first ? '待补测' : '⏳ 测量中…', 'reg-data-badge is-waiting'));
+      row.append(label, actual, el('td', a), el('td', b));
+      content.append(row);
+    }
+    table.append(head, content);
+    return table;
+  }
+
+  function renderWorkbenchBehavior(task) {
+    const { visual } = task;
+    body.append(el('p', task.stageLabel, 'reg-stage-label'));
+    if (model.phase === 'attempt') {
+      const callout = el('aside', undefined, 'reg-ai-draft');
+      callout.append(el('strong', task.aiDraft.speaker), el('p', task.aiDraft.text));
+      body.append(el('p', task.context), callout);
+    } else if (model.phase === 'support') body.append(el('p', task.invitation));
+    else if (model.phase === 'check') body.append(el('p', task.notice, 'reg-notice'));
+    else body.append(el('p', task.newEvidence, 'reg-notice'));
+    body.append(visual.kind.startsWith('sensor') ? sensorChart(visual, task.chartData) : experimentTable(visual, task.tableRows, task.measured));
+
+    if (model.phase === 'attempt') {
+      choices(body, task.question.prompt, 'initialAnswer', task.question.options);
+      choices(body, task.evidencePrompt, 'initialReason', task.evidence);
+    } else if (model.phase === 'support') {
+      const controls = el('section', undefined, 'reg-inspection-buttons');
+      for (const { value, label } of task.actions) {
+        const control = button(label, async () => {
+          const scroll = body.scrollTop;
+          await post('inspect', { inspection: value });
+          render();
+          body.scrollTop = scroll;
+          body.querySelector(`[data-inspection="${value}"]`)?.focus({ preventScroll: true });
+        }, 'reg-secondary');
+        control.dataset.inspection = value;
+        if (draft.inspections?.includes(value)) control.append(el('span', '✓ 已查看', 'reg-inspected'));
+        controls.append(control);
+      }
+      body.append(controls);
+      const observations = el('div', undefined, 'reg-observations');
+      for (const observation of model.observations || []) observations.append(el('p', observation, 'reg-hint'));
+      body.append(observations);
+      if (task.closureBanner) {
+        const closure = el('p', task.closureBanner, 'reg-closure');
+        closure.setAttribute('role', 'status');
+        body.append(closure);
+      }
+      const receiptTarget = observations.lastElementChild || controls;
+      requestAnimationFrame(() => { if (receiptTarget.isConnected) visibility(receiptTarget); });
+    } else if (model.phase === 'check') {
+      choices(body, task.question.prompt, 'checkAnswer', task.question.options);
+    } else {
+      choices(body, '选出最终结论', 'reflectionDecision', task.decisions);
+      textarea(body, task.responsePrompt, 'reflectionReason', '一句话即可。');
+    }
+  }
+
+  function renderWorkbenchScenario(task) {
+    const card = el('section', undefined, 'reg-case-card');
+    const details = el('dl');
+    for (const [label, value] of [['学习表现', task.caseCard.goodAt], ['刚遇到的困扰', task.caseCard.trouble], ['同学原话', `“${task.caseCard.quote}”`]]) {
+      const row = el('div');
+      row.append(el('dt', label), el('dd', value));
+      details.append(row);
+    }
+    card.append(el('h3', `${task.caseCard.student} · 同学求助卡`), details);
+    body.append(card);
+    choices(scenarioSection(1, '找准问题原因'), task.evidencePrompt, 'evidenceChoice', task.evidenceOptions);
+    const plan = scenarioSection(2, '直接帮他调整“知点”设置');
+    const count = el('p', undefined, 'reg-setting-caption');
+    count.setAttribute('aria-live', 'polite');
+    const grid = el('div', undefined, 'reg-settings-grid reg-direct-settings');
+    const alternatives = el('div', undefined, 'reg-plan-alternatives');
+    const cards = [];
+    function sync() {
+      count.textContent = `已修改 ${Object.keys(draft.configPlan || {}).length} / 2 项`;
+      for (const { dimension, current, box, select, badge, preview } of cards) {
+        const value = draft.configPlan?.[dimension.id] || '';
+        const option = dimension.options.find(([optionValue]) => optionValue === (value || current));
+        select.value = value;
+        box.classList.toggle('is-changed', Boolean(value));
+        badge.textContent = value ? `已改 → ${option[1]}` : '';
+        badge.hidden = !value;
+        preview.textContent = option?.[2]?.split('。')[0] || '';
+      }
+      for (const option of alternatives.children) option.setAttribute('aria-pressed', String(draft.choice === option.dataset.choice));
+    }
+    for (const dimension of task.dimensions) {
+      const current = task.currentSettings[dimension.id];
+      const box = el('label', undefined, 'reg-setting');
+      const select = el('select');
+      select.dataset.dimension = dimension.id;
+      select.setAttribute('aria-label', dimension.label);
+      const empty = el('option', '保持原设置');
+      empty.value = '';
+      select.append(empty);
+      for (const [value, label] of dimension.options) {
+        if (value === current) continue;
+        const option = el('option', label);
+        option.value = value;
+        select.append(option);
+      }
+      const badge = el('small', undefined, 'reg-setting-badge');
+      const preview = el('small', undefined, 'reg-setting-preview');
+      preview.id = `reg-setting-effect-${dimension.id}`;
+      select.setAttribute('aria-describedby', preview.id);
+      box.append(el('strong', dimension.label), el('small', `当前：${dimension.options.find(([value]) => value === current)?.[1]}`), select, badge, preview);
+      grid.append(box);
+      cards.push({ dimension, current, box, select, badge, preview });
+      select.onchange = () => {
+        const changes = { ...draft.configPlan };
+        if (select.value) changes[dimension.id] = select.value;
+        else delete changes[dimension.id];
+        if (Object.keys(changes).length > 2) {
+          sync();
+          status.textContent = '最多修改两项设置。先恢复一项，再修改其他设置。';
+          return;
+        }
+        draft.choice = 'change';
+        changed('configPlan', changes);
+        sync();
+      };
+    }
+    for (const [value, label] of [['keep', '不修改，保持他当前的全部设置'], ['more_info', '暂不修改，先了解更多情况']]) {
+      const option = button(label, () => {
+        draft.choice = value;
+        changed('configPlan', {});
+        sync();
+      }, 'reg-secondary');
+      option.dataset.choice = value;
+      alternatives.append(option);
+    }
+    plan.append(count, grid, alternatives);
+    sync();
+    const verify = scenarioSection(3, '选好检验方式，并写一句话理由');
+    choices(verify, task.verificationPrompt, 'verificationChoice', task.verificationOptions);
+    textarea(verify, '用一句话说明你的安排怎样回应同学的困扰。', 'reason', '结合上面的一条具体记录。');
+  }
+
   function render(){
     clearTimeout(saveTimer);clearTimeout(visibleTimer);observer?.disconnect();clearInterval(timer);draft={...(model.draft||{})};
     if(!dialog){dialog=el('dialog');dialog.id='regulation-transfer-dialog';dialog.className='reg-transfer-window';document.body.append(dialog);dialog.oncancel=e=>{e.preventDefault();perform(async()=>{await persist();close();});};}
+    const workbench = Boolean(model.instrument?.directScenarioGrid);
+    dialog.classList.toggle('reg-workbench', workbench);
     const head=el('header',undefined,'reg-header'),title=el('div');
-    const heading = el('h2', (model.task && (model.instrument.compactEvidence ? taskTitles[model.task.id] : model.task.title)) || '新情境中的判断与帮助设置');
+    const heading = el('h2', (workbench ? (model.task?.title || model.instrument.title) : null) || (model.task && (model.instrument.compactEvidence ? taskTitles[model.task.id] : model.task.title)) || '新情境中的判断与帮助设置');
     heading.id = 'regulation-transfer-title';
     dialog.setAttribute('aria-labelledby', heading.id);
-    title.append(el('p','学以致用 · 情境决策任务','reg-eyebrow'), heading);
-    if (model.task) title.append(el('p', `任务 ${model.taskIndex + 1} / ${model.instrument.order.length}`, 'reg-progress'));
-    clockNode=el('span',undefined,'reg-clock');head.append(title,clockNode);body=el('main',undefined,'reg-body');status=el('p','', 'reg-status');status.setAttribute('role','status');const footer=el('footer',undefined,'reg-footer');dialog.replaceChildren(head,body,status,footer);
+    if (!workbench) title.append(el('p','学以致用 · 情境决策任务','reg-eyebrow'));
+    title.append(heading);
+    if (model.task && !workbench) title.append(el('p', `任务 ${model.taskIndex + 1} / ${model.instrument.order.length}`, 'reg-progress'));
+    clockNode=el('span',undefined,'reg-clock');head.append(title,clockNode);body=el('main',undefined,'reg-body');status=el('p','', 'reg-status');status.setAttribute('role','status');const footer=el('footer',undefined,'reg-footer');dialog.replaceChildren(head, ...(workbench ? [missionBar()] : []), body,status,footer);
     if(model.configurationReview?.length){body.append(el('h3','我在情境里选的设置'));for(const [name,label] of model.configurationReview)body.append(el('p',name+' · '+label));}
     for (const review of model.configurationReviews || []) {
       if (!review.settings.length) continue;
       const taskId = model.instrument.order.find(task => task.title === review.title)?.id;
-      body.append(el('h3', taskTitles[taskId] || review.title));
+      body.append(el('h3', (!workbench && taskTitles[taskId]) || review.title));
       for (const [name, label] of review.settings) body.append(el('p', name + ' · ' + label));
     }
-    if(model.status==='available'){body.append(el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?`两道实际任务各约6分钟，随后${model.instrument.structuredScenarios?'两道配置情境，各约3分钟':'一道配置情境约3分钟'}。先阅读说明，再开始。`:'这一部分含两道新题和两个配置情境。先阅读操作说明，再进入任务。'),el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'按自己的情况作决定。需要更多时间或遇到技术问题时请告知主试；作答会持续保存。':'进入第一个任务后开始计时，已有作答会保存。')); footer.append(button('阅读任务说明',async()=>{await post('start');render();},'reg-primary'),button('稍后开始',close));}
+    if (model.status === 'available' && workbench) {
+      renderWorkbenchOrientation();
+      footer.append(button('开始任务 1 →', async () => {
+        await post('start');
+        render();
+        await post('begin');
+        render();
+      }, 'reg-primary'), button('稍后开始', close));
+    }
+    else if(model.status==='available'){body.append(el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?`两道实际任务各约6分钟，随后${model.instrument.structuredScenarios?'两道配置情境，各约3分钟':'一道配置情境约3分钟'}。先阅读说明，再开始。`:'这一部分含两道新题和两个配置情境。先阅读操作说明，再进入任务。'),el('p',model.instrument?.timingPolicy==='advisory_no_forced_cutoff'?'按自己的情况作决定。需要更多时间或遇到技术问题时请告知主试；作答会持续保存。':'进入第一个任务后开始计时，已有作答会保存。')); footer.append(button('阅读任务说明',async()=>{await post('start');render();},'reg-primary'),button('稍后开始',close));}
     else if(model.status==='locked'||model.status==='legacy'){body.append(el('p',model.reason));footer.append(button('返回',close));}
     else if(model.status!=='active'){
       body.append(el('h3',model.status==='expired'?'本次时间已到':'已完成'),el('p',model.message));
@@ -271,16 +556,19 @@
     else{
       const taskCount=model.instrument.order?.length||4,scenarioCount=model.instrument.order?.filter(t=>t.kind==='scenario').length||2;
       if(model.phase==='orientation'){
-        renderOrientation(taskCount, scenarioCount);
-        footer.append(button('我了解了，进入第一个任务',async()=>{await post('begin');render();},'reg-primary'));
+        if (workbench) renderWorkbenchOrientation();
+        else renderOrientation(taskCount, scenarioCount);
+        footer.append(button(workbench ? '开始任务 1 →' : '我了解了，进入第一个任务',async()=>{await post('begin');render();},'reg-primary'));
       }
       else if(model.phase==='summary'){body.append(el('h3',`${taskCount} 个任务的作答已保存`));footer.append(button('提交本次任务',async()=>{await post('finish');render();},'reg-primary'));}
       else{
         const t=model.task;
         if (t.kind === 'behavior' && model.instrument.compactEvidence) body.append(renderStepper());
         const context = t.id === 'sensor' && model.phase === 'attempt' && usesSeventhMinute() ? sensorContext : t.context;
-        if (context) body.append(el('p', context));
-        if (t.kind === 'scenario') renderScenario(t);
+        if (context && !workbench) body.append(el('p', context));
+        if (workbench && t.kind === 'scenario') renderWorkbenchScenario(t);
+        else if (workbench) renderWorkbenchBehavior(t);
+        else if (t.kind === 'scenario') renderScenario(t);
         else if (model.instrument.compactEvidence) renderCompactTask(t);
         else if(model.phase==='attempt'){math(body,t.question,'initialAnswer');textarea(body,'你这样判断的依据','initialReason');choices(body,'现在的把握','confidence',t.confidenceOptions);}
         else if(model.phase==='support'&&!/^regulation-transfer-r(?:28|29|31|32)-/.test(model.instrument.version)){
@@ -312,7 +600,7 @@
           body.append(card);requestAnimationFrame(()=>visibility(t.help?card.querySelector('.reg-hint'):card));
         }else if(model.phase==='check'){body.append(el('p',t.notice,'reg-notice'));math(body,t.question,'checkAnswer');textarea(body,'这道新题的判断依据','checkReason');}
         else if(model.phase==='reflect'){if(t.checkFeedback)body.append(el('p',t.checkFeedback.label,'reg-notice'));previous(body,t.reviewQuestion,'checkAnswer');body.append(el('h3',t.prompt));choices(body,'接下来怎样处理帮助','reflectionDecision',t.decisions);textarea(body,'新题里哪一点已想清楚，或还不确定？这怎样影响下一步？','reflectionReason','写出题目中的具体条件即可，也可以结合刚才的把握；短语或数式都可以。');}
-        if((!model.instrument.compactEvidence||model.phase!=='reflect'||model.updateResult)&&(model.phase!=='support'||model.executedAction||!/^regulation-transfer-r(?:28|29|31|32)-/.test(model.instrument.version)))footer.append(button(model.phase==='reflect'||t.kind==='scenario'?'保存，进入下一任务':model.phase==='support'?(model.instrument.compactEvidence?'继续做一道新题':'收起当前材料，进入新题检查'):'保存，继续下一步',async()=>{clearTimeout(saveTimer);await post('next',fields());render();},'reg-primary'));
+        if((!model.instrument.compactEvidence||model.phase!=='reflect'||model.instrument.editableReflectDecision||model.updateResult)&&(model.phase!=='support'||model.executedAction||!/^regulation-transfer-r(?:28|29|31|32)-/.test(model.instrument.version)))footer.append(button(model.phase==='reflect'||t.kind==='scenario'?'保存，进入下一任务':model.phase==='support'?(model.instrument.compactEvidence?'继续做一道新题':'收起当前材料，进入新题检查'):'保存，继续下一步',async()=>{clearTimeout(saveTimer);await post('next',fields());render();},'reg-primary'));
         if(model.instrument.allowTaskSkip!==false)footer.append(button('本任务暂不作答',async()=>{clearTimeout(saveTimer);await persist();await post('skip');render();},'reg-text-button'));
       }
       footer.append(button('保存并关闭',async()=>{await persist();close();}));body.append(el('p','关闭后，可从「后续任务」继续。','reg-footnote'));updateClock();timer=setInterval(updateClock,1000);

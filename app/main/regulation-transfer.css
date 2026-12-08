@@ -40,3 +40,79 @@
 @media (max-width: 390px) {
   .reg-transfer-window .reg-settings-grid { grid-template-columns: 1fr; }
 }
+
+.reg-workbench { --reg-ink: #24324a; --reg-muted: #526079; --reg-indigo: #51429e; color: var(--reg-ink); }
+.reg-workbench .reg-header { padding-block: 16px; border: 0; background: #fff; }
+.reg-workbench .reg-header h2 { margin: 0; font-size: clamp(1.12rem, 2.6vw, 1.55rem); font-weight: 750; }
+.reg-mission-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0 28px 14px; margin: 0; list-style: none; border-bottom: 1px solid #e2e6ef; flex-shrink: 0; }
+.reg-mission-bar li { display: flex; align-items: center; gap: 7px; margin: 0; padding: 7px 9px; border: 1px solid #e1e5ee; border-radius: 9px; color: var(--reg-muted); background: #f8f9fc; font-size: .84rem; line-height: 1.35; }
+.reg-mission-number { flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 700; }
+.reg-mission-bar .is-current { color: #48378d; border-color: #8f7dcc; background: #eee9fc; font-weight: 700; }
+.reg-mission-bar .is-done { color: #225e49; border-color: #c7e4d8; background: #edf8f2; }
+.reg-workbench .reg-body { min-width: 0; }
+.reg-workbench .reg-stepper { margin-bottom: 10px; }
+.reg-workbench .reg-stepper li { font-size: .81rem; }
+.reg-preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.reg-preview-card, .reg-case-card { border: 1px solid #dfe4f1; border-radius: 14px; padding: 16px 18px; background: #f8f9fe; }
+.reg-preview-card:nth-child(2) { background: #f4faf8; border-color: #d6e9e2; }
+.reg-workbench .reg-stage-label { margin: 0 0 6px; color: var(--reg-indigo); font-size: .86rem; font-weight: 700; }
+.reg-workbench :is(.reg-preview-card, .reg-case-card) h3 { margin: 0 0 7px; }
+.reg-workbench .reg-preview-card p:last-child { margin: 0; color: var(--reg-muted); }
+.reg-workbench .reg-orientation-meta { margin: 15px 0 0; color: var(--reg-muted); font-size: .92rem; }
+.reg-ai-draft { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #dfd6f3; border-inline-start: 4px solid #7d61c6; border-radius: 9px; background: #f6f1fd; }
+.reg-ai-draft strong { color: var(--reg-indigo); font-size: .87rem; }
+.reg-workbench .reg-ai-draft p { margin: 3px 0 0; }
+.reg-live-chart { margin: 0 0 14px; }
+.reg-svg-chart { display: block; width: min(100%, 720px); height: auto; background: #f9fbfe; border: 1px solid #e1e6ef; border-radius: 12px; }
+.reg-chart-tick { font-size: 16px; fill: #526079; }
+.reg-chart-axis { stroke: #76849c; stroke-width: 1.5; }
+.reg-chart-gridline { stroke: #dbe3ee; }
+.reg-chart-reference { stroke: #8d81ad; stroke-dasharray: 5 5; }
+.reg-chart-mask { fill: #eff3f9; stroke: #8c9ab2; stroke-dasharray: 6 5; stroke-width: 1.5; }
+.reg-chart-mask-title { fill: #374761; font-size: 19px; font-weight: 650; }
+.reg-chart-curve, .reg-chart-open { stroke: #14796e; stroke-width: 3; }
+.reg-chart-curve { fill: none; }
+.reg-chart-open { fill: #f9fbfe; }
+.reg-chart-curve.is-warm, .reg-chart-open.is-warm { stroke: #c46823; }
+.reg-chart-annotation { fill: #12665f; font-size: 16px; font-weight: 700; }
+.reg-chart-annotation.is-warm { fill: #914710; }
+.reg-chart-point { fill: #7549ce; stroke: #fff; stroke-width: 2; }
+.reg-chart-point-badge { fill: #ede4fb; }
+.reg-chart-annotation.is-point { fill: #53399a; }
+.reg-chart-caption { color: var(--reg-muted); margin-top: 5px; font-size: .82rem; }
+.reg-live-table { width: min(100%, 740px); table-layout: fixed; border-spacing: 0; border: 1px solid #dae1ed; border-radius: 10px; overflow: hidden; margin: 0 0 14px; text-align: center; font-variant-numeric: tabular-nums; }
+.reg-live-table :is(th, td) { padding: 8px 5px; border-bottom: 1px solid #e5eaf2; overflow-wrap: anywhere; }
+.reg-live-table thead th { background: #eef2f8; color: #354760; }
+.reg-live-table thead th:nth-child(2) { width: 32%; }
+.reg-live-table tbody tr:last-child > * { border-bottom: 0; }
+.reg-live-table .is-new { background: #eef3fb; }
+.reg-data-badge { color: #455c79; font-size: .82rem; margin-inline-end: 4px; }
+.reg-data-badge.is-waiting { margin: 0; }
+.reg-observations { margin-block: 12px; }
+.reg-workbench .reg-observations p { margin-block: 8px; }
+.reg-closure { padding: 10px 14px; border: 1px solid #b9dfca; border-inline-start: 4px solid #2e8a61; border-radius: 9px; background: #eaf7ef; color: #235740; font-weight: 650; }
+.reg-case-card dl { margin: 0; }
+.reg-case-card dl > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; padding-block: 7px; border-top: 1px solid #e3e7f0; }
+.reg-case-card dt { color: var(--reg-indigo); font-weight: 650; font-size: .88rem; }
+.reg-case-card dd { margin: 0; }
+.reg-workbench fieldset { min-width: 0; }
+.reg-workbench .reg-direct-settings .reg-setting { display: flex; flex-direction: column; gap: 7px; padding: 10px; margin: 0; border: 1px solid #d9e2eb; border-radius: 10px; }
+.reg-direct-settings .reg-setting.is-changed { border-color: #8f7dcc; background: #f5f0fe; }
+.reg-direct-settings .reg-setting select { display: block; width: 100%; min-width: 0; min-height: 40px; padding: 5px; font-size: .88rem; }
+.reg-setting-preview { color: var(--reg-muted); line-height: 1.5; }
+.reg-setting-badge { color: #50359b; font-weight: 650; }
+.reg-plan-alternatives { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.reg-plan-alternatives .reg-secondary { background: #fff; font-size: .9rem; }
+.reg-plan-alternatives .reg-secondary[aria-pressed=true] { background: #eee9fc; border-color: #8f7dcc; }
+@media (max-width: 640px) {
+  .reg-workbench .reg-header { padding-block: 12px; }
+  .reg-mission-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 0 16px 10px; }
+  .reg-mission-bar li { padding-block: 4px; }
+  .reg-preview-grid { grid-template-columns: 1fr; gap: 8px; }
+  .reg-preview-card, .reg-case-card { padding: 11px 12px; }
+  .reg-case-card dl > div { grid-template-columns: 1fr; gap: 0; }
+  .reg-workbench .reg-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .reg-workbench .reg-footer button { padding-inline: 9px; }
+  .reg-workbench .reg-footer .reg-primary { width: auto; }
+  .reg-workbench .reg-stepper li { padding: 4px 6px; }
+}
