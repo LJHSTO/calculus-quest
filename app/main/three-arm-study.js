@@ -177,7 +177,7 @@
       : '这段学习还没有知识点检测记录。提交过的题目和首次作答会显示在这里。'));
     const table=el('table');table.className='study-point-results';
     const coreResults=(data.phases||[]).flatMap(p=>p.coreResults||[]);
-    const head=el('thead'),hr=el('tr');for(const title of ['知识点',...(coreResults.length?['核心互动']:[]),'首次检测（两题）','帮助后独立检查'])hr.append(el('th',title));head.append(hr);table.append(head);
+    const head=el('thead'),hr=el('tr');for(const title of ['知识点',...(coreResults.length?['核心互动']:[]),'本节检测的首次作答','帮助后独立检查'])hr.append(el('th',title));head.append(hr);table.append(head);
     const body=el('tbody');
     for(const p of pointRows){const row=el('tr');row.dataset.knowledgePoint=p.id;const unit=typeof getUnit==='function'?getUnit(p.id):null;row.append(el('th',unit?.label||p.id));
       if(coreResults.length){const core=coreResults.filter(r=>r.point===p.id);const cell=el('td');
@@ -753,7 +753,7 @@
       if(r.initiator!=='learner'&&r.responseAt&&['accepted','declined','postponed','paused','disabled'].includes(r.response))event(r.responseAt,'我',roundText.response[r.response],'',[{accepted:'打开了这轮帮助。',declined:'收起邀请，继续自己做。',postponed:'已加入「路径」里的待复盘清单。',paused:'本知识点的主动提醒已关闭。',disabled:'主动提醒已关闭。'}[r.response]]);
       if(r.helpSeenAt)event(r.helpSeenAt,'知点','显示提示',r.helpExcerpt||'',[roundText.depth[r.depth]]);
       if(r.dialogue?.length)add(r.dialogue[0].at,'对话',prefix+' · 我和知点的对话','',()=>reviewDialogue(r.dialogue),notes,r.id);
-      if(r.checkAt&&r.check!=='none')event(r.checkAt,'我',roundText.check[r.check],'',['帮助后的独立检查，与本知识点的两道检测分开记录。']);
+      if(r.checkAt&&r.check!=='none')event(r.checkAt,'我',roundText.check[r.check],'',['这里记录使用帮助后独立完成的小题。']);
     });
     for(const p of pointRows)p.slots.forEach((r,index)=>{if(r)add(r.at,'我',((typeof getUnit==='function'&&getUnit(p.id)?.label)||p.id)+' · 提交第 '+(index+1)+' 道检测',r.correct===true?'首次作答答对':r.correct===false?'首次作答答错':'等待评分',null,attemptDetails(p.id,r,index));});
     const rail=el('ol');rail.className='study-vertical-timeline';
@@ -911,7 +911,7 @@
     if(!run.finalSurveyAt&&data.posttestComplete)d.append(button(run.finalReviewAt?'填写学习体验问卷':'先回顾两阶段，再填写问卷',()=>run.finalReviewAt?openSurvey('final'):openReview()));else if(run.finalSurveyAt)d.append(el('p','学习体验已保存。'));
     if(data.posttestComplete)d.append(button(run.linkedFeedback?'比较两阶段的配置与学习经历':'回顾两阶段学习结果',openReview));
     const newer=Boolean(data.regulation),j=data.regulation||data.judgment;
-    const order=newer?'先完成保持与数学迁移，再进入调节任务。':'先完成保持与数学迁移，再独立回答学习帮助情境。';
+    const order=newer?'先完成复习检测和数学应用题，再做情境决策任务。':'先完成复习检测和数学应用题，再回答有关学习帮助的情境题。';
     const followupTiming=global.LOCAL_REVIEW?'正式实验在后测后第 60–84 小时预约随访。':j.unlockAt&&Date.parse(j.unlockAt)>0?`开放时间 ${new Date(j.unlockAt).toLocaleString('zh-CN')}。`:'完成后测后按预约时段进入。';
     d.append(el('h3','三天后的独立任务'),el('p',followupTiming+order));
     if(newer&&j.status==='locked')d.append(el('p',j.reason));
@@ -1100,7 +1100,7 @@
   }
   async function openPhaseEffort(stage,next){
     const {item,receipt}=await request('phase-effort',{stage});
-    if(receipt){await next();return;}
+    if(receipt){effortDone.add(run.id+':'+stage);await next();return;}
     const d=modal('这一阶段的学习感受'),answers={};
     rating(d,item.id,item.text,answers,item.options);
     const status=el('p');status.setAttribute('role','status');d.append(status);
@@ -1108,7 +1108,7 @@
       if(!answers[item.id])throw new Error('请选择 1 到 9 中的一项。');
       try{await request('phase-effort',{stage,value:answers[item.id]});}
       catch(error){if(error.code!=='study_independent_check_pending')throw error;d.close();await restoreStudyCheck();return;}
-      d.close();await next();
+      effortDone.add(run.id+':'+stage);d.close();await next();
     }));
     await show();
   }
@@ -1120,10 +1120,9 @@
   }
   function gateEffort(stage,target){
     const key=run.id+':'+stage;
-    if(effortDone.has(key))return true;
+    if(run.phaseEffortStages?.includes(stage)||effortDone.has(key))return true;
     if(!snapshot?.loaded||global.KnowledgeAssistant?.pendingIndependentCheck?.()||effortRequest||dialog?.open)return false;
     effortRequest=openPhaseEffort(stage,async()=>{
-      effortDone.add(key);
       if(stage==='S1'&&!run.reviewedStages?.includes('S1')){
         pendingUnit=target;await openReview();
       }else selectUnit(target);
@@ -1134,14 +1133,44 @@
     }).finally(()=>{effortRequest=null;});
     return false;
   }
-  function allowsUnit(unit){if(showWithdrawal())return false;if(global.LOCAL_REVIEW)return true;if(!run||!unit?.id)return true;const stages=global.StudyStages;
-    const check=global.KnowledgeAssistant?.pendingIndependentCheck?.();
-    if(check)return unit.id===check.unitId;
-    if(r37()){
-      const crossing=stages.stages.find(stage=>stage.points.every(id=>state.submittedQuizzes?.includes(id+'-formative'))&&stages.crosses(stage,unit.id)&&!effortDone.has(run.id+':'+stage.id));
-      if(crossing&&!gateEffort(crossing.id,unit.id))return false;
+  function completedStudyCheck(pointId) {
+    const id = pointId + '-formative';
+    return state.submittedQuizzes?.includes(id) || (typeof agenticIsSkipped === 'function' && agenticIsSkipped(id));
+  }
+  function allowsUnit(unit, { silent = false, stage: stageId } = {}) {
+    if (global.LOCAL_REVIEW) return true;
+    if (run?.status === 'withdrawn') {
+      if (!silent) showWithdrawal();
+      return false;
     }
-    const pending=stages.reviews.find(s=>s.id===run.pendingConfiguration?.stage);if(pending&&stages.crosses(pending,unit.id)){pendingUnit=unit.id;global.LearnerSetup.open();return false;}const required=stages.reviews.find(s=>s.points.every(id=>state.submittedQuizzes?.includes(id+'-formative'))&&!(run.reviewedStages||[]).includes(s.id)&&stages.crosses(s,unit.id));if(!required)return true;pendingUnit=unit.id;if(!dialog?.open)openReview().catch(()=>{});return false;}
+    if (!run || !unit?.id) return true;
+    const check = global.KnowledgeAssistant?.pendingIndependentCheck?.();
+    if (check) return unit.id === check.unitId;
+    const stages = global.StudyStages;
+    for (const stage of stages.stages) {
+      if ((stageId && stage.id !== stageId) || !stages.crosses(stage, unit.id)) continue;
+      if (!stage.points.every(completedStudyCheck)) return false;
+      if (r37() && !run.phaseEffortStages?.includes(stage.id) && !effortDone.has(run.id + ':' + stage.id)) {
+        if (!silent) gateEffort(stage.id, unit.id);
+        return false;
+      }
+      if (run.pendingConfiguration?.stage === stage.id) {
+        if (!silent) {
+          pendingUnit = unit.id;
+          global.LearnerSetup.open();
+        }
+        return false;
+      }
+      if (stage.review && !run.reviewedStages?.includes(stage.id)) {
+        if (!silent) {
+          pendingUnit = unit.id;
+          if (!dialog?.open) openReview().catch(() => {});
+        }
+        return false;
+      }
+    }
+    return true;
+  }
   async function resumeAfterConfiguration(stage){
     if(!run||run.pendingConfiguration)return;
     if(run.finalReviewAt&&!run.finalSurveyAt){await openSurvey('final');return;}

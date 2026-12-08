@@ -313,15 +313,14 @@ async function restoreLearningPosition(position) {
   const session = learningSession();
   const previousUnitId = currentUnitId;
   if (!window.LOCAL_REVIEW) {
-    try { await window.LearnerSetup.refreshPreparation(); }
-    catch { return; }
     if (!learningSessionIsCurrent(session) || currentUnitId !== previousUnitId || currentView !== "learn"
         || position.generation !== learningSnapshotGeneration || position.revision !== learningSnapshotRevision
         || window.ThreeArmStudyUI?.run?.id !== run.id || window.LearnerSetup.preparation?.stage !== "ready"
-        || !window.LearnerSetup.allowsUnit(unit) || window.FirstSessionBudget?.closed) return;
+        || !window.LearnerSetup.allowsUnit(unit, { silent: true }) || window.FirstSessionBudget?.closed) return;
   }
   if (window.TaskSupport?.canLeaveUnit(unit.id) === false
       || !agenticGuardNavigation(unit.id, { allowPrevious: true, silent: true })) return;
+  clearLearningNavigationNotice();
   currentUnitId = unit.id;
 }
 
@@ -1216,7 +1215,8 @@ async function fetchAuthoritativeQuizResults(unitId = "") {
 async function loadAuthoritativeQuizResults(options = {}) {
   const results = await fetchAuthoritativeQuizResults();
   if (!results) return;
-  if (options.replace && results.length) {
+  const authoritativeStudy = Boolean(window.StudyEntry && !window.LOCAL_REVIEW && state.participant?.study?.id);
+  if (options.replace && (results.length || authoritativeStudy)) {
     state.quizResults = results;
   } else if (!options.replace) {
     state.quizResults = mergeClientRecords(
@@ -1232,6 +1232,17 @@ async function loadAuthoritativeQuizResults(options = {}) {
     ])];
   }
   normalizeLearningStateCompatibility(state);
+  if (authoritativeStudy && window.StudyStages) {
+    const studyUnits = new Set(['V14-C1-pre', 'V14-C1-post', ...window.StudyStages.order.map(id => id + '-formative')]);
+    const savedUnits = new Set(results.map(row => row.unitId));
+    state.submittedQuizzes = state.submittedQuizzes.filter(id => !studyUnits.has(id) || savedUnits.has(id));
+    state.completed = state.completed.filter(id => !studyUnits.has(id) || savedUnits.has(id));
+    // The server accepts a formative after the core task. Its saved submission
+    // also recovers lesson completion if an older snapshot missed that update.
+    const savedFormative = window.StudyStages.order.filter(id =>
+      state.submittedQuizzes.includes(id + '-formative'));
+    state.completed = [...new Set([...state.completed, ...savedFormative])];
+  }
 }
 
 async function hydrateLearningState(options = {}) {
@@ -2012,7 +2023,7 @@ function openMaicFormativeQuizFlow(routeChapter = {}, allKnowledgePoints = [], f
   const bridgeQuestions = questions.filter((question) => openMaicQuestionKnowledgePointIds(question).some((id) => bridgeIds.has(id)));
   return {
     ...flow,
-    title: "形成性测验：回顾已学，预告后学",
+    title: "本节检测：回顾已学，预告后学",
     questions,
     midCourse: true,
     coveredKnowledgePointIds: [...learnedIds],
@@ -2070,7 +2081,7 @@ function createOpenMaicKnowledgeCheckUnit(chapter, module, knowledgePoint, scene
     flowKind: "core",
     flowLabel: knowledgePoint.id,
     label: `检测：${knowledgePoint.name}`,
-    summary: `完成「${knowledgePoint.name}」后的即时检测`,
+    summary: `用本节检测检查对「${knowledgePoint.name}」的理解`,
     type: "quiz",
     assessmentPhase: "formative",
     adaptiveFormative: rawFlow.adaptive === true,
@@ -2141,7 +2152,7 @@ function createOpenMaicQuizUnit(chapter, module, phase, sceneOrder, moduleIndex,
 function multiSceneQuizStepLabel(phase = "") {
   return {
     pre: "知识前测",
-    formative: "形成测验",
+    formative: "本节检测",
     post: "结业后测"
   }[phase] || phaseText(phase) || "测验";
 }
@@ -2149,7 +2160,7 @@ function multiSceneQuizStepLabel(phase = "") {
 function readableRouteText(value = "", fallback = "") {
   const text = String(value || "").trim();
   if (!text || /\?{2,}/.test(text)) return fallback;
-  return text;
+  return text.replace(/证据(?:链)?回看/g, "学习要点回顾");
 }
 
 function createOpenMaicKnowledgeUnit(chapter, module, knowledgePoint, kpIndex, sceneOrder, moduleIndex) {
@@ -2211,8 +2222,8 @@ function createOpenMaicReviewUnit(chapter, module, sceneOrder, moduleIndex) {
     sceneOrder,
     flowKind: "core",
     flowLabel: module.id,
-    label: "证据回看",
-    summary: `${module.title} · 证据链回看`,
+    label: "学习要点回顾",
+    summary: `${module.title} · 学习要点回顾`,
     type: "slide",
     assessmentPhase: "",
     conceptClusterId: module.id,
@@ -2223,7 +2234,7 @@ function createOpenMaicReviewUnit(chapter, module, sceneOrder, moduleIndex) {
     difficultyBand: "core",
     scene: {
       type: "slide",
-      title: readableRouteText(module.flow?.review?.title, "全课整理：证据链回看"),
+      title: readableRouteText(module.flow?.review?.title, "全课整理：学习要点回顾"),
       order: sceneOrder,
       content: {
         routeReview: true,
@@ -2509,7 +2520,7 @@ function assessmentPhaseFor(index, total) {
 function phaseText(phase) {
   return {
     pre: "前测",
-    formative: "形成性测验",
+    formative: "本节检测",
     post: "后测"
   }[phase] || "";
 }

@@ -182,7 +182,7 @@ function testSelectedSceneShowsTransitionPreview() {
   assert.match(markup, /互动场景已经选好/);
   assert.match(markup, /data-knowledge-transition-stage="preview"/);
   assert.match(markup, /完成互动后：/);
-  assert.match(markup, /<strong>进入下一步，或完成三题检测<\/strong>/);
+  assert.match(markup, /<strong>进入下一步，或完成本节检测<\/strong>/);
   assert.doesNotMatch(markup, /data-knowledge-transition=/);
 
   const active = {
@@ -192,7 +192,7 @@ function testSelectedSceneShowsTransitionPreview() {
     chapterId: "C1"
   };
   assert.match(context.agenticRenderKnowledgeTransitionPanel(active, "continue"), /跳过小测直接进入「KP2」/);
-  assert.match(context.agenticRenderKnowledgeTransitionPanel(active, "formative"), /正在打开即时检测/);
+  assert.match(context.agenticRenderKnowledgeTransitionPanel(active, "formative"), /正在打开本节检测/);
   assert.doesNotMatch(context.agenticRenderKnowledgeTransitionPanel(active, "continue"), /正在进入/);
   assert.doesNotMatch(context.agenticRenderKnowledgeTransitionPanel(active, "continue"), /正在继续/);
 }
@@ -382,7 +382,7 @@ async function testReviewFollowsSavedTransitionChoice() {
     "KP1-formative",
     "选择做小题且尚未完成时，复习路径必须先经过当前知识点检测"
   );
-  assert.equal(context.agenticCompletionCta(context.getUnit("KP1")).label, "复习后完成三题检测");
+  assert.equal(context.agenticCompletionCta(context.getUnit("KP1")).label, "复习后完成本节检测");
   assert.equal(await context.completeAndAdvanceCurrentUnit({ preventDefault() {} }), true);
   assert.equal(context.currentUnitId, "KP1-formative", "选择小题后，复习应回到未完成的小题");
 
@@ -408,7 +408,7 @@ async function testReviewFollowsSavedTransitionChoice() {
     "KP1-formative",
     "即使检测已有记录，显式选择做小题也必须保留检测在复习路径中"
   );
-  assert.equal(context.agenticCompletionCta(context.getUnit("KP1")).label, "复习后完成三题检测");
+  assert.equal(context.agenticCompletionCta(context.getUnit("KP1")).label, "复习后完成本节检测");
   assert.equal(await context.completeAndAdvanceCurrentUnit({ preventDefault() {} }), true);
   assert.equal(context.currentUnitId, "KP1-formative", "小题已有完成记录时，复习仍应按已选路径经过检测");
 }

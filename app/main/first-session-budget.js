@@ -39,7 +39,7 @@
     if (!shouldRemind || !quietLearningView()) { reminder?.remove(); reminder = null; return; }
     if (reminder) return;
     reminder = document.createElement('section');reminder.className = 'first-session-budget-reminder';
-    const text = document.createElement('p');text.setAttribute('role','status');text.textContent = '现场学习还要完成后测、回顾和问卷。请预留约 20 分钟，可找现场研究人员安排。';
+    const text = document.createElement('p');text.setAttribute('role','status');text.textContent = '请为后测、回顾和问卷预留约 20 分钟。需要协助时，请联系现场工作人员。';
     const dismiss = document.createElement('button');dismiss.type = 'button';dismiss.textContent = '知道了';dismiss.onclick = () => {
       reminded.add(runId);
       try { localStorage.setItem(reminderKey(),'dismissed'); } catch {}

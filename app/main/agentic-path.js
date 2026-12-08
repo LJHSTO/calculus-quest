@@ -392,7 +392,8 @@ function agenticPathCompletionAllowed(path, unitId = "") {
 }
 
 function agenticDiscardUnavailableSceneSelections(path) {
-  if (!path || !state.selectedKnowledgeScenes || typeof state.selectedKnowledgeScenes !== "object") return;
+  // Study scene selections already pass the sequential gate when saved.
+  if (globalThis.StudyEntry || !path || !state.selectedKnowledgeScenes || typeof state.selectedKnowledgeScenes !== "object") return;
   Object.keys(state.selectedKnowledgeScenes).forEach((unitId) => {
     if ((state.completed || []).includes(unitId)) return;
     if (!agenticPathCompletionAllowed(path, unitId)) delete state.selectedKnowledgeScenes[unitId];
@@ -429,7 +430,7 @@ function ensureAgenticPath() {
   state.agenticPath.chapterAdvanceReady = state.agenticPath.chapterAdvanceReady || {};
   state.agenticPath.chapterAdvanceReasons = state.agenticPath.chapterAdvanceReasons || {};
   state.agenticPath.quizReviewSignals = state.agenticPath.quizReviewSignals || {};
-  const pendingKnowledgeUnitId = state.pendingKnowledgeTransition?.knowledgeUnitId || "";
+  const pendingKnowledgeUnitId = globalThis.StudyEntry ? "" : state.pendingKnowledgeTransition?.knowledgeUnitId || "";
   const pendingKnowledgeUnit = pendingKnowledgeUnitId ? findMainUnit(pendingKnowledgeUnitId) : null;
   if (pendingKnowledgeUnit) {
     // A refresh or an older tab may restore a different cursor. A pending
@@ -851,7 +852,7 @@ function agenticKnowledgeTransitionCtaFor(unit) {
     && resume.target.knowledgePointId === unit?.id
   ) {
     return {
-      label: "复习后完成三题检测",
+      label: "复习后完成本节检测",
       disabled: false,
       targetId: resume.target.id,
       targetUnitId: resume.target.id,
@@ -911,6 +912,7 @@ function agenticRenderKnowledgeTransitionPanel(pending, inFlight = "") {
   const formative = agenticKnowledgeCheckUnit(pending?.formativeUnitId);
   if (!knowledge || !formative) return "";
   const { targetLabel, text: targetCopy } = agenticKnowledgeTransitionTargetCopy(pending);
+  const questionCount = formative.scene?.content?.questions?.length || 2;
   const busy = Boolean(inFlight);
   const busyChoice = inFlight === "formative" ? "formative" : "continue";
   const continueBusyLabel = `跳过小测直接进入「${targetLabel}」`;
@@ -919,11 +921,11 @@ function agenticRenderKnowledgeTransitionPanel(pending, inFlight = "") {
       <div class="agentic-coach-header">
         <strong>选择下一步</strong>
       </div>
-      <p>${window.StudyEntry?'完成当前学习后，请独立完成三道共同检测，再查看下一步建议。':'当前知识点已完成。可以进入下一步，或先用三道题检查理解。'}</p>
-      <small class="knowledge-transition-target">${window.StudyEntry?'三组都完成基本应用、误解辨析和新情境应用，提交后统一查看反馈。':escapeHtml(targetCopy)+' 检测包含基本应用、误解辨析和新情境应用。'}</small>
+      <p>${window.StudyEntry ? `独立完成本节 ${questionCount} 道检测题，提交后即可查看解析与反馈。` : `当前知识点已完成。可以继续学习，或用本节 ${questionCount} 道检测题检查理解。`}</p>
+      ${window.StudyEntry ? '' : `<small class="knowledge-transition-target">${escapeHtml(targetCopy)}</small>`}
       <div class="agentic-actions knowledge-transition-actions" role="group" aria-label="知识点完成后的下一步">
         ${window.StudyEntry?'':`<button class="button soft" type="button" data-knowledge-transition="continue" ${busy ? "disabled" : ""}>${busyChoice === "continue" ? escapeHtml(continueBusyLabel) : "直接继续"}</button>`}
-        <button class="button soft" type="button" data-knowledge-transition="formative" ${busy ? "disabled" : ""}>${busyChoice === "formative" ? "正在打开即时检测" : "完成三题检测"}</button>
+        <button class="button soft" type="button" data-knowledge-transition="formative" ${busy ? "disabled" : ""}>${busyChoice === "formative" ? "正在打开本节检测" : `进入本节检测（${questionCount} 题）`}</button>
       </div>
     </section>
   `;
@@ -939,9 +941,9 @@ function agenticRenderKnowledgeTransitionPreviewPanel(preview) {
       <div class="agentic-coach-header">
         <strong>完成当前互动后，选择下一步</strong>
       </div>
-      <p>互动场景已经选好。先完成这次互动；随后用三道题检查理解。</p>
+      <p>互动场景已经选好。先完成这次互动，再用本节检测检查理解。</p>
       <small class="knowledge-transition-target">${escapeHtml(targetCopy)} 完成本节后，这里会自动变为可操作的选择。</small>
-      <p class="knowledge-transition-preview-options"><span>完成互动后：</span><strong>${window.StudyEntry?'独立完成三题检测':'进入下一步，或完成三题检测'}</strong></p>
+      <p class="knowledge-transition-preview-options"><span>完成互动后：</span><strong>${window.StudyEntry?'独立完成本节检测':'进入下一步，或完成本节检测'}</strong></p>
     </section>
   `;
 }
@@ -1041,7 +1043,7 @@ async function agenticChooseKnowledgeTransition(choice = "") {
 
     if (targetId) agenticUnlockUnit(targetId, normalizedChoice === "formative" ? "knowledge_formative_choice" : "knowledge_formative_bypass");
     const targetLabel = targetId ? agenticUnitLabel(targetId) : "当前章节的收束步骤";
-    const actionLabel = normalizedChoice === "formative" ? "完成三题检测" : "直接继续学习";
+    const actionLabel = normalizedChoice === "formative" ? "完成本节检测" : "直接继续学习";
     addLog(`${actionLabel}：${targetLabel}。`);
     analyticsTrack("knowledge_transition_choice", {
       source: "knowledge",
@@ -1089,6 +1091,8 @@ function agenticUnitIndex(unitId) {
 
 function agenticIsSkipped(unitId) {
   if ((state.completed || []).includes(unitId)) return false;
+  // Study checks use explicit skips. Older ordinary sessions infer optional checks from their path history.
+  if (globalThis.StudyEntry) return Boolean(state.agenticPath?.skipped?.[unitId]);
   const path = ensureAgenticPath();
   return Boolean(path.skipped?.[unitId]) || agenticOptionalKnowledgeCheckSkipped(unitId, path);
 }
@@ -1581,7 +1585,7 @@ function agenticLinearUnitsForUnit(unitId = "") {
 function requiredFormativeAfter(unitId) {
   if (globalThis.LOCAL_REVIEW || !globalThis.StudyStages?.order.includes(unitId)) return null;
   const id = unitId + '-formative';
-  return (state.submittedQuizzes || []).includes(id)||globalThis.CoreLearningActivity?.hasFormativeSkip(unitId) ? null : agenticKnowledgeCheckUnit(id);
+  return (state.submittedQuizzes || []).includes(id) || (globalThis.StudyEntry ? agenticIsSkipped(id) : globalThis.CoreLearningActivity?.hasFormativeSkip(unitId)) ? null : agenticKnowledgeCheckUnit(id);
 }
 
 function agenticNextMainUnitAfter(unitId, { includeSkipped = false } = {}) {
@@ -1874,7 +1878,7 @@ function agenticNoSpecialPlanNarration(unit, next) {
     return `后测已经完成，整体表现已记录。先${nextText}`;
   }
   if (unit?.assessmentPhase === "formative") {
-    return `形成性测验已经记录。本节暂时不用插入额外课件，${nextText}`;
+    return `本节检测已经记录。本节暂时不用插入额外课件，${nextText}`;
   }
   if (unit?.assessmentPhase === "pre") {
     return `前测已经记录。先按主线继续学习，${nextText}`;
@@ -1971,7 +1975,7 @@ async function agenticOpenUnit(unitId, options = {}) {
   }
 
   try {
-    if (globalThis.TaskSupport&&!globalThis.TaskSupport.canLeaveUnit(targetId))
+    if (!window.LOCAL_REVIEW&&globalThis.TaskSupport&&!globalThis.TaskSupport.canLeaveUnit(targetId))
       return agenticNavigationFailure(targetId,from,'active_support',startedAt,source);
     if (targetId === currentUnitId && targetChapterId === currentChapterId) {
       agenticNavigationSignal("navigation_success", {
@@ -2025,6 +2029,66 @@ function agenticIsCurrentPending(unitId = currentUnitId) {
   return agenticPendingAppliesToUnitId(pending, unitId);
 }
 
+let learningNavigationNoticeTimer = 0;
+let learningNavigationNoticeUnit = '';
+
+function clearLearningNavigationNotice() {
+  if (learningNavigationNoticeTimer) clearTimeout(learningNavigationNoticeTimer);
+  learningNavigationNoticeTimer = 0;
+  learningNavigationNoticeUnit = '';
+  const notice = typeof document === 'undefined' ? null : document.querySelector('[data-learning-nav-notice]');
+  if (notice) notice.textContent = '';
+}
+
+function showLearningNavigationNotice(message) {
+  const notice = typeof document === 'undefined' ? null : document.querySelector('[data-learning-nav-notice]');
+  if (!notice) return;
+  clearTimeout(learningNavigationNoticeTimer);
+  notice.textContent = message;
+  learningNavigationNoticeUnit = currentUnitId;
+  learningNavigationNoticeTimer = setTimeout(clearLearningNavigationNotice, 4500);
+}
+
+function studyLinearBlockerFor(targetUnitId, { silent = true } = {}) {
+  const stages = globalThis.StudyStages;
+  const target = getUnit(targetUnitId);
+  if (!globalThis.StudyEntry || window.LOCAL_REVIEW || !stages || !target
+      || targetUnitId === 'V14-C1-pre' || window.OperationGuide?.canPreview(target)) return null;
+
+  const submitted = state.submittedQuizzes || [];
+  if (!submitted.includes('V14-C1-pre')) {
+    return { message: '请先独立完成知识前测并提交，再进入后续课程。' };
+  }
+  const { preparation, enrollment } = window.LearnerSetup || {};
+  if ((preparation?.required && preparation.stage !== 'ready')
+      || (enrollment?.status === 'active' && enrollment.stage !== 'ready')) {
+    return { message: '请先按页面提示完成学习准备与帮助设置，再开始第 1 课。', preparation: true };
+  }
+
+  const stageBlocker = stage => window.ThreeArmStudyUI?.allowsUnit(target, { silent, stage }) === false;
+  for (const [index, pointId] of stages.order.entries()) {
+    if (index === 3 && (targetUnitId.startsWith('GH-02-') || targetUnitId === 'V14-C1-post') && stageBlocker('S1')) {
+      return { message: '请先完成第一阶段的学习回顾与页面提示，再继续学习。' };
+    }
+    if (targetUnitId === pointId) return null;
+    const formativeId = pointId + '-formative';
+    const title = `第 ${index + 1} 课「${getUnit(pointId)?.label || pointId}」`;
+    if (!(state.completed || []).includes(pointId) && !agenticIsSkipped(pointId)) {
+      return { message: targetUnitId === formativeId
+        ? `请先完成${title}的讲解与核心互动，再进入本节检测。`
+        : `请按顺序学习：先完成${title}及本节检测。` };
+    }
+    if (targetUnitId === formativeId) return null;
+    if (!submitted.includes(formativeId) && !agenticIsSkipped(formativeId)) {
+      return { message: `请先提交${title}的本节检测，再进入下一课。` };
+    }
+  }
+  if (targetUnitId === 'V14-C1-post' && stageBlocker('S2')) {
+    return { message: '请先填写第二阶段的学习感受，再进入后测。' };
+  }
+  return null;
+}
+
 function agenticGuardNavigation(targetUnitId, { allowPrevious = false, silent = false } = {}) {
   if(window.LOCAL_REVIEW)return Boolean(getUnit(targetUnitId));
   const target = getUnit(targetUnitId);
@@ -2036,33 +2100,27 @@ function agenticGuardNavigation(targetUnitId, { allowPrevious = false, silent = 
   const pendingCheck = globalThis.KnowledgeAssistant?.pendingIndependentCheck?.();
   if (pendingCheck && targetUnitId !== pendingCheck.unitId) {
     if (!silent) {
-      addLog('提交答案或结束这道检查后，就可以切换学习内容。');
+      showLearningNavigationNotice('提交答案或结束这道检查后，就可以切换学习内容。');
       globalThis.KnowledgeAssistant?.resumeIndependentCheck?.()?.catch?.(() => {});
     }
     return false;
   }
-  if(typeof window!=='undefined'&&window.OperationGuide?.canPreview(target))return true;
-  const stages=globalThis.StudyStages;
-  if (globalThis.StudyEntry && stages?.followsTableCore?.(target.id)
-    && window.LearningWorkspace?.hasCommonTableTask?.(getUnit('GH-02-K01'))
-    && !(state.submittedQuizzes || []).includes(stages.tableCheckUnit)) {
-    if (!silent) {
-      const dock=document.querySelector('#learning-action-dock');
-      if (dock && !dock.querySelector('[data-table-core-notice]')) {
-        const note=document.createElement('span');
-        note.dataset.tableCoreNotice=''; note.setAttribute('role','status');
-        note.textContent='先完成第四课的读表检测，再进入这节课。';
-        dock.prepend(note);
-      }
+  if (window.OperationGuide?.canPreview(target)) return true;
+  if (globalThis.StudyEntry && globalThis.StudyStages) {
+    const blocker = studyLinearBlockerFor(targetUnitId, { silent });
+    if (blocker && !silent) {
+      showLearningNavigationNotice(blocker.message);
+      if (blocker.preparation) window.LearnerSetup?.resumePreparation();
     }
-    return false;
+    return !blocker;
   }
   const current = getUnit(currentUnitId);
-  const currentPoint=String(current?.id||'').replace(/-formative$/,'');
-  const formative=requiredFormativeAfter(currentPoint);
-  const targetPoint=String(target.id).replace(/-formative$/,'');
-  if(formative&&(target.assessmentPhase==='post'||stages.order.indexOf(targetPoint)>stages.order.indexOf(currentPoint))){
-    if(!silent)addLog('进入本节检测并提交后，再继续下一节。');
+  const stages = globalThis.StudyStages;
+  const currentPoint = String(current?.id || '').replace(/-formative$/, '');
+  const formative = requiredFormativeAfter(currentPoint);
+  const targetPoint = target.id.replace(/-formative$/, '');
+  if (formative && (target.assessmentPhase === 'post' || stages.order.indexOf(targetPoint) > stages.order.indexOf(currentPoint))) {
+    if (!silent) showLearningNavigationNotice('请先提交本节检测，再进入下一课。');
     return false;
   }
   const path = ensureAgenticPath();
@@ -2236,6 +2294,7 @@ function agenticUnitBrowseAllowed(unitId = "") {
 function agenticUnitCompletionAllowed(unitId = "") {
   if (!unitId) return false;
   if (window.LOCAL_REVIEW) return Boolean(getUnit(unitId));
+  if (globalThis.StudyEntry && globalThis.StudyStages) return Boolean(getUnit(unitId)) && !studyLinearBlockerFor(unitId);
   return agenticPathCompletionAllowed(ensureAgenticPath(), unitId);
 }
 
@@ -3381,7 +3440,7 @@ function agenticOnUnitCompleted(unit) {
     } else if (knowledgeCompletionInFlight === unit.id) {
       const transition = agenticBeginKnowledgeTransition(unit);
       if (transition) {
-        path.lastNarration = window.StudyEntry?"这个知识点已经完成，接下来独立完成三题检测。":"这个知识点已经完成。可以继续学习，或先完成三题检测。";
+        path.lastNarration = window.StudyEntry?"这个知识点已经完成，接下来独立完成本节检测。":"这个知识点已经完成。可以继续学习，或先完成本节检测。";
         return null;
       }
     }
@@ -3434,7 +3493,7 @@ function renderAgenticDecisionTrail() {
 function agenticNextStatusText(unit) {
   if (!unit?.id) return "完成当前小节后，我会根据学习记录更新下一步。";
   if (agenticPendingKnowledgeTransitionFor(unit.id)) {
-    return window.StudyEntry?"这个知识点已经完成，请先完成三题检测。":"这个知识点已经完成，请选择直接继续，或完成三题检测。";
+    return window.StudyEntry?"这个知识点已经完成，请先完成本节检测。":"这个知识点已经完成，请选择直接继续，或完成本节检测。";
   }
   const next = agenticNextUnlockedUnitAfter(unit.id);
   if (next?.id) return `当前已解锁的下一步是「${next.label || agenticUnitLabel(next.id)}」。`;
@@ -3450,7 +3509,7 @@ function agenticCoachTitleForUnit(unit) {
     return "重学小节";
   }
   if (unit.assessmentPhase === "pre") return "前测定位";
-  if (unit.assessmentPhase === "formative") return "形成性测验";
+  if (unit.assessmentPhase === "formative") return "本节检测";
   if (unit.assessmentPhase === "post") return "后测收束";
   if (unit.type === "slide") {
     const text = `${unit.label || ""} ${unit.scene?.title || ""}`;
@@ -3503,8 +3562,8 @@ function agenticCurrentUnitNarration(unit, path) {
 
   if (unit.assessmentPhase === "formative") {
     return submitted
-      ? `形成性测验已提交。先看学习建议，再决定回看或继续。${nextText}`
-      : "当前是形成性测验。按真实理解作答，提交后再选下一步。";
+      ? `本节检测已提交。先看学习建议，再决定回看或继续。${nextText}`
+      : "请独立完成本节检测，提交后继续。";
   }
 
   if (unit.assessmentPhase === "post") {
@@ -3532,10 +3591,10 @@ function agenticCurrentUnitNarration(unit, path) {
 
   if (unit.type === "knowledge") {
     if (agenticPendingKnowledgeTransitionFor(unit.id)) {
-      return window.StudyEntry?"这个知识点已经完成，接下来独立完成三题检测。":"这个知识点已经完成。可以继续学习，或先完成三题检测。你的选择会保留在学习记录中。";
+      return window.StudyEntry?"这个知识点已经完成，接下来独立完成本节检测。":"这个知识点已经完成。可以继续学习，或先完成本节检测。你的选择会保留在学习记录中。";
     }
     if (agenticKnowledgeTransitionPreviewFor(unit)) {
-      return "互动场景已经选好。完成当前互动后，可以在这里进入三题检测。";
+      return "互动场景已经选好。完成当前互动后，可以在这里进入本节检测。";
     }
     const selectedType = typeof selectedKnowledgeSceneType === "function" ? selectedKnowledgeSceneType(unit) : "";
     const types = typeof knowledgeInteractionTypes === "function" ? knowledgeInteractionTypes(unit) : [];
@@ -3647,39 +3706,39 @@ function agenticStudentNarrationForPending(pending) {
     const choices = agenticReviewChoicesForAction(combinedReviewAction);
     const reviewCount = choices.filter((choice) => choice.reviewMode !== "unskip").length;
     const unskipCount = choices.filter((choice) => choice.reviewMode === "unskip").length;
-    return `形成性测验提示两类调整：前面学过但不稳的 ${reviewCount} 个知识点建议回看；之前跳过但这次暴露薄弱的 ${unskipCount} 个知识点建议补学。你可以逐项选择。`;
+    return `本节检测提示两类调整：前面学过但不稳的 ${reviewCount} 个知识点建议回看；之前跳过但这次暴露薄弱的 ${unskipCount} 个知识点建议补学。你可以逐项选择。`;
   }
 
   if (phase === "formative" && hasUnskip) {
     const label = agenticActionUnitLabel(unskipAction);
     return label
-      ? `形成性测验显示「${label}」虽然前测表现不错，但现在还不够稳。建议补学这个已跳过的知识点。`
-      : `形成性测验显示有被跳过的知识点还不够稳。建议补学这一段。`;
+      ? `本节检测显示「${label}」虽然前测表现不错，但现在还不够稳。建议补学这个已跳过的知识点。`
+      : `本节检测显示有被跳过的知识点还不够稳。建议补学这一段。`;
   }
 
   if (phase === "formative" && hasReview) {
     const label = agenticActionUnitLabel(reviewAction);
     return label
-      ? `形成性测验显示前半内容里的「${label}」还需要回看。先把这个点补稳，再继续主线。`
-      : `形成性测验显示前半内容还需要回看。先补稳薄弱点，再继续主线。`;
+      ? `本节检测显示前半内容里的「${label}」还需要回看。先把这个点补稳，再继续主线。`
+      : `本节检测显示前半内容还需要回看。先补稳薄弱点，再继续主线。`;
   }
 
   if (phase === "formative" && hasRemediate) {
     const label = agenticActionUnitLabel(remediateAction);
     return label
-      ? `形成性测验显示这个知识点还需要换个角度稳一稳。我已把「${label}」加在本节后面，你可以先重学再回到主线。`
-      : "形成性测验显示这个知识点还需要换个角度稳一稳。我为你加了一节互动重学课。";
+      ? `本节检测显示这个知识点还需要换个角度稳一稳。我已把「${label}」加在本节后面，你可以先重学再回到主线。`
+      : "本节检测显示这个知识点还需要换个角度稳一稳。我为你加了一节互动重学课。";
   }
 
   if (phase === "formative" && hasExtension) {
     const label = agenticActionUnitLabel(extensionAction);
     return label
-      ? `形成性测验表现不错。你可以解锁一步拓展「${label}」，也可以直接继续主线。`
-      : "形成性测验表现不错。你可以解锁一步拓展，也可以直接继续主线。";
+      ? `本节检测表现不错。你可以解锁一步拓展「${label}」，也可以直接继续主线。`
+      : "本节检测表现不错。你可以解锁一步拓展，也可以直接继续主线。";
   }
 
   if (phase === "formative") {
-    return `形成性测验已经记录。当前不用插入额外课件，可以${continueLabel}。`;
+    return `本节检测已经记录。当前不用插入额外课件，可以${continueLabel}。`;
   }
 
   if (phase === "pre" && hasSkip) {
@@ -3849,7 +3908,7 @@ async function agenticApplyDecision(type, actionKey = "") {
               ? `已按你的选择安排 ${selectedIds.length} 个知识点，其中 ${unskipIds.length} 个会补学；先进入：${agenticUnitLabel(targetId)}。`
             : `已按你的选择安排 ${selectedIds.length} 个回看知识点，先回看：${agenticUnitLabel(targetId)}。`
           : "已记录回看知识点的选择。";
-        addLog(type === "unskip_knowledge" ? "根据形成性测验补学已跳过知识点。" : type === "review_and_unskip_knowledge" ? "根据形成性测验合并处理回看和补学知识点。" : "根据测验结果回看薄弱知识点。 ");
+        addLog(type === "unskip_knowledge" ? "根据本节检测补学已跳过知识点。" : type === "review_and_unskip_knowledge" ? "根据本节检测合并处理回看和补学知识点。" : "根据测验结果回看薄弱知识点。 ");
       }
     } else if (type === "scene") {
       targetId = action.units[0]?.id || pending.resumeUnitId || "";

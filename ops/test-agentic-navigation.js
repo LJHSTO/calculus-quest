@@ -1084,6 +1084,8 @@ async function testPreviewRefreshDoesNotUnlockFutureChapter() {
     preloadChapterResources: () => {},
     scheduleChapterPrefetch: () => {},
     setupInteractionTracking: () => {},
+    learningPositionForReload: () => null,
+    window: {},
     escapeHtml: (value) => String(value || "")
   });
   vm.runInContext(bootstrapSource.slice(initStart, initEnd), bootstrapContext, {

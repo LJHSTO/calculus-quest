@@ -833,6 +833,9 @@
     const interactionTab=$('[data-workspace-canvas="interactive"]');
     if(interactionTab){interactionTab.setAttribute('aria-disabled',String(!lecture.ready));interactionTab.title=lecture.ready?'进入互动探索':`先阅读讲解页（已查看 ${lecture.seen}/${lecture.total} 页），再进入互动探索。`;}
     const action = knowledgePrimaryAction(unit);
+    if (global.StudyEntry && !global.LOCAL_REVIEW && !global.OperationGuide?.active
+      && action?.kind === 'complete' && coreLearningTaskEnabled(unit)
+      && !state.completed.includes(unit.id) && completeCurrentUnit({ render: false })) renderLessons();
     const key = JSON.stringify([unit?.id,action,Boolean(global.CoreLearningActivity?.originalResult(unit)?.independentMastery)]);
     if (key === primaryActionKey) return;
     primaryActionKey = key;
@@ -1105,12 +1108,13 @@
         const item = document.createElement("li");
         const current = unit.id === snapshot.unitId;
         const done = (state.completed || []).includes(unit.id);
-        item.className = current ? "is-current" : done ? "is-done" : "";
+        const locked = global.StudyEntry && !agenticUnitCompletionAllowed(unit.id);
+        item.className = current ? "is-current" : locked ? "is-locked" : done ? "is-done" : "";
         const button = textElement("button", unit.label);
         button.type = "button";
         button.dataset.jumpUnit = unit.id;
         if (current) button.setAttribute("aria-current", "step");
-        item.append(button, textElement("small", current ? "当前" : done ? "已完成" : "待学习"));
+        item.append(button, textElement("small", current ? "当前" : locked ? "未解锁" : done ? "已完成" : "待学习"));
         map.append(item);
       });
       if (!concepts.length) map.append(textElement("li", "当前课程暂无知识路径。", "workspace-empty"));

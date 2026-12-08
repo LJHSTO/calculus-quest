@@ -750,7 +750,7 @@
       const targetUnitId=quizTargetId,targetUnit=typeof getUnit==='function'?getUnit(targetUnitId):null;
       if(!targetUnit){showNavigationWarning('对应知识点课件暂时不可用，请先从学习路径打开该知识点。');return false;}
       if(typeof quizResourceTargetAccessible==='function'&&!quizResourceTargetAccessible(targetUnitId,typeof getUnit==='function'?getUnit():null)){
-        showNavigationWarning('对应知识点课件尚未解锁，请先按学习路径完成前置内容。');return false;
+        showNavigationWarning('对应知识点课件尚未解锁，请先按顺序完成前面的课程。');return false;
       }
       const questionId=captureQuizReturn(targetQuestionId,Boolean(requestedQuestionId));
       const practiceStage=quizPracticeStage(typeof getUnit==='function'?getUnit():null,questionId);
@@ -842,11 +842,11 @@
   }
   function quizReviewBlock(next=global.KnowledgeAssistant?.designSpaceSnapshot?.()||snapshot){
     if(!next?.active||next.locked||next.unitType!=='quiz'||!next.quizSubmitted||next.check)return '';
-    if(next.offer)return '先回应本题复盘';
+    if(next.offer)return '先选择怎样回顾这道题';
     const questionId=selectedQuestion||next.replyQuestionId||next.prompt?.questionId;
     const accepted=next.policyState?.lifecycle?.phase==='accepted_pending_response'
       && next.policyState.checkContext?.unitId===next.unitId;
-    if(accepted||next.prompt||hasUnfinishedDiscussion(next)&&questionId&&!questionSettled(next,questionId))return '先结束本题复盘';
+    if(accepted||next.prompt||hasUnfinishedDiscussion(next)&&questionId&&!questionSettled(next,questionId))return '先结束这道题的回顾';
     return '';
   }
   function canLeaveUnit(target){
@@ -870,8 +870,8 @@
     if(!checking&&!inquiry&&!accepted&&!quizReview&&!directOffer&&!requested&&!next.prompt)return true;
     showNavigationWarning(checking?'请先提交或结束独立检查，再继续下一个学习内容。'
       :requested?'正在处理这轮帮助。你可以等它完成，或结束这轮后继续。'
-      :quizReview&&next.offer?'选一个复盘方式后，就可以继续学习。'
-      :quizReview?'完成或结束本题复盘后，就可以进入下一节。'
+      :quizReview&&next.offer?'选一种回顾方式，再继续学习。'
+      :quizReview?'结束这道题的回顾后，即可进入下一节。'
       :inquiry?'先回应知点的邀请，再继续下一个学习内容。'
       :'请先结束本轮帮助，再进入下一个学习内容。');return false;
   }

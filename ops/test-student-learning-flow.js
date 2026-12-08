@@ -192,7 +192,7 @@ async function main() {
       await page.waitForFunction(()=>!CommonLearning.protects());
       record(`${point.id}常规入口共同判断、观察、独立复查和迁移，帮助自动关闭`);
       await page.getByRole("button",{name:"完成本节并选择下一步",exact:true}).click();
-      await page.getByRole("button",{name:"完成三题检测",exact:true}).click();
+      await page.getByRole("button",{name:/^进入本节检测（\d+ 题）$/}).click();
       await page.waitForFunction(id=>currentUnitId===`${id}-formative`,point.id);
       assert.equal(await page.locator(".learning-support-surface:visible").count(),0,"未提交诊断期间暂停帮助");
       await answerQuiz({questions:point.formativeQuiz.questions},true);

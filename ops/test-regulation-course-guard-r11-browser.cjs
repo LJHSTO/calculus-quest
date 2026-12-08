@@ -58,7 +58,7 @@ async function main(){
     const previous=await page.locator('.reg-progress').textContent();await skip.click();
     await page.waitForFunction(text=>!document.querySelector('#regulation-transfer-dialog')?.hasAttribute('aria-busy')&&document.querySelector('.reg-progress')?.textContent!==text,previous);
    }
-   await page.getByRole('button',{name:'完成本次任务',exact:true}).click();await page.getByRole('heading',{name:'已完成',exact:true}).waitFor();
+   await page.getByRole('button',{name:'提交本次任务',exact:true}).click();await page.getByRole('heading',{name:'已完成',exact:true}).waitFor();
    await page.waitForFunction(()=>!document.body.hasAttribute('data-regulation-protected'));
    assert.equal(await page.evaluate(()=>RegulationTransferUI.context?.status),'submitted');assert.equal((await isLocked()).inert,false);assert.equal((await isLocked()).unit,restored.unit);
    await page.keyboard.press('Escape');assert(await page.locator('.core-learning-workspace').isVisible());

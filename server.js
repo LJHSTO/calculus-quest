@@ -1212,7 +1212,7 @@ function authThrottled(res, bucket) {
   return true;
 }
 
-function readJsonBody(req) {
+function readRequestBody(req, parse) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -1232,12 +1232,19 @@ function readJsonBody(req) {
         return;
       }
       try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(new Error("Invalid JSON body"));
+        resolve(parse(raw));
+      } catch (error) {
+        reject(error);
       }
     });
     req.on("error", reject);
+  });
+}
+
+function readJsonBody(req) {
+  return readRequestBody(req, raw => {
+    try { return JSON.parse(raw); }
+    catch { throw new Error("Invalid JSON body"); }
   });
 }
 
@@ -1402,7 +1409,13 @@ function parseSnapshotDataValue(value) {
 
 function reconcileSnapshotQuizResultsForUser(userId, snapshot, generation, fallbackTimestamp = "") {
   const resolvedGeneration = Number(generation) > 0 ? Number(generation) : 1;
-  const budget=firstSession.project(threeArmStudy.get(userId));
+  const run = threeArmStudy.get(userId);
+  // Study submissions are persisted and scored by the submission endpoint.
+  // Snapshots retain drafts and position, and cannot create graded study rows.
+  if (run && !rehearsal.is(run) && run.structuredStageGate) {
+    return {inserted:0,updated:0,skipped:0,total:0,candidates:0,reason:'study_server_submissions_only'};
+  }
+  const budget=firstSession.project(run);
   const receivedAt=Date.parse(fallbackTimestamp||'');
   if(budget?.enforce&&Number.isFinite(receivedAt)&&receivedAt>Date.parse(budget.deadlineAt))return {inserted:0,updated:0,skipped:0,total:0,candidates:0,reason:'first_session_time_limit_draft_only'};
   return quizReconciliation.reconcileSnapshotQuizResults({
@@ -5400,8 +5413,24 @@ async function handleApi(req, res, url) {
     }
     if(req.method==='POST'&&url.pathname==='/api/team-test/start'){
       if(teamTest.channel!=='sequence'||!canUseTestChannel(req)){sendJson(res,404,{ok:false});return;}
-      const consent=threeArmStudy.issueConsentCode({receiptRef:'team-'+crypto.randomUUID(),version:'team-test-synthetic',sessionId:'团队内测',verified:true});
-      const token=db.createRegistrationLink(consent.code,Date.now()+24*3600000);
+      let arm = url.searchParams.get('arm');
+      if (arm === null) {
+        try {
+          const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+          const body = type === 'application/x-www-form-urlencoded'
+            ? await readRequestBody(req, raw => Object.fromEntries(new URLSearchParams(raw)))
+            : await readJsonBody(req);
+          arm = body?.arm;
+        } catch {
+          sendJson(res,400,{ok:false,message:'请选择有效的测试分组。'});return;
+        }
+      }
+      if (arm === null || arm === undefined || arm === '') arm = 'random';
+      if (!['random','A','B','C'].includes(arm)) {
+        sendJson(res,400,{ok:false,message:'请选择随机分组或 A、B、C 中的一组。'});return;
+      }
+      const invite=threeArmStudy.issueTeamParticipantInvite({sessionId:'团队内测',arm});
+      const token=db.createRegistrationLink(invite.code,Date.now()+24*3600000);
       res.writeHead(303,{Location:basePath+'/?study=assigned&registration='+encodeURIComponent(token),'Cache-Control':'no-store','Referrer-Policy':'strict-origin'});
       res.end();return;
     }
@@ -10159,30 +10188,39 @@ async function handleApi(req, res, url) {
       const chapterId = String(body.chapterId || "").trim();
       const phase = String(body.phase || "").trim();
       const studyRun=threeArmStudy.get(auth.participant.id);
-      if(['common-core-tasks-r41','common-original-scenes-r43','common-original-scenes-r44'].includes(studyRun?.runtimeManifest?.learningRoutePolicy)&&!rehearsal.is(studyRun)&&phase==='formative'){
-        const point=String(unitId).replace(/-formative$/,'');
-        const core=require('./app/shared/core-learning-task');
-        const events=db.coreLearningTaskSubmissionRows(auth.participant.id,point);
-        if(core.definitions[point]&&!events.some(event=>core.verifyAttempt(point,event.data)?.completed===true)
-          &&!core.summarizeOriginal(point,events)?.completed){
-          sendJson(res,409,{ok:false,code:'core_learning_task_required',message:'请先完成本节课件中的核心互动，再进入知识点检测。'});return;
+      if (studyRun && !rehearsal.is(studyRun)) {
+        const protocol = studyRun.runtimeManifest?.learningRoutePolicy;
+        const currentRoute = ['common-core-tasks-r41','common-original-scenes-r43','common-original-scenes-r44'].includes(protocol);
+        const point = unitId.replace(/-formative$/, '');
+        const pointIndex = studyStages.order.indexOf(point);
+        const results = db.getQuizResultsByUser(auth.participant.id);
+        const quizCount = mathInstruments.formativeCount(mathVersionFor(auth.participant.id));
+        if (phase === 'post' || (currentRoute && phase === 'formative' && pointIndex >= 0)) {
+          const earlier = phase === 'post' ? studyStages.order : studyStages.order.slice(0, pointIndex);
+          const firstMissing = earlier.findIndex(id => !studyStages.completed({ points: [id] }, results, quizCount));
+          if (firstMissing >= 0) {
+            sendJson(res,409,{ok:false,code:'study_sequence_required',message:`请先提交第 ${firstMissing + 1} 课的本节检测，再继续学习。`});return;
+          }
         }
-      }
-      if(studyRun&&!rehearsal.is(studyRun)&&phase!=='pre'&&studyRun.pendingConfiguration){sendJson(res,409,{ok:false,code:'study_configuration_required',message:'请先保存本次回顾后的帮助设置，再继续独立检测。'});return;}
-      if(optionOrder.enabled(studyRun)&&!rehearsal.is(studyRun)&&phase==='post'&&!threeArmStudy.readRecord(auth.participant.id,'phase_effort','S2')){
-        sendJson(res,409,{ok:false,code:'study_phase_effort_required',message:'请先完成第二阶段的心理努力评分。'});return;
-      }
-      if(studyRun&&!rehearsal.is(studyRun)&&studyStages.reviews.some(s=>studyStages.crosses(s,unitId)&&!(studyRun.reviewedStages||[]).includes(s.id))){sendJson(res,409,{ok:false,code:'study_review_required',message:'请先完成上一段学习回顾，再继续下一段。'});return;}
-      if (studyRun && !rehearsal.is(studyRun) && phase==='formative' && studyStages.followsTableCore(unitId)) {
-        const core=studyStages.tableCoreQuestion(mathInstruments.formative(3,mathVersionFor(auth.participant.id)));
-        if (core && !db.getQuizResultsByUserUnit(auth.participant.id, studyStages.tableCheckUnit).some(row=>row.question_id===core.id)) {
-          sendJson(res,409,{ok:false,code:'study_table_core_required',message:'先完成第四课的读表检测，再提交这节课的检测。'});return;
+        if(phase!=='pre'&&studyRun.pendingConfiguration){sendJson(res,409,{ok:false,code:'study_configuration_required',message:'请先保存本次回顾后的帮助设置，再继续独立检测。'});return;}
+        if(studyStages.reviews.some(s=>studyStages.crosses(s,unitId)&&!(studyRun.reviewedStages||[]).includes(s.id))){sendJson(res,409,{ok:false,code:'study_review_required',message:'请先完成上一段学习回顾，再继续下一段。'});return;}
+        if(optionOrder.enabled(studyRun)&&phase==='post'&&!threeArmStudy.readRecord(auth.participant.id,'phase_effort','S2')){
+          sendJson(res,409,{ok:false,code:'study_phase_effort_required',message:'请先填写第二阶段的学习感受，再提交后测。'});return;
         }
-      }
-      if(studyRun&&!rehearsal.is(studyRun)&&phase==='post'){
-        const results=db.getQuizResultsByUser(auth.participant.id);
-        const pending=studyStages.stages.some(s=>!studyStages.completed(s,results))||studyStages.reviews.some(s=>!(studyRun.reviewedStages||[]).includes(s.id));
-        if(pending){sendJson(res,409,{ok:false,code:'study_review_required',message:'请先完成六个知识点的共同检测及阶段学习回顾，再提交后测。'});return;}
+        if(currentRoute&&phase==='formative'){
+          const core=require('./app/shared/core-learning-task');
+          const events=db.coreLearningTaskSubmissionRows(auth.participant.id,point);
+          if(core.definitions[point]&&!events.some(event=>core.verifyAttempt(point,event.data)?.completed===true)
+            &&!core.summarizeOriginal(point,events)?.completed){
+            sendJson(res,409,{ok:false,code:'core_learning_task_required',message:'请先完成本节课件中的核心互动，再提交本节检测。'});return;
+          }
+        }
+        if (!currentRoute && phase==='formative' && studyStages.followsTableCore(unitId)) {
+          const core=studyStages.tableCoreQuestion(mathInstruments.formative(3,mathVersionFor(auth.participant.id)));
+          if (core && !results.some(row=>row.unit_id===studyStages.tableCheckUnit&&row.question_id===core.id)) {
+            sendJson(res,409,{ok:false,code:'study_table_core_required',message:'请先提交第 4 课的本节检测，再继续学习。'});return;
+          }
+        }
       }
       const answers = Array.isArray(body.answers) ? body.answers.slice(0, 50) : [];
       if (!unitId || !chapterId || !phase || !answers.length) {

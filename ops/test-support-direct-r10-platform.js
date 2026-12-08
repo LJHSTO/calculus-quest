@@ -24,8 +24,16 @@ async function main(scenario,foreignOffer){
  const select=async(point,type)=>{
   await page.evaluate(async({point,type})=>{
    ensureAgenticPath().pendingPlan=null;
-   agenticUnlockUnit(point,'synthetic_r10_validation');
-   if(!selectUnit('V14-C1-pre')||!selectUnit(point)||!LearningWorkspace.openAlternate(type))throw Error('Unable to open fixture scene '+point+'/'+type);
+   const unit=getUnit(point);
+   if(!unit||!(state.submittedQuizzes||[]).includes('V14-C1-pre')||LearnerSetup.preparation?.stage!=='ready'){
+    throw Error('The support fixture requires a submitted pretest and saved help settings');
+   }
+   // Each case starts in its target resource. Sequence navigation has its own browser suite.
+   currentChapterId=unit.chapterId;
+   currentUnitId=unit.id;
+   renderAll();
+   if(!LearningWorkspace.openAlternate(type))throw Error('Unable to open fixture scene '+point+'/'+type);
+   state.selectedKnowledgeScenes[point]=selectedKnowledgeSceneType(unit);
    await syncLearningSnapshot('synthetic_r10_unit');
   },{point,type});
   const frame=page.frameLocator('iframe[data-courseware-frame]');
@@ -147,7 +155,7 @@ async function main(scenario,foreignOffer){
   if(scenario==='decline'){const acknowledged=page.waitForResponse(r=>r.url().endsWith('/resolution')&&r.request().postDataJSON()?.resolution==='cue_closed');await page.getByRole('button',{name:'结束本轮帮助',exact:true}).first().click();assert.equal((await acknowledged).status(),200);await page.waitForFunction(()=>!KnowledgeAssistant.designSpaceSnapshot().offer);assert.equal((await raw(offer)).status,409);checks.push('结束本轮帮助并收到保存回执后，旧活动请求被拒绝');}
   if(scenario==='change'){
     assert.equal(await page.evaluate(()=>LearningWorkspace.openAlternate('game')),true);
-    await page.evaluate(()=>syncLearningSnapshot('r10_direct_scene_change'));
+    await page.evaluate(()=>{state.selectedKnowledgeScenes[currentUnitId]=selectedKnowledgeSceneType(getUnit());return syncLearningSnapshot('r10_direct_scene_change');});
     assert.equal((await raw(offer)).status,409);checks.push('换场景后旧提示不能操作');
   }
   if(scenario==='check'){

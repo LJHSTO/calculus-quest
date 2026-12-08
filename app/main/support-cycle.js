@@ -440,7 +440,7 @@
       const focuses={'GH-01-K01':'输入与输出的对应关系','GH-01-K02':'横坐标和纵坐标的位置','GH-01-K03':'从左到右的上升、下降方向','GH-02-K01':'输入靠近时输出的趋势','GH-02-K02':'左边和右边分别趋向哪里','GH-02-K03':'函数值与极限是否相等'};
       const focus=focuses[next.scopeKey]||'这一步的解法';
       const collision=c.inquiry.basis==='core_task_error'&&global.CoreLearningTask?.perspectiveCollision(next.scopeKey,c.errorFocus,{...c.inquiry.observed,stageId:c.inquiry.stage?.stageId||c.inquiry.observed?.stageId});
-      body.append(el('p',c.inquiry.recovery&&c.inquiry.text||collision||c.inquiry.text||(enrichment?`你已经完成了这里的探索。想试试${focus}还能解释什么现象吗？`:reflection?`你已经比较了几个不同状态。我可以带你整理${focus}。`:c.inquiry.basis==='repeated_task_failures'?`刚才连续两次尝试还没成功。我可以带你检查${focus}。`:`前面的检测里还有需要巩固的地方。我可以带你看懂${focus}。`)));
+      body.append(el('p',c.inquiry.recovery&&c.inquiry.text||collision||c.inquiry.text||(enrichment?`想用${focus}再试一道题吗？`:reflection?`想一起整理刚才的比较，看看${focus}吗？`:c.inquiry.basis==='repeated_task_failures'?`刚才连续两次尝试还没成功。我可以带你检查${focus}。`:`前面的检测里还有需要巩固的地方。我可以带你看懂${focus}。`)));
       const actions=el('footer'),start=button(enrichment?'想挑战一下':reflection?'请知点带我整理':'请知点点拨一下',async()=>{
         const delivered=await request({action:'report',confirmed:true,need:enrichment?'enrichment':reflection?'reflection':'concept',inquiryId:c.id});
         const current=global.KnowledgeAssistant.designSpaceSnapshot().supportCycle;

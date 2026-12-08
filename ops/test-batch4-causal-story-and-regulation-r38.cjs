@@ -188,7 +188,7 @@ async function regulationJourney(page, api, actor) {
     await selected('initialAnswer', initial);
     await selected('initialReason', evidence);
     await go('保存，继续下一步');
-    if (id === 'rule_evidence') await go('实测编号 4');
+    if (id === 'rule_evidence') await go('查看编号 4 的实测结果');
     await go('继续做一道新题');
     await selected('checkAnswer', independent);
     await go('保存，继续下一步');
@@ -212,12 +212,12 @@ async function regulationJourney(page, api, actor) {
       const dim = session.task.dimensions.find(item => item.id === key);
       await dialog.getByLabel(dim.label, { exact: true }).selectOption(value);
     }
-    await dialog.getByPlaceholder('一句话补充你的考虑即可').nth(0).fill(response.reason);
+    await dialog.getByLabel('情境里哪些具体情况支持你的安排？', { exact: true }).fill(response.reason);
     await selected('verificationChoice', response.verificationChoice);
-    await dialog.getByPlaceholder('一句话补充你的考虑即可').nth(1).fill(response.verification);
+    await dialog.getByLabel('看到什么现象说明调整奏效？出现什么情况时，你会重新调整？', { exact: true }).fill(response.verification);
     await go('保存，进入下一任务');
   }
-  await go('完成本次任务');
+  await go('提交本次任务');
   assert.equal((await state()).status, 'submitted');
   const packet = await api(`admin/three-arm/regulation-rating?runId=${encodeURIComponent(runId)}`);
   assert.equal(packet.automaticEvidence.scenarioAutoScore, 12);
@@ -286,6 +286,7 @@ async function browserJourney() {
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(({ arm, round }) => sessionStorage.setItem(`teacher-rehearsal-round:${arm}`, round), actor);
     assert.equal((await page.goto(base + '?study=' + actor.arm)).status(), 200);
+    await page.waitForFunction(() => learningSnapshotReady && document.querySelector('#app-loader.hidden') && window.LOCAL_REVIEW);
     return page;
   }
   async function destination(page, value) {

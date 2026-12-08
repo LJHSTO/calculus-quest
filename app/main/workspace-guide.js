@@ -56,7 +56,7 @@
   function button(text,click,className=''){const b=el('button',text,className);b.type='button';b.addEventListener('click',click);return b;}
   function learnDemo(){
     const demo=el('section',undefined,'guide-learning-sequence');demo.dataset.guideDemo='';
-    for(const [i,title,description] of [[1,'讲解','阅读或收听本节课程。'],[2,'互动课件','按本节目标完成操作，例如拖动、构造、诊断或挑战。'],[3,'检测','独立答题，遇到不会的题选“我不会”。']]){
+    for(const [i,title,description] of [[1,'讲解','阅读或收听本节课程。'],[2,'互动课件','按课件里的提示动手试一试。'],[3,'检测','独立答题，遇到不会的题选“我不会”。']]){
       const item=el('div',undefined,'guide-learning-tile');item.append(el('span',String(i),'guide-learning-number'),el('strong',title),el('p',description));demo.append(item);
     }
     const hint=el('p','前测、后测和后续测验请独立完成。','guide-tip');demo.append(hint);

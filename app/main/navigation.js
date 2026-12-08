@@ -69,7 +69,7 @@ function captureLastLearningContext() {
   });
 }
 
-function switchView(view) {
+function switchView(view, { unitChecked = false } = {}) {
   const nextView = validViews.has(view) ? view : "home";
   if(nextView===currentView&&nextView==='learn')return;
   const leavingLearning=currentView==='learn'&&nextView!=='learn';
@@ -90,7 +90,7 @@ function switchView(view) {
     window.scrollTo({ top: 0, behavior: returningLearning ? "instant" : "smooth" });
   }
   trackLearningEvent("switch_view", { view: currentView });
-  if(currentView==='learn'&&window.LearnerSetup)window.LearnerSetup.allowsUnit(getUnit()||{});
+  if(currentView==='learn'&&!unitChecked&&window.LearnerSetup)window.LearnerSetup.allowsUnit(getUnit()||{});
   if(currentView==='learn'&&getUnit()?.assessmentPhase==='pre'&&!returningLearning)scrollLearningStart();
 }
 
@@ -198,9 +198,10 @@ async function selectChapter(chapterId) {
   const targetChapter = getChapter(chapterId);
   if (!targetChapter) return false;
   if(chapterId===currentChapterId&&currentUnitId&&targetChapter.loaded)return true;
-  if(window.TaskSupport&&!window.TaskSupport.canLeaveUnit(`chapter:${chapterId}`))return false;
+  if(!window.LOCAL_REVIEW&&window.TaskSupport&&!window.TaskSupport.canLeaveUnit(`chapter:${chapterId}`))return false;
   if (
-    chapterId !== currentChapterId
+    !window.LOCAL_REVIEW
+    && chapterId !== currentChapterId
     && typeof agenticPendingKnowledgeTransitionFor === "function"
     && agenticPendingKnowledgeTransitionFor(currentUnitId)
   ) {
@@ -268,11 +269,14 @@ function selectUnit(unitId) {
   const player=document.querySelector('#lesson-player');
   if(unitId===currentUnitId&&currentView==='learn'&&player?.childElementCount&&
       !player.querySelector('.loading-state,.course-load-error'))return true;
-  if(window.TaskSupport&&!window.TaskSupport.canLeaveUnit(unitId))return false;
+  if(!window.LOCAL_REVIEW&&window.TaskSupport&&!window.TaskSupport.canLeaveUnit(unitId))return false;
   const unit = getUnit(unitId);
   if (!unit) return false;
-  if(window.LearnerSetup&&!window.LearnerSetup.allowsUnit(unit)){window.LearnerSetup.renderGuide();return false;}
-  if (typeof agenticGuardNavigation === "function" && !agenticGuardNavigation(unitId, { allowPrevious: true })) return false;
+  const guard = () => typeof agenticGuardNavigation !== "function" || agenticGuardNavigation(unitId, { allowPrevious: true });
+  if (window.StudyEntry && !guard()) return false;
+  if (window.LearnerSetup && !window.LearnerSetup.allowsUnit(unit)) { window.LearnerSetup.renderGuide(); return false; }
+  if (!window.StudyEntry && !guard()) return false;
+  if (unit.id !== currentUnitId && typeof clearLearningNavigationNotice === "function") clearLearningNavigationNotice();
   const previousUnit = getUnit(currentUnitId);
   navigationRevision++;
   retireQuizReturnContext(unit.id);
@@ -297,7 +301,7 @@ function selectUnit(unitId) {
   return true;
 }
 
-function completeCurrentUnit() {
+function completeCurrentUnit({ render = true } = {}) {
   const unit = getUnit();
   if (!unit) return false;
   if(typeof coreLearningTaskEnabled==='function'&&coreLearningTaskEnabled(unit)
@@ -359,7 +363,7 @@ function completeCurrentUnit() {
     });
   }
   saveState();
-  renderAll();
+  if (render) renderAll();
   return true;
 }
 
@@ -421,7 +425,7 @@ async function completeAndAdvanceCurrentUnit(event) {
   }
 
   if (unit.type === "quiz" && !unit.placeholderQuiz && !(state.submittedQuizzes || []).includes(unit.id)) {
-    addLog("测验需要先提交，系统才能根据证据解锁下一步。");
+    addLog("请先提交测验，再继续学习。");
     focusQuizSubmitPanel(unit);
     return false;
   }
@@ -466,7 +470,7 @@ async function completeAndAdvanceCurrentUnit(event) {
       if(getUnit()?.id!==unit.id)return false;
       if(selection?.choice==='cancel')return true;
       if(selection?.choice==='challenge')return window.CoreLearningActivity.openExtension(unit);
-      if (completeCurrentUnit() === false) return false;
+      if ((!window.StudyEntry || !state.completed.includes(unit.id)) && completeCurrentUnit() === false) return false;
       if(selection?.choice==='continue'){
         const target=agenticNextMainUnitAfter(formative.id);
         const path=ensureAgenticPath();

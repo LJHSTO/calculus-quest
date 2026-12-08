@@ -30,6 +30,7 @@ function scheduleLearningActionDockPosition() {
 
 function renderBottomNextButton() {
   const unit = getUnit();
+  if (learningNavigationNoticeUnit && learningNavigationNoticeUnit !== unit?.id) clearLearningNavigationNotice();
   const wrapper = document.querySelector("#learning-action-dock");
   if (!wrapper) return;
   wrapper.replaceChildren();
@@ -715,6 +716,9 @@ async function init() {
 
     await loadCourseIndex();
     buildCurriculum();
+    if (window.StudyEntry && !window.LOCAL_REVIEW && learningSnapshotReady) {
+      await window.LearnerSetup?.refreshPreparation().catch(() => {});
+    }
     if (reloadPosition) await restoreLearningPosition(reloadPosition);
     renderAll();
     if (typeof setupLearningCanvasLayoutSync === "function") {
@@ -731,7 +735,11 @@ async function init() {
       ensureAgenticPath();
       if (typeof agenticGuardNavigation === "function" && currentUnitId && !agenticGuardNavigation(currentUnitId, { allowPrevious: true, silent: true })) {
         currentChapterId = chapters[0]?.id || "";
-        currentUnitId = getChapter(currentChapterId)?.units?.[0]?.id || "";
+        const fallback = window.StudyEntry && window.StudyStages
+          ? ['V14-C1-post', ...window.StudyStages.order.slice().reverse().flatMap(id => [id + '-formative', id]), 'V14-C1-pre']
+            .find(id => agenticGuardNavigation(id, { allowPrevious: true, silent: true }))
+          : '';
+        currentUnitId = fallback || getChapter(currentChapterId)?.units?.[0]?.id || "";
       }
       if (typeof agenticRecoverInterruptedGrading === "function") {
         await agenticRecoverInterruptedGrading();

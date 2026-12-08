@@ -43,9 +43,6 @@
       if(!selectUnit(destination))throw new Error('暂未打开本节内容，请重试。');
       return;
     }
-    // Internal jump controls remain useful, but must not reset the current
-    // review/run state before the learner has resolved an active help round.
-    if(global.TaskSupport?.canLeaveUnit(destination)===false)throw new Error('请处理当前知点邀请或结束本轮帮助后，再切换体验环节。');
     for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
     const run=await global.ThreeArmStudyUI.request('rehearse',{destination});global.ThreeArmStudyUI.setRun(run);
     global.RegulationTransferUI?.reset();global.TaskSupport?.leaveConversation();

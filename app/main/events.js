@@ -154,22 +154,17 @@ document.addEventListener("click", (event) => {
 
   const unitButton = event.target.closest("[data-unit]");
   if (unitButton) {
-    const uid = unitButton.dataset.unit;
-    const skipped = typeof agenticIsSkipped === "function" && agenticIsSkipped(uid);
-    if (typeof agenticGuardNavigation === "function") {
-      if (agenticGuardNavigation(uid, { allowPrevious: true })) selectUnit(uid);
-    } else if (!skipped) {
-      selectUnit(uid);
-    }
+    selectUnit(unitButton.dataset.unit);
     return;
   }
 
   const jumpButton = event.target.closest("[data-jump-unit]");
   if (jumpButton) {
     const uid = jumpButton.dataset.jumpUnit;
-    if (typeof agenticGuardNavigation === "function" && !agenticGuardNavigation(uid, { allowPrevious: true })) return;
-    analyticsTrack("jump_unit", { data: { unitId: uid, source: "library" } });
-    if(selectUnit(uid)!==false)switchView("learn");
+    if (selectUnit(uid) !== false) {
+      analyticsTrack("jump_unit", { data: { unitId: uid, source: "library" } });
+      switchView("learn", { unitChecked: true });
+    }
     return;
   }
 
@@ -289,7 +284,6 @@ document.addEventListener("click", (event) => {
 
   const quizNavBtn = event.target.closest(".quiz-nav-btn");
   if (quizNavBtn && quizNavBtn.dataset.unit) {
-    if (typeof agenticGuardNavigation === "function" && !agenticGuardNavigation(quizNavBtn.dataset.unit, { allowPrevious: true })) return;
     selectUnit(quizNavBtn.dataset.unit);
     return;
   }

@@ -1228,7 +1228,7 @@ function renderQuiz(unit) {
     } else {
       quizTopBanner = `
         <div class="quiz-encouragement-banner formative" id="quiz-top-banner-${unit.id}">
-          形成性测验已提交：${outcomeHtml}。
+          本节检测已提交：${outcomeHtml}。
         </div>
         `;
     }
@@ -1431,7 +1431,7 @@ function renderRouteReview(unit) {
       unit.label,
       `<div class="multi-scene-review-panel">
         <span class="type-pill">全课整理</span>
-        <h2>${escapeHtml(readableRouteText(module.flow?.review?.title, "全课整理：证据链回看"))}</h2>
+        <h2>${escapeHtml(readableRouteText(module.flow?.review?.title, "全课学习要点回顾"))}</h2>
         <p>${renderInlineMath(module.coreIntuition || "把本节知识点、互动证据和测验反馈连起来。")}</p>
         <div class="multi-scene-review-grid">
           ${knowledgePoints.map((kp, index) => `
@@ -2200,7 +2200,7 @@ function renderAgent() {
   const rows = [
     ["前测定位", "每章先完成前测，用来判断哪些知识点可以跳过，哪些需要认真学。"],
     ["自主选择", "系统先给建议，学生再勾选本章要学的知识点；跳过的内容保留回看入口。"],
-    ["阶段检查", "形成性测验承上启下：前半不稳就回看，跳过后暴露问题就选择补学或继续跳过。"],
+    ["阶段检查", "本节检测承上启下：前半不稳就回看，跳过后暴露问题就选择补学或继续跳过。"],
     ["后测收束", "后测检验本章整体掌握；通过后进入下一章，拓展课件等你补充后开放。"]
   ];
 
@@ -2227,7 +2227,7 @@ function renderAgenticBlueprint() {
     <article class="agent-card agent-wide">
       <span class="type-pill">主动学习路径</span>
       <h2>互动课件路径编排</h2>
-      <p>主线保留前测、知识点互动、形成性测验和后测；重学与拓展建议由当前路线和知识图谱生成，并由学生确认。</p>
+      <p>主线保留前测、知识点互动、本节检测和后测；重学与拓展建议由当前路线和知识图谱生成，并由学生确认。</p>
       <div class="blueprint-table-wrap">
         <table class="blueprint-table">
           <thead><tr><th>章节</th><th>当前课件资源</th></tr></thead>
@@ -2274,7 +2274,7 @@ function renderLessonTimelineCard(unit, index) {
   const isUnlocked = typeof agenticUnitCompletionAllowed === "function"
     ? agenticUnitCompletionAllowed(unit.id)
     : typeof agenticIsUnitUnlocked !== "function" || agenticIsUnitUnlocked(unit.id);
-  const isLocked = !isUnlocked && !isSkipped;
+  const isLocked = !isUnlocked && (Boolean(window.StudyEntry) || !isSkipped);
   const isDone = state.completed.includes(unit.id) || (unit.type === "quiz" && (state.submittedQuizzes || []).includes(unit.id));
   const isRecommended = isUnlocked && !isSkipped && !isDone && !isPendingReview;
   const cls = [
@@ -2511,7 +2511,7 @@ function renderLessonSceneButton(unit) {
   const isUnlocked = typeof agenticUnitCompletionAllowed === "function"
     ? agenticUnitCompletionAllowed(unit.id)
     : typeof agenticIsUnitUnlocked !== "function" || agenticIsUnitUnlocked(unit.id);
-  const isLocked = !isUnlocked && !isSkipped;
+  const isLocked = !isUnlocked && (Boolean(window.StudyEntry) || !isSkipped);
   const isDone = state.completed.includes(unit.id);
   const cls = ["lesson-scene-chip", unit.id === currentUnitId ? "active" : "", isLocked ? "locked" : "", isPendingReview ? "review-pending" : "", isSkipped ? "skipped" : "", unit.flowKind === "adaptive" ? "adaptive" : ""].filter(Boolean).join(" ");
   const statusText = isLocked ? "\u672a解锁" : isPendingReview ? "\u5f85\u590d\u4e60" : isSkipped ? "\u5df2\u8df3\u8fc7" : isDone ? "\u5df2\u5b8c\u6210" : unit.flowKind === "adaptive" ? "\u53ef\u9009" : "\u5f85\u5b66\u4e60";
@@ -2624,7 +2624,7 @@ function syncAgenticPlayerCta(unit) {
     els.completeLesson.dataset.scrollKnowledgeScene = "true";
     els.completeLesson.setAttribute("aria-controls", "knowledge-scene-panel");
   } else if (unit.type === "quiz" && unit.placeholderQuiz) {
-    els.completeLesson.textContent = state.completed.includes(unit.id) ? "已记录，继续下一步" : "记录此流程节点";
+    els.completeLesson.textContent = state.completed.includes(unit.id) ? "已确认，继续下一步" : "确认完成这一步";
   } else if (unit.type === "quiz" && !(state.submittedQuizzes || []).includes(unit.id)) {
     els.completeLesson.textContent = "提交测验后解锁下一步";
   } else if (typeof agenticIsCurrentPending === "function" && agenticIsCurrentPending(unit.id)) {

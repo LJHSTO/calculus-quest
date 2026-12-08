@@ -66,6 +66,22 @@ async function check(channel) {
       const existingPath=study.issueConsentCode({verified:true,receiptRef:'ordinary-formal',sessionId,version:'synthetic'});
       assert.match(existingPath.code,/^CQ-/);
       assert.throws(()=>study.enroll({id:'no-baseline-approval'},{code:existingPath.code}),e=>e.status===409);
+      assert.throws(() => study.issueConsentCode({ verified:true, receiptRef:'formal-directed', sessionId, version:'synthetic', arm:'A' }), e => e.status === 400);
+      study.approveBaseline({ reviewer:'synthetic reviewer', confirmed:true });
+      const formal = [];
+      for (let index = 0; index < 6; index++) {
+        const owner = { id:'formal-fixture-'+index };
+        const { code } = study.issueConsentCode({ verified:true, receiptRef:'formal-random-'+index, sessionId, version:'synthetic' });
+        study.claimRegistrationCode(owner.id, code);
+        const run = study.enroll(owner, {});
+        assert.equal(run.arm, 'pending');
+        const assigned = study.assignAfterPretest(run.id, 4);
+        assert.equal(assigned.dataUse, 'formal');
+        assert.equal(assigned.allocationMode, 'random');
+        assert.deepEqual(assigned.allowedArms, ['A','B','C']);
+        formal.push(assigned.arm);
+      }
+      assert.deepEqual(formal.sort(), ['A','A','B','B','C','C']);
     }
     return;
   }

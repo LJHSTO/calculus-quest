@@ -49,13 +49,13 @@
   const pretestActionLabel=()=>continuing?'正在进入课程…':isReady()?'继续学习':pilot?.enrollment?.stage==='baseline'?'下一步：学习前问卷':'开始学习';
   const pretestStatusLabel=()=>pilot?.enrollment?.arm==='control'?'学习准备已完成':'学习方式已设置';
   async function resumePreparation(){if(routing)return;routing=true;try{await refreshPreparation();if(pilot?.enrollment?.status==='active'){await openPilot(pilot);return;}if(preparation?.required&&preparation.stage!=='ready'){if(preparation.stage==='entry'){await global.PilotStudyUI.open();}else if(preparation.stage==='pretest'){await goPretest();}else await open();}}catch(e){message=e.message;mode='entry-error';show();}finally{routing=false;}}
-  function allowsUnit(unit){
+  function allowsUnit(unit,{silent=false}={}){
     if(global.LOCAL_REVIEW)return true;
-    if(global.ThreeArmStudyUI?.allowsUnit(unit)===false)return false;
-    if(global.OperationGuide?.canPreview(unit)){if(!global.OperationGuide.active&&!dialog?.open)resumePreparation();return true;}
+    if(!global.StudyEntry&&global.ThreeArmStudyUI?.allowsUnit(unit,{silent})===false)return false;
+    if(global.OperationGuide?.canPreview(unit)){if(!silent&&!global.OperationGuide.active&&!dialog?.open)resumePreparation();return true;}
     const resultPage=unit.assessmentPhase==='pre'&&pilot?.enrollment?.stage==='configuration';
     const allowed=!['entry','baseline'].includes(preparation?.stage)&&(!isPreparing(pilot?.enrollment)||resultPage)&&(pilot?.enrollment?.stage!=='pretest'||unit.id==='V14-C1-pre')&&!(ordinaryRequired(unit)&&preparation.stage!=='ready'&&unit.id!==preparation.chapterId+'-pre');
-    if(!allowed)resumePreparation();return allowed;
+    if(!allowed&&!silent)resumePreparation();return allowed;
   }
   function logJourney(type,data={}){if(typeof trackLearningEvent==='function')trackLearningEvent(type,{...data,preferenceContract:C.version},false).catch(()=>{});}
   const experimental=()=>Boolean(study)||pilot?.enrollment?.arm==='configurable'&&pilot.enrollment.status==='active';
@@ -177,7 +177,7 @@
     const current=e.status!=='active'?5:e.stage==='baseline'?0:e.stage==='pretest'?1:e.stage==='configuration'||preResult?2:post?4:3;
     const labels=['学习前问卷','知识前测','学习方式准备','六个知识点与后测','学习体验问卷','本轮完成'];
     const steps=el('ol');steps.className='pilot-progress-steps';labels.forEach((name,i)=>{const item=el('li',name);item.dataset.state=i<current?'done':i===current?'current':'pending';if(i===current)item.setAttribute('aria-current','step');steps.append(item);});guide.append(steps);
-    const row=el('div');row.className='pilot-guide-next';row.append(el('span',current===1?'先独立完成前测。遇到还没学过的内容，可以选择“我不会”。':current===3?'先看讲解，再选一种互动探索；完成当前知识点检测后继续下一节。':current===4?'后测已完成，接下来填写本次学习体验。':current===5?'本轮记录已保存。延迟任务请按研究人员安排返回。':'按顺序准备，每一步都会保存。'));
+    const row=el('div');row.className='pilot-guide-next';row.append(el('span',current===1?'先独立完成前测。遇到还没学过的内容，可以选择“我不会”。':current===3?'先看讲解，再做互动。提交本节检测后进入下一课。':current===4?'后测已完成，接下来填写本次学习体验。':current===5?'本轮记录已保存。延迟任务请按研究人员安排返回。':'按顺序准备，每一步都会保存。'));
     if(current!==3&&current!==5)row.append(button(current===1?'进入知识前测':'继续当前步骤',()=>current===1?goPretest():openPilot(pilot),true));
     if(current===3&&e.arm==='configurable'&&typeof currentUnitId==='string'&&currentUnitId.endsWith('-formative')&&(state.submittedQuizzes||[]).includes(currentUnitId))row.append(button('调整下一节的帮助方式',async()=>{await syncLearningSnapshot('configuration_boundary');await open();}));
     guide.append(row);
@@ -328,7 +328,7 @@
   }
   global.LearnerSetup={refreshPreparation,open,openPilot,setPilot,renderGuide,continueAfterPretest,continueAfterPosttest,allowsUnit,afterPretest,afterPosttest,pretestActionLabel,posttestActionLabel,pretestStatusLabel,resumePreparation,get preparation(){return preparation;},get enrollment(){return pilot?.enrollment;}};
   global.addEventListener('pagehide',savePreferenceDraft);
-  global.addEventListener('cq:lesson-rendered',()=>{syncEntrances();renderGuide();if(typeof currentView==='string'&&currentView==='learn'&&typeof getUnit==='function'&&!routing&&!dialog?.open)allowsUnit(getUnit()||{});});
+  global.addEventListener('cq:lesson-rendered',()=>{syncEntrances();renderGuide();});
   document.getElementById('account-learning-preferences').addEventListener('click',async()=>{
     if(typeof setUserMenuOpen==='function')setUserMenuOpen(false);
     const token=state.authToken;

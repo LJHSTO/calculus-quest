@@ -1201,3 +1201,24 @@ body[data-regulation-protected] #workspace-open-guide { display: none !important
   #learn-view .workspace-canvas-toolbar .workspace-canvas-tabs button { min-height: 36px; }
   #learn-view .core-learning-workspace:has(.multi-scene-scene-awaiting) .workspace-canvas-toolbar>.agentic-knowledge-choice { display: none; }
 }
+
+/* A fixed notice keeps the player and both path views in place. */
+#learn-view .learning-nav-notice {
+  position: fixed;
+  z-index: 35;
+  inset-inline: 12px;
+  bottom: max(90px, calc(env(safe-area-inset-bottom) + 80px));
+  width: fit-content;
+  max-width: min(34rem, calc(100vw - 24px));
+  margin-inline: auto;
+  padding: 10px 16px;
+  box-sizing: border-box;
+  border: 1px solid #bdd2dc;
+  border-radius: 10px;
+  background: #f0f8fb;
+  color: #193b4a;
+  box-shadow: 0 4px 16px #193b4a26;
+  line-height: 1.5;
+  pointer-events: none;
+}
+#learn-view .learning-nav-notice:empty { opacity: 0; }

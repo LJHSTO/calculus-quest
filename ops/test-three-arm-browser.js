@@ -192,7 +192,18 @@ async function main(){
           }else await button(calibration,'挺合适，继续第 2 课').click();
           await page.waitForFunction(()=>getUnit()?.id==='GH-01-K02');assert.ok((await api('/api/study/state',null,token)).run.firstLessonCalibratedAt);
         }else {if(i===0)assert.equal(await page.locator('.first-lesson-calibration').count(),0);await primary(page).click();}
-        if(i===2||i===5){step='阶段努力 '+id;await effort(page);if(i===2){step='中段回顾';await review(page,arm,false);}}
+        if(i===2||i===5){step='阶段努力 '+id;await effort(page);if(i===2){step='中段回顾';await review(page,arm,false);
+          if(arm==='A'){
+            await page.waitForFunction(()=>currentUnitId==='GH-02-K01');
+            const stage=(await api('/api/study/state',null,token)).run;
+            assert.deepEqual(stage.phaseEffortStages,['S1']);
+            assert.deepEqual(stage.reviewedStages,['S1']);
+            await page.evaluate(()=>syncLearningSnapshot('s1_boundary_reload'));
+            await page.reload();
+            await page.waitForFunction(()=>learningSnapshotReady&&ThreeArmStudyUI.run?.phaseEffortStages.includes('S1')&&currentUnitId==='GH-02-K01');
+            assert.equal(await page.locator('#three-arm-dialog[open]').count(),0);
+          }
+        }}
       }
       step='后测';await quiz(page,'V14-C1-post',bank.questions('post',pre.run.assessmentOrder[1]));await primary(page).click();step='最终回顾';await review(page,arm,true);
       step='结束问卷';const final=await api('/api/study/survey?stage=final',null,token);await survey(page,final.items.length);const result=await api('/api/study/state',null,token);assert.ok(result.run.finalSurveyAt);assert.ok(result.run.finalReviewAt);
@@ -207,4 +218,4 @@ async function main(){
   }finally{await browser?.close();if(child.exitCode===null){const stopped=new Promise(resolve=>child.once('exit',resolve));child.kill();await stopped;}fs.rmSync(dbDir,{recursive:true,force:true});fs.rmSync(scratch,{recursive:true,force:true});}
 }
 if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});
-module.exports={nativeLesson};
+module.exports={nativeLesson, survey, quiz, guidance};
