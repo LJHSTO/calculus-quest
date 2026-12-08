@@ -10,7 +10,8 @@ const { spawn } = require('node:child_process');
 const { chromium, devices } = require('playwright-core');
 const initSql = require('sql.js');
 const r38 = require('../lib/assessments/regulation-transfer-r38');
-const instrument = require('../lib/assessments/regulation-transfer-r48');
+const r48 = require('../lib/assessments/regulation-transfer-r48');
+const instrument = require('../lib/assessments/regulation-transfer-r49');
 const previous = require('../lib/assessments/regulation-transfer-r37');
 const core = require('../app/shared/core-learning-task');
 const optionOrder = require('../lib/assessment-option-order');
@@ -89,7 +90,7 @@ async function historicalSessions() {
   const SQL = await initSql(), database = new SQL.Database();
   try {
     // The same database dispatches each session to the instrument the run originally received.
-    const runs = Object.fromEntries([r38, instrument].map(item => [item.version, { id: item.version, regulationVersion: item.version, mode: 'preview', arm: 'B' }]));
+    const runs = Object.fromEntries([r38, r48, instrument].map(item => [item.version, { id: item.version, regulationVersion: item.version, mode: 'preview', arm: 'B' }]));
     const store = require('../lib/regulation-transfer-session').createStore({
       db: { getDbSync: () => database, saveNow() {} },
       study: { get: id => runs[id] }, eligibility: () => ({ eligible: true })
@@ -107,7 +108,18 @@ async function historicalSessions() {
       for (const [initialReason, checkAnswer, correct, incorrect] of [['A', 'C', 'B', 'A'], ['D', 'D', 'A', 'B']]) {
         send('next', { initialAnswer: 'B', initialReason });
         send('next');
-        send('next', { checkAnswer });
+        const answer = version === instrument.version ? 'A' : checkAnswer;
+        const label = session.task.question.options.find(option => option.value === answer).label;
+        send('draft', { checkAnswer: answer });
+        assert.equal(session.task.previousCheck, undefined);
+        send('next');
+        if (version === instrument.version) {
+          assert.equal(session.task.checkFeedback, undefined);
+          assert.deepEqual(session.task.previousCheck, { answer, label });
+        } else {
+          assert.equal(session.task.previousCheck, undefined);
+          assert.equal(session.task.checkFeedback.correct, true);
+        }
         send('update', { reflectionDecision: incorrect });
         if (version === r38.version) {
           assert.throws(() => send('draft', { reflectionDecision: correct }), /请点击要执行的操作/);
@@ -283,7 +295,7 @@ async function regulationJourney(page, api, actor) {
     await go('继续做一道新题');
     await selected('checkAnswer', independent);
     await go('保存，继续下一步');
-    await selected('reflectionDecision', update);
+    await selected('reflect-decision', update);
     await dialog.locator('textarea').fill(id === 'sensor' ? '两侧分别趋向不同的数。' : '用新增的实测值比较两种预测。');
     await go('保存，进入下一任务');
   }
@@ -316,9 +328,10 @@ async function regulationJourney(page, api, actor) {
   assert.equal(Object.hasOwn(packet, 'arm'), false);
   assert.deepEqual(packet.responses.impasse_case.configPlan, scenarioAnswers.impasse_case.configPlan);
   assert.equal(packet.presentedOptionOrder['impasse_case:attempt'].verificationOptions.length, 3);
+  assert.deepEqual(packet.presentedOptionOrder['impasse_case:attempt'].options, ['change', 'keep', 'observe']);
   const scores = { sensor:[0,0,2], rule_evidence:[0,0,2], pause_case:[2,1,1], impasse_case:[2,2,1] };
-  for (const rater of [`r48_a_${actor.arm}`, `r48_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
-  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r48_adjudicator', confirmed:true, scores } });
+  for (const rater of [`r49_a_${actor.arm}`, `r49_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
+  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r49_adjudicator', confirmed:true, scores } });
   assert.equal(final.behaviorScore, 12);
   assert.equal(final.scenarioScore, 9);
   assert.equal(final.automaticEvidence.scenarioAutoScore, 12);
@@ -422,7 +435,7 @@ async function browserJourney() {
     }
     for (const [arm, mobile] of [['B',false], ['C',true]]) {
       const actor = actors[arm], page = await learner(actor, mobile);
-      console.log(`Checking r48 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
+      console.log(`Checking r49 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
       await destination(page, 'regulation');
       await regulationJourney(page, api, actor);
       await page.close();
@@ -441,9 +454,12 @@ async function browserJourney() {
         await item.locator('.item-body').waitFor();
       }
       const materials = await flow.locator('#section-regulation').innerText();
-      assert.match(materials, /AI 小助手草稿.*9\.0/);
+      assert.match(materials, /直接弹出提示.*9\.0/s);
+      assert.match(materials, /小步后主动询问.*确定用甲/s);
+      assert.match(materials, /独立检验环节.*已自动安静收起/);
       assert.match(materials, /新数据到齐.*实测输出.*丙预测.*丁预测/s);
-      assert.match(materials, /同学求助卡.*学习表现.*刚遇到的困扰.*同学原话/s);
+      assert.match(materials, /设置与学习记录.*当时设置.*知点实际介入.*后续结果与同学诉求/s);
+      assert.match(materials, /原设置对应的知点行为/);
       assert.match(materials, /客观计分规则/);
       assert.equal(await flow.locator('#section-onboarding-sandbox details').count(), 3);
       for (const id of ['D1','D6']) {
@@ -456,6 +472,11 @@ async function browserJourney() {
     }
     const exportData = await api('admin/three-arm/export?mode=preview');
     const b = actors.B.participant.participantId;
+    const { math } = exportData.regulationTransfer.sessions.find(session => session.runId === b);
+    assert.equal(math.instrumentVersion, instrument.version);
+    assert.equal(math.score, 4);
+    assert.equal(math.maxScore, 4);
+    assert.equal(math.separateFromRegulationScore, true);
     verifyMetrics(exportData.processMetrics.find(row => row.runId === b));
     const analysis = await api('admin/three-arm/analysis?mode=preview');
     const participant = analysis.participants.find(row => row.runId === b);
@@ -506,5 +527,5 @@ async function browserJourney() {
 
 (async () => {
   scoreCases(); metricsFixture(); directProcessFixture(); await historicalSessions(); await browserJourney();
-  console.log('PASS Batch 4: B-only causal stories, r38 score compatibility, r48 learner/rater/export flow, process metrics, desktop and mobile');
+  console.log('PASS Batch 4: B-only causal stories, r38/r48 score compatibility, r49 learner/rater/export flow, process metrics, desktop and mobile');
 })().catch(error => { console.error(error); process.exitCode = 1; });

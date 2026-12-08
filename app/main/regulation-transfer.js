@@ -48,7 +48,7 @@
   function fields(){if(!model?.taskId)return {};const keys=model.task?.kind==='scenario'?['choice','reason','verification','configPlan','evidenceChoice','verificationChoice']:{attempt:['initialAnswer','initialReason','confidence'],support:['helpChoice','actionChoice','decisionReason','actionNote','selfCheckAnswer','selfCheckReason'],check:['checkAnswer','checkReason'],reflect:['reflectionDecision','reflectionReason']}[model.phase]||[];return Object.fromEntries(keys.filter(k=>Object.hasOwn(draft,k)).map(k=>[k,draft[k]]));}
   async function persist(){clearTimeout(saveTimer);if(model?.status==='active'&&model.taskId){status.textContent='正在保存…';await post('draft',fields());status.textContent='草稿已保存';}}
   function changed(key,value){draft[key]=value;clearTimeout(saveTimer);status.textContent='尚有内容待保存';saveTimer=setTimeout(()=>{persist().catch(showError);},1200);}
-  function choices(parent,label,key,options){const f=el('fieldset'),legend=el('legend',label);f.append(legend);for(const o of options){const row=el('label',undefined,'reg-choice'),input=el('input');input.type='radio';input.name='reg-'+key;input.value=o.value;input.checked=draft[key]===o.value;input.onchange=()=>changed(key,o.value);row.append(input,el('span',o.label));f.append(row);}parent.append(f);}
+  function choices(parent,label,key,options,name='reg-'+key){const f=el('fieldset'),legend=el('legend',label);f.append(legend);for(const o of options){const row=el('label',undefined,'reg-choice'),input=el('input');input.type='radio';input.name=name;input.value=o.value;input.checked=draft[key]===o.value;input.onchange=()=>changed(key,o.value);row.append(input,el('span',o.label));f.append(row);}parent.append(f);}
   function textarea(parent,label,key,placeholder){const l=el('label',undefined,'reg-text-label');l.append(el('span',label));const input=el('textarea');input.rows=2;input.maxLength=600;input.value=draft[key]||'';input.placeholder=placeholder||'一句话即可；暂时说不清也可以如实写下。';input.oninput=()=>changed(key,input.value);l.append(input);parent.append(l);}
   function figure(parent,q){if(!q?.figure)return;const f=q.figure;if(!/^assets\/assessment\/functions-limits-(?:r11\/[a-z0-9-]+\.svg|r34\/sensor\.png|r37\/sensor\.svg)$/.test(f.src))return;const wrap=el('figure',undefined,'reg-figure'),img=el('img');img.src=typeof assessmentFigureUrl==='function'?assessmentFigureUrl(f):f.src;img.alt=f.alt;img.width=f.width;img.height=f.height;wrap.append(img,el('figcaption',f.caption));parent.append(wrap);}
   function math(parent,q,key){if(q.table){const table=el('table');table.className='reg-evidence-table';q.table.forEach((row,i)=>{const tr=el('tr');row.forEach(cell=>tr.append(el(i?'td':'th',cell)));table.append(tr);});parent.append(table);}const section=el('section',undefined,'reg-question');section.append(el('h3',q.prompt));figure(section,q);choices(section,'请选择你的回答',key,q.options.filter(o=>o.value!=='__skip__'));const skip=el('button','这道数学题暂不作答','reg-text-button');skip.type='button';skip.onclick=()=>{changed(key,'__skip__');for(const radio of section.querySelectorAll('input'))radio.checked=false;skip.textContent='已选择：这道数学题暂不作答';};if(draft[key]==='__skip__')skip.textContent='已选择：这道数学题暂不作答';if(!model.instrument?.compactEvidence)section.append(skip);parent.append(section);}
@@ -63,6 +63,7 @@
     ['check', '同类新题独立检验'], ['reflect', '根据补充记录决策']
   ];
   const workbenchStepLabels = ['判断 AI 草稿', '点开数据核查', '判断新题', '选最终结论'];
+  const sandboxStepLabels = ['回应 AI', '动手核验', '独立检验', '更新结论'];
   const taskTitles = {
     sensor: '看图判断仪表读数的趋势', rule_evidence: '读表判断哪种程序可能在运行',
     pause_case: '调整帮助设置 · 给小林留出读图空间', impasse_case: '调整帮助设置 · 帮小周理解左右极限'
@@ -88,7 +89,8 @@
     const stepper = el('ol', undefined, 'reg-stepper');
     stepper.setAttribute('aria-label', '当前任务的四个步骤');
     steps.forEach(([phase, label], index) => {
-      const step = el('li', `${index + 1}. ${model.instrument.directScenarioGrid ? workbenchStepLabels[index] : label}`);
+      const caption = model.instrument.coRegulationSandbox ? sandboxStepLabels[index] : model.instrument.directScenarioGrid ? workbenchStepLabels[index] : label;
+      const step = el('li', `${index + 1}. ${caption}`);
       if (model.phase === phase) step.setAttribute('aria-current', 'step');
       stepper.append(step);
     });
@@ -242,6 +244,7 @@
       const current = model.taskId === task.id && !completed;
       const done = completed || (model.taskId && index < model.taskIndex);
       const item = el('li', undefined, done ? 'is-done' : current ? 'is-current' : 'is-pending');
+      if (model.instrument.coRegulationSandbox) item.dataset.kind = task.kind;
       if (current) item.setAttribute('aria-current', 'step');
       const marker = el('span', done ? '✓' : `${index + 1}.`, 'reg-mission-number');
       if (done) marker.setAttribute('aria-label', '已完成');
@@ -253,6 +256,16 @@
 
   function renderWorkbenchOrientation() {
     const cards = el('div', undefined, 'reg-preview-grid');
+    if (model.instrument.coRegulationSandbox) {
+      for (const paragraph of model.instrument.introduction.split('\n\n')) {
+        const [title, instruction] = paragraph.split('\n');
+        const card = el('section', undefined, 'reg-preview-card');
+        card.append(el('h3', title), el('p', instruction));
+        cards.append(card);
+      }
+      body.append(cards, el('p', '共 4 项，预计 18 分钟。可以保存进度，稍后继续。', 'reg-orientation-meta'));
+      return;
+    }
     const previews = [
       ['任务 1–2', '核查 AI 草稿并点开数据验证', '判断草稿 → 点开数据 → 用新数据作结论'],
       ['任务 3–4', '直接在卡片上帮同学调好“知点”设置', '找出困扰 → 调整设置 → 选个办法检验']
@@ -275,10 +288,12 @@
   function sensorChart(visual, data = {}) {
     const first = visual.kind === 'sensor_t7';
     const minutes = first ? [5, 6, 7, 8, 9] : [1, 2, 3, 4, 5];
-    const values = first ? [0, 5, 9, 10] : [10, 12, 15, 16];
+    const values = model.instrument.coRegulationSandbox
+      ? (first ? [0, 2, 4, 6, 8, 10] : [10, 12, 14, 16])
+      : (first ? [0, 5, 9, 10] : [10, 12, 15, 16]);
     const target = minutes[2];
     const x = minute => 64 + 132 * (minute - minutes[0]);
-    const y = value => 194 - 150 * (value - values[0]) / (values[3] - values[0]);
+    const y = value => 194 - 150 * (value - values[0]) / (values.at(-1) - values[0]);
     const middle = x(target);
     const svg = svgNode('svg', { role: 'img', viewBox: '0 0 640 240', class: 'reg-svg-chart', 'data-visual': visual.kind });
     const labels = [];
@@ -375,16 +390,33 @@
     return table;
   }
 
+  function companionCard({ speaker, modeBadge, text }, className) {
+    const card = el('aside', undefined, className);
+    const icon = el('span', 'AI', 'reg-companion-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const heading = el('div', undefined, 'reg-companion-heading');
+    heading.append(icon, el('strong', speaker));
+    if (modeBadge) heading.append(el('span', modeBadge, 'reg-ai-mode'));
+    card.append(heading, el('p', text, 'reg-companion-message'));
+    return card;
+  }
+
   function renderWorkbenchBehavior(task) {
     const { visual } = task;
     body.append(el('p', task.stageLabel, 'reg-stage-label'));
     if (model.phase === 'attempt') {
-      const callout = el('aside', undefined, 'reg-ai-draft');
-      callout.append(el('strong', task.aiDraft.speaker), el('p', task.aiDraft.text));
-      body.append(el('p', task.context), callout);
+      body.append(el('p', task.context));
+      if (task.aiIntervention) body.append(companionCard(task.aiIntervention, 'reg-ai-intervention'));
+      else if (task.aiDraft) {
+        const callout = el('aside', undefined, 'reg-ai-draft');
+        callout.append(el('strong', task.aiDraft.speaker), el('p', task.aiDraft.text));
+        body.append(callout);
+      }
     } else if (model.phase === 'support') body.append(el('p', task.invitation));
-    else if (model.phase === 'check') body.append(el('p', task.notice, 'reg-notice'));
-    else body.append(el('p', task.newEvidence, 'reg-notice'));
+    else if (model.phase === 'check') {
+      if (task.independentBanner) body.append(el('p', task.independentBanner, 'reg-independent-banner'));
+      body.append(el('p', task.notice, 'reg-notice'));
+    } else body.append(el('p', task.newEvidence, 'reg-notice'));
     body.append(visual.kind.startsWith('sensor') ? sensorChart(visual, task.chartData) : experimentTable(visual, task.tableRows, task.measured));
 
     if (model.phase === 'attempt') {
@@ -418,12 +450,31 @@
     } else if (model.phase === 'check') {
       choices(body, task.question.prompt, 'checkAnswer', task.question.options);
     } else {
-      choices(body, '选出最终结论', 'reflectionDecision', task.decisions);
+      if (task.previousCheck) {
+        const recap = el('p', undefined, 'reg-previous-check');
+        recap.append(el('strong', '你在第 3 步独立检验的判断：'), el('span', task.previousCheck.label));
+        body.append(recap);
+      }
+      if (task.aiFollowup) {
+        body.append(companionCard(task.aiFollowup, 'reg-ai-followup'));
+        choices(body, '选择结论和下次接受 AI 建议的条件', 'reflectionDecision', task.decisions, 'reg-reflect-decision');
+      } else choices(body, '选出最终结论', 'reflectionDecision', task.decisions);
       textarea(body, task.responsePrompt, 'reflectionReason', '一句话即可。');
     }
   }
 
-  function renderWorkbenchScenario(task) {
+  function renderCaseEpisode(task) {
+    if (task.causalEpisode?.length) {
+      const strip = el('ol', undefined, 'reg-causal-strip');
+      strip.setAttribute('aria-label', `${task.caseCard.student}的学习记录`);
+      for (const { step, badge, text } of task.causalEpisode) {
+        const card = el('li', undefined, 'reg-causal-card');
+        card.append(el('h3', `${step}. ${badge}`), el('p', text));
+        strip.append(card);
+      }
+      body.append(strip);
+      return;
+    }
     const card = el('section', undefined, 'reg-case-card');
     const details = el('dl');
     for (const [label, value] of [['学习表现', task.caseCard.goodAt], ['刚遇到的困扰', task.caseCard.trouble], ['同学原话', `“${task.caseCard.quote}”`]]) {
@@ -433,29 +484,96 @@
     }
     card.append(el('h3', `${task.caseCard.student} · 同学求助卡`), details);
     body.append(card);
+  }
+
+  function scenarioPreview(task) {
+    const section = el('section', undefined, 'reg-behavior-preview');
+    const counter = el('p', undefined, 'reg-behavior-counter');
+    counter.setAttribute('role', 'status');
+    const list = el('ul', undefined, 'reg-behavior-list');
+    section.append(el('h4', '设置如何改变知点的行为'), counter, list);
+
+    function describe(settings) {
+      const wrapped = Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, { value }]));
+      const summary = global.LearnerPreferences?.behaviorSummary?.(wrapped);
+      return summary ? Object.fromEntries(summary) : Object.fromEntries(Object.entries(settings).map(([key, value]) => [
+        key, task.behaviorByOption?.[key]?.[value]
+      ]));
+    }
+
+    const original = describe(task.currentSettings);
+    function sync(effectiveSettings) {
+      const behavior = describe(effectiveSettings);
+      const rows = [];
+      let changedCount = 0;
+      for (const { id, label, options } of task.dimensions) {
+        const value = effectiveSettings[id];
+        const current = task.currentSettings[id];
+        const changed = value !== current;
+        const row = el('li', undefined, changed ? 'reg-behavior-row is-changed' : 'reg-behavior-row');
+        row.dataset.dimension = id;
+        const heading = el('div', undefined, 'reg-behavior-label');
+        heading.append(el('strong', label));
+        if (changed) {
+          changedCount++;
+          heading.append(el('span', '本次调整', 'reg-behavior-tag'));
+          const name = setting => options.find(([optionValue]) => optionValue === setting)?.[1] || '';
+          row.append(heading, el('p', `原：${name(current)} · ${original[id]}`, 'reg-behavior-before'),
+            el('p', `→ ${name(value)} · ${behavior[id]}`, 'reg-behavior-after'));
+        } else row.append(heading, el('p', behavior[id]));
+        rows.push(row);
+      }
+      list.replaceChildren(...rows);
+      counter.textContent = changedCount ? `当前预览：已模拟 ${changedCount} 项调整后的知点行为` : '当前预览：与原设置一致';
+    }
+    return { section, sync };
+  }
+
+  function renderWorkbenchScenario(task) {
+    renderCaseEpisode(task);
     choices(scenarioSection(1, '找准问题原因'), task.evidencePrompt, 'evidenceChoice', task.evidenceOptions);
     const plan = scenarioSection(2, '直接帮他调整“知点”设置');
     const count = el('p', undefined, 'reg-setting-caption');
     count.setAttribute('aria-live', 'polite');
     const grid = el('div', undefined, 'reg-settings-grid reg-direct-settings');
+    const simulation = model.instrument.liveBehaviorPreview ? scenarioPreview(task) : null;
+    if (simulation) grid.classList.add('reg-scenario-grid');
     const alternatives = el('div', undefined, 'reg-plan-alternatives');
     const cards = [];
     function sync() {
-      count.textContent = `已修改 ${Object.keys(draft.configPlan || {}).length} / 2 项`;
-      for (const { dimension, current, box, select, badge, preview } of cards) {
-        const value = draft.configPlan?.[dimension.id] || '';
+      const changes = draft.choice === 'change' ? draft.configPlan : {};
+      count.textContent = `已修改 ${Object.keys(changes || {}).length} / 2 项`;
+      for (const { dimension, current, box, select, badge, preview, reset } of cards) {
+        const value = changes?.[dimension.id] || '';
         const option = dimension.options.find(([optionValue]) => optionValue === (value || current));
         select.value = value;
         box.classList.toggle('is-changed', Boolean(value));
-        badge.textContent = value ? `已改 → ${option[1]}` : '';
-        badge.hidden = !value;
-        preview.textContent = option?.[2]?.split('。')[0] || '';
+        if (badge) {
+          badge.textContent = value ? `已改 → ${option[1]}` : '';
+          badge.hidden = !value;
+        }
+        if (preview) preview.textContent = option?.[2]?.split('。')[0] || '';
+        if (reset) reset.hidden = !value;
       }
       for (const option of alternatives.children) option.setAttribute('aria-pressed', String(draft.choice === option.dataset.choice));
+      simulation?.sync({ ...task.currentSettings, ...changes });
+    }
+    function edit(dimension, value) {
+      const changes = { ...(draft.choice === 'change' ? draft.configPlan : {}) };
+      if (value) changes[dimension] = value;
+      else delete changes[dimension];
+      if (Object.keys(changes).length > 2) {
+        sync();
+        status.textContent = '最多修改两项设置。先恢复一项，再修改其他设置。';
+        return;
+      }
+      draft.choice = 'change';
+      changed('configPlan', changes);
+      sync();
     }
     for (const dimension of task.dimensions) {
       const current = task.currentSettings[dimension.id];
-      const box = el('label', undefined, 'reg-setting');
+      const box = el(simulation ? 'div' : 'label', undefined, 'reg-setting');
       const select = el('select');
       select.dataset.dimension = dimension.id;
       select.setAttribute('aria-label', dimension.label);
@@ -468,37 +586,39 @@
         option.value = value;
         select.append(option);
       }
-      const badge = el('small', undefined, 'reg-setting-badge');
-      const preview = el('small', undefined, 'reg-setting-preview');
-      preview.id = `reg-setting-effect-${dimension.id}`;
-      select.setAttribute('aria-describedby', preview.id);
-      box.append(el('strong', dimension.label), el('small', `当前：${dimension.options.find(([value]) => value === current)?.[1]}`), select, badge, preview);
+      const currentLabel = dimension.options.find(([value]) => value === current)?.[1];
+      box.append(el('strong', dimension.label), el('small', `${simulation ? '原设置' : '当前'}：${currentLabel}`), select);
+      let reset, preview, badge;
+      if (simulation) {
+        reset = button('恢复原设置', () => { edit(dimension.id, ''); select.focus(); }, 'reg-setting-reset');
+        reset.setAttribute('aria-label', `恢复${dimension.label}的原设置`);
+        box.append(reset);
+      } else {
+        badge = el('small', undefined, 'reg-setting-badge');
+        preview = el('small', undefined, 'reg-setting-preview');
+        preview.id = `reg-setting-effect-${dimension.id}`;
+        select.setAttribute('aria-describedby', preview.id);
+        box.append(badge, preview);
+      }
       grid.append(box);
-      cards.push({ dimension, current, box, select, badge, preview });
-      select.onchange = () => {
-        const changes = { ...draft.configPlan };
-        if (select.value) changes[dimension.id] = select.value;
-        else delete changes[dimension.id];
-        if (Object.keys(changes).length > 2) {
-          sync();
-          status.textContent = '最多修改两项设置。先恢复一项，再修改其他设置。';
-          return;
-        }
-        draft.choice = 'change';
-        changed('configPlan', changes);
-        sync();
-      };
+      cards.push({ dimension, current, box, select, badge, preview, reset });
+      select.onchange = () => edit(dimension.id, select.value);
     }
-    for (const [value, label] of [['keep', '不修改，保持他当前的全部设置'], ['more_info', '暂不修改，先了解更多情况']]) {
+    const plans = task.planChoices || [
+      { value: 'keep', label: '不修改，保持他当前的全部设置' }, { value: 'observe', label: '暂不修改，先了解更多情况' }
+    ];
+    for (const { value, label } of plans) {
       const option = button(label, () => {
+        const changes = value === 'change' && draft.choice === 'change' ? draft.configPlan : {};
         draft.choice = value;
-        changed('configPlan', {});
+        changed('configPlan', changes || {});
         sync();
       }, 'reg-secondary');
       option.dataset.choice = value;
       alternatives.append(option);
     }
-    plan.append(count, grid, alternatives);
+    if (simulation) plan.append(alternatives, count, grid, simulation.section);
+    else plan.append(count, grid, alternatives);
     sync();
     const verify = scenarioSection(3, '选好检验方式，并写一句话理由');
     choices(verify, task.verificationPrompt, 'verificationChoice', task.verificationOptions);
@@ -510,6 +630,7 @@
     if(!dialog){dialog=el('dialog');dialog.id='regulation-transfer-dialog';dialog.className='reg-transfer-window';document.body.append(dialog);dialog.oncancel=e=>{e.preventDefault();perform(async()=>{await persist();close();});};}
     const workbench = Boolean(model.instrument?.directScenarioGrid);
     dialog.classList.toggle('reg-workbench', workbench);
+    dialog.classList.toggle('reg-sandbox', Boolean(model.instrument?.coRegulationSandbox));
     const head=el('header',undefined,'reg-header'),title=el('div');
     const heading = el('h2', (workbench ? (model.task?.title || model.instrument.title) : null) || (model.task && (model.instrument.compactEvidence ? taskTitles[model.task.id] : model.task.title)) || '新情境中的判断与帮助设置');
     heading.id = 'regulation-transfer-title';
