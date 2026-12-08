@@ -12,7 +12,8 @@ const initSql = require('sql.js');
 const r38 = require('../lib/assessments/regulation-transfer-r38');
 const r48 = require('../lib/assessments/regulation-transfer-r48');
 const r49 = require('../lib/assessments/regulation-transfer-r49');
-const instrument = require('../lib/assessments/regulation-transfer-r50');
+const r50 = require('../lib/assessments/regulation-transfer-r50');
+const instrument = require('../lib/assessments/regulation-transfer-r51');
 const previous = require('../lib/assessments/regulation-transfer-r37');
 const core = require('../app/shared/core-learning-task');
 const optionOrder = require('../lib/assessment-option-order');
@@ -88,39 +89,56 @@ function scoreCases() {
 }
 
 function scoreR50() {
-  assert.deepEqual(instrument.taskOrder, r49.taskOrder);
+  assert.deepEqual(r50.taskOrder, r49.taskOrder);
   for (const [id, evidence, probes, alternatives] of [
     ['sensor', 'A', ['left', 'right'], [['hint'], ['outer']]],
     ['rule_evidence', 'D', ['near_right', 'four'], [['four'], ['left_near', 'three']]]
   ]) {
-    const support = instrument.publicTask(id, 'support');
+    const support = r50.publicTask(id, 'support');
     const codeList = ['A', 'B', 'C', 'D'];
     assert.equal(support.maxInspections, 2);
     assert.equal(support.actions.length, 4);
     assert.equal(r49.publicTask(id, 'support').maxInspections, undefined);
-    for (const phase of ['attempt', 'check']) assert.deepEqual(instrument.publicTask(id, phase).question.options.map(o => o.value), codeList);
-    assert.deepEqual(instrument.publicTask(id, 'reflect').decisions.map(o => o.value), codeList);
-    assert.equal(instrument.publicTask(id, 'support', { inspections: probes.slice(0, 1) }).closureBanner, undefined);
-    assert.ok(instrument.publicTask(id, 'support', { inspections: probes }).closureBanner);
-    assert.deepEqual(instrument.normalizeSubmission(id, {initialAnswer: 'D', checkAnswer: 'A', reflectionDecision: 'D'}), {initialAnswer: 'D', checkAnswer: 'A', reflectionDecision: 'D'});
-    assert.throws(() => instrument.normalizeSubmission(id, {initialAnswer: 'E'}), {status: 400});
+    for (const phase of ['attempt', 'check']) assert.deepEqual(r50.publicTask(id, phase).question.options.map(o => o.value), codeList);
+    assert.deepEqual(r50.publicTask(id, 'reflect').decisions.map(o => o.value), codeList);
+    assert.equal(r50.publicTask(id, 'support', { inspections: probes.slice(0, 1) }).closureBanner, undefined);
+    assert.ok(r50.publicTask(id, 'support', { inspections: probes }).closureBanner);
+    assert.deepEqual(r50.normalizeSubmission(id, {initialAnswer: 'D', checkAnswer: 'A', reflectionDecision: 'D'}), {initialAnswer: 'D', checkAnswer: 'A', reflectionDecision: 'D'});
+    assert.throws(() => r50.normalizeSubmission(id, {initialAnswer: 'E'}), {status: 400});
     const responses = { [id]: { initialReason: evidence, initialAnswer: 'B' } };
     for (const [inspections, score] of [[[], 0], [probes, 2], [alternatives[0], 1], [alternatives[1], 0]]) {
       const events = [{ taskId: id, type: 'initial_attempt_saved' }, { taskId: id, type: 'support_action_saved', inspections }];
-      assert.deepEqual(instrument.automaticEvidence({ responses, events }).behavior[id].scores, [2, score]);
+      assert.deepEqual(r50.automaticEvidence({ responses, events }).behavior[id].scores, [2, score]);
     }
   }
   for (const [id, zeroEvidence, zeroVerification] of [
     ['pause_case', 'hint_too_shallow', 'panel_dwell_time'], ['impasse_case', 'sidebar_attention_split', 'faster_click_rate']
   ]) {
-    const task = instrument.publicTask(id);
+    const task = r50.publicTask(id);
     assert.equal(task.evidenceOptions.length, 4);
     assert.equal(task.verificationOptions.length, 4);
     assert.equal(task.causalEpisode.length, 3);
-    assert.throws(() => instrument.normalizeSubmission(id, { evidenceChoice: 'chart_type' }), {status: 400});
+    assert.throws(() => r50.normalizeSubmission(id, { evidenceChoice: 'chart_type' }), {status: 400});
     const responses = { [id]: { ...scenarioAnswers[id], evidenceChoice: zeroEvidence, verificationChoice: zeroVerification } };
     const events = [{ taskId: id, type: 'scenario_saved' }];
-    assert.deepEqual(instrument.automaticEvidence({ responses, events }).scenarioBreakdown[id], [0, 2, 0]);
+    assert.deepEqual(r50.automaticEvidence({ responses, events }).scenarioBreakdown[id], [0, 2, 0]);
+  }
+}
+
+function verifyStructuredRationales() {
+  for (const [id, answer, choice, text] of [
+    ['sensor', { initialAnswer:'B', initialReason:'A', checkAnswer:'C', reflectionDecision:'B' }, 'reflectionReasonChoice', 'reflectionReason'],
+    ['rule_evidence', { initialAnswer:'B', initialReason:'D', checkAnswer:'D', reflectionDecision:'A' }, 'reflectionReasonChoice', 'reflectionReason'],
+    ...Object.entries(scenarioAnswers).map(([id, { reason, ...answer }]) => [id, answer, 'reasonChoice', 'reason'])
+  ]) {
+    const task = instrument.publicTask(id, choice === 'reasonChoice' ? 'attempt' : 'reflect');
+    const [preset] = task.reasonOptions;
+    assert.equal(task.reasonOptions.length, 4);
+    assert.equal(instrument.normalizeSubmission(id, { ...answer, [choice]: preset.value }, { complete:true })[text], preset.label);
+    assert.throws(() => instrument.normalizeSubmission(id, { ...answer, [choice]:'custom', [text]:'  ' }, { complete:true }), { status:400 });
+    for (const mode of [{}, { [choice]:preset.value }, { [choice]:'custom' }]) {
+      assert.equal(instrument.normalizeSubmission(id, { ...answer, ...mode, [text]:'  自填内容  ' }, { complete:true })[text], '自填内容');
+    }
   }
 }
 
@@ -128,7 +146,7 @@ async function historicalSessions() {
   const SQL = await initSql(), database = new SQL.Database();
   try {
     // The same database dispatches each session to the instrument the run originally received.
-    const runs = Object.fromEntries([r38, r48, r49, instrument].map(item => [item.version, { id: item.version, regulationVersion: item.version, mode: 'preview', arm: 'B' }]));
+    const runs = Object.fromEntries([r38, r48, r49, r50, instrument].map(item => [item.version, { id: item.version, regulationVersion: item.version, mode: 'preview', arm: 'B' }]));
     const store = require('../lib/regulation-transfer-session').createStore({
       db: { getDbSync: () => database, saveNow() {} },
       study: { get: id => runs[id] }, eligibility: () => ({ eligible: true })
@@ -146,7 +164,7 @@ async function historicalSessions() {
       for (const [initialReason, checkAnswer, correct, incorrect] of [['A', 'C', 'B', 'A'], ['D', 'D', 'A', 'B']]) {
         send('next', { initialAnswer: 'B', initialReason });
         send('next');
-        const sandbox = [r49.version, instrument.version].includes(version);
+        const sandbox = [r49.version, r50.version, instrument.version].includes(version);
         const answer = sandbox ? 'A' : checkAnswer;
         const label = session.task.question.options.find(option => option.value === answer).label;
         send('draft', { checkAnswer: answer });
@@ -323,11 +341,11 @@ async function regulationJourney(page, api, actor) {
   const go = name => clickAndSave(page, dialog, name);
   for (const [id, initial, evidence, independent, update] of [['sensor', 'B', 'A', 'C', 'B'], ['rule_evidence', 'B', 'D', 'D', 'A']]) {
     assert.equal((await state()).taskId, id);
-    if (id === 'sensor') await dialog.locator('[data-visual=composite_t2]').waitFor();
+    if (id === 'sensor') await dialog.locator('[data-visual=zoom_track_1]').waitFor();
     await selected('initialAnswer', initial);
     await selected('initialReason', evidence);
     await go('保存，继续下一步');
-    for (const key of id === 'sensor' ? ['left', 'right'] : ['near_right', 'four']) {
+    for (const key of id === 'sensor' ? ['left', 'right'] : ['four', 'five']) {
       await dialog.locator(`[data-inspection=${key}]`).click();
       await dialog.locator(`[data-inspection=${key}] .reg-inspected`).waitFor();
     }
@@ -335,7 +353,7 @@ async function regulationJourney(page, api, actor) {
     await selected('checkAnswer', independent);
     await go('保存，继续下一步');
     await selected('reflect-decision', update);
-    await dialog.locator('textarea').fill(id === 'sensor' ? '两侧分别趋向不同的数。' : '用新增的实测值比较两种预测。');
+    await selected('reflectionReasonChoice', id === 'sensor' ? 'two_sided_mismatch' : 'divergence_match');
     await go('保存，进入下一任务');
   }
   for (const id of ['pause_case', 'impasse_case']) {
@@ -349,10 +367,11 @@ async function regulationJourney(page, api, actor) {
     await api('study/regulation', { token, arm: actor.arm, status: 400, body: { action: 'next', runId, revision: session.revision, taskId: id, phase: session.phase, requestId: randomUUID(), answers: { ...response, verificationChoice: '' } } });
     await selected('evidenceChoice', response.evidenceChoice);
     for (const [key, value] of Object.entries(response.configPlan)) {
-      const dim = session.task.dimensions.find(item => item.id === key);
-      await dialog.getByLabel(dim.label, { exact: true }).selectOption(value);
+      const picker = dialog.locator(`.reg-setting-picker[data-dimension=${key}]`);
+      await picker.locator('summary').click();
+      await picker.locator(`button[data-value=${value}]`).click();
     }
-    await dialog.locator('textarea').fill(response.reason);
+    await selected('reasonChoice', id === 'pause_case' ? 'self_check_and_view' : 'repeated_needs_steps');
     await selected('verificationChoice', response.verificationChoice);
     await go('保存，进入下一任务');
   }
@@ -369,8 +388,8 @@ async function regulationJourney(page, api, actor) {
   assert.equal(packet.presentedOptionOrder['impasse_case:attempt'].verificationOptions.length, 4);
   assert.deepEqual(packet.presentedOptionOrder['impasse_case:attempt'].options, ['change', 'keep', 'observe']);
   const scores = { sensor:[0,0,2], rule_evidence:[0,0,2], pause_case:[2,1,1], impasse_case:[2,2,1] };
-  for (const rater of [`r50_a_${actor.arm}`, `r50_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
-  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r50_adjudicator', confirmed:true, scores } });
+  for (const rater of [`r51_a_${actor.arm}`, `r51_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
+  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r51_adjudicator', confirmed:true, scores } });
   assert.equal(final.behaviorScore, 12);
   assert.equal(final.scenarioScore, 9);
   assert.equal(final.automaticEvidence.scenarioAutoScore, 12);
@@ -447,6 +466,7 @@ async function browserJourney() {
     browser = await chromium.launch({ channel: 'chrome' });
     for (const [arm, mobile] of [['B',false],['B',true],['A',false],['C',true]]) {
       const actor = actors[arm], page = await learner(actor, mobile);
+      await page.setViewportSize(mobile ? { width:390, height:844 } : { width:1440, height:900 });
       await destination(page, 'review-mid');
       const modal = page.locator('.study-review-dialog[open]');
       await modal.waitFor();
@@ -454,6 +474,21 @@ async function browserJourney() {
       assert.doesNotMatch(JSON.stringify(review), new RegExp(forbidden));
       const anchors = modal.locator('.study-focus-anchors');
       assert.equal(await anchors.locator('[role=radio]').count(), 4);
+      assert.equal(await modal.getByRole('heading', { name: '① 本阶段体验诊断' }).count(), 1);
+      const decision = modal.locator('.study-decision-cards [role=radio]');
+      assert.equal(await decision.count(), arm === 'A' ? 0 : 2);
+      if (arm !== 'A') assert.equal(await modal.getByRole('heading', { name: '② 下一阶段知点设置安排' }).count(), 1);
+      for (const radios of [anchors.locator('[role=radio]'), ...(arm === 'A' ? [] : [decision])]) {
+        const index = (await radios.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-checked')))).indexOf('false');
+        const control = radios.nth(index);
+        assert.equal(await control.evaluate(node => getComputedStyle(node, '::before').content), '"○"');
+        await control.click();
+        assert.equal(await control.evaluate(node => getComputedStyle(node, '::before').content), '"●"');
+      }
+      if (process.env.CQ_R51_SCREENSHOTS) {
+        await anchors.scrollIntoViewIfNeeded();
+        await page.screenshot({ scale: 'css', path: path.join(process.env.CQ_R51_SCREENSHOTS, `review-${arm}-${mobile ? 'mobile' : 'desktop'}.png`) });
+      }
       assert.equal(await anchors.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length), mobile ? 1 : 2);
       assert.ok(await anchors.evaluate(node => [node, ...node.querySelectorAll('[role=radio]')].every(el => el.scrollWidth <= el.clientWidth + 1)));
       const card = modal.locator('.study-causal-story-card');
@@ -479,7 +514,7 @@ async function browserJourney() {
     }
     for (const [arm, mobile] of [['B',false], ['C',true]]) {
       const actor = actors[arm], page = await learner(actor, mobile);
-      console.log(`Checking r50 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
+      console.log(`Checking r51 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
       await destination(page, 'regulation');
       await regulationJourney(page, api, actor);
       await page.close();
@@ -498,11 +533,11 @@ async function browserJourney() {
         await item.locator('.item-body').waitFor();
       }
       const materials = await flow.locator('#section-regulation').innerText();
-      assert.match(materials, /直接弹出提示.*左右极限不等/s);
-      assert.match(materials, /小步后主动询问.*锁定结论/s);
-      assert.match(materials, /独立检验环节.*已自动安静收起/);
-      assert.match(materials, /新数据到齐.*方案丙.*方案丁.*实测输出/s);
-      assert.match(materials, /设置与学习记录.*当时设置.*知点实际介入.*后续结果与同学诉求/s);
+      assert.match(materials, /直接显示简短提示.*左右极限不等/s);
+      assert.match(materials, /做完一小步再提醒.*模型甲.*后续补测/s);
+      assert.match(materials, /独立检验.*已自动安静收起/);
+      assert.match(materials, /分叉点数据到齐.*方案丙.*方案丁.*实测输出/s);
+      assert.match(materials, /设置与学习记录.*当时六维设置.*三题过程记录.*独立检查与反馈/s);
       assert.match(materials, /原设置对应的知点行为/);
       assert.match(materials, /客观计分规则/);
       assert.equal(await flow.locator('#section-onboarding-sandbox details').count(), 3);
@@ -571,6 +606,6 @@ async function browserJourney() {
 
 (async () => {
   scoreCases();
-  scoreR50(); metricsFixture(); directProcessFixture(); await historicalSessions(); await browserJourney();
-  console.log('PASS Batch 4: B-only causal stories, r38/r48/r49 score compatibility, r50 learner/rater/export flow, process metrics, desktop and mobile');
+  scoreR50(); verifyStructuredRationales(); metricsFixture(); directProcessFixture(); await historicalSessions(); await browserJourney();
+  console.log('PASS Batch 4: B-only causal stories, r38/r48/r49/r50 score compatibility, r51 learner/rater/export flow, process metrics, desktop and mobile');
 })().catch(error => { console.error(error); process.exitCode = 1; });

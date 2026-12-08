@@ -371,10 +371,11 @@
     const stage=data.reflection.stage,slot='card-review:'+stage,form=formDraft(slot,{decision:null,reason:'',focusAnchor:data.reviewDraft?.focusAnchor||null});
     const area=el('section');area.className='study-card-review';const editable=Boolean(data.reflection.decisionRequired);
     area.append(el('h3',stage==='final'&&editable?'回顾完这两阶段学习，如果接下来继续学下一章，你会怎样安排知点？':data.pendingStage?'准备进入下一阶段':'完成这次学习回顾'));
+    const focusGroup=el('section');focusGroup.className='study-card-review-group';
     const focus=el('div');focus.className='study-focus-anchors';focus.setAttribute('role','radiogroup');
-    const focusHeading=el('h4','本阶段体验诊断：刚才这段学习里，哪种情况最贴近你的实际经历？');
+    const focusHeading=el('h4','① 本阶段体验诊断');
     focusHeading.id='study-focus-anchor-heading';focus.setAttribute('aria-labelledby',focusHeading.id);
-    focus.append(focusHeading);
+    focusGroup.append(focusHeading,el('p','选一条最贴近本阶段实际经历的描述。'),focus);
     const focusOptions=[
       ['matched_well','介入时机与讲解深浅合适，撤去帮助后也能独立答对'],
       ['too_early_or_crowded','提醒偏早或占画面，其实留点自查空间我自己能反应过来'],
@@ -389,18 +390,21 @@
       const chip=button(label,()=>{form.focusAnchor=value;focusRequired=false;syncFocus();tick();pulse();});
       chip.dataset.value=value;chip.setAttribute('role','radio');focus.append(chip);
     }
-    syncFocus();area.append(focus);
+    syncFocus();area.append(focusGroup);
     if(editable){
       if(stage==='final'&&!form.decision)form.decision='keep';
-      const cards=el('div');cards.className='study-decision-cards';cards.setAttribute('role','radiogroup');
+      const decisionGroup=el('section');decisionGroup.className='study-card-review-group';
+      const decisionHeading=el('h4',stage==='final'?'② 后续学习的知点设置安排':'② 下一阶段知点设置安排');
+      decisionHeading.id='study-decision-heading';
+      const cards=el('div');cards.className='study-decision-cards';cards.setAttribute('role','radiogroup');cards.setAttribute('aria-labelledby',decisionHeading.id);
       for(const [value,label] of (stage==='final'?[['keep','保持当前设置进入问卷'],['change','再调一下我理想的设置']]:[['keep','先保持当前设置，进入下一阶段'],['change','调整部分设置后再进入下一阶段']])){
         const b=button(label,()=>{form.decision=value;for(const x of cards.children){const selected=x.dataset.value===value;x.classList.toggle('is-selected',selected);x.setAttribute('aria-checked',String(selected));}});b.dataset.value=value;b.setAttribute('role','radio');b.classList.toggle('is-selected',form.decision===value);b.setAttribute('aria-checked',String(form.decision===value));cards.append(b);
       }
-      const note=el('input');note.placeholder='选填：记一句调整想法';note.maxLength=1000;note.value=form.reason||'';
+      const note=el('input');note.type='text';note.placeholder='选填：记一句调整想法';note.setAttribute('aria-label',note.placeholder);note.maxLength=1000;note.value=form.reason||'';
       const tags=el('div');tags.className='study-quick-tags';
       const sync=()=>{for(const b of tags.children){const active=note.value.split('；').includes(b.textContent);b.classList.toggle('is-active',active);b.setAttribute('aria-pressed',String(active));}};
       for(const text of ['目前节奏刚刚好','想让知点更早提醒我','希望减少打断','想要更细的步骤或例子','想换个帮助显示位置'])tags.append(button(text,()=>{const chosen=new Set(note.value.split('；').filter(Boolean));chosen.has(text)?chosen.delete(text):chosen.add(text);note.value=[...chosen].join('；');form.reason=note.value;sync();}));
-      note.oninput=()=>{form.reason=note.value;sync();};sync();area.append(cards,tags,note);
+      note.oninput=()=>{form.reason=note.value;sync();};sync();decisionGroup.append(decisionHeading,cards,tags,note);area.append(decisionGroup);
     }
     d.append(area);const timer=el('p');timer.className='study-review-timer';timer.setAttribute('role','status');
     const sessionId=crypto.randomUUID();let remaining=data.reviewWindow.remainingSeconds||0,last=Date.now(),disposed=false,beats=0,timingQueue=Promise.resolve();

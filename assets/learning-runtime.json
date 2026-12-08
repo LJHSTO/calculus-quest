@@ -1,6 +1,6 @@
 {
   "sourceLineEndings": "lf",
-  "version": "8972d2814377989191e1",
+  "version": "4e2c702a5e6e942e67e1",
   "indexSha256": "1373962422f8cb85a92455bee766e8a9a5e0471a4cf2dfc39b80651313ec80ba",
   "scripts": [
     {
@@ -291,12 +291,12 @@
     {
       "tag": "<script src=\"app/main/three-arm-study.js?v=r47\"></script>",
       "file": "app/main/three-arm-study.js",
-      "sha256": "c1d6da435af22d7b26d0ea223b7f95e97adaed2d21655f39d8b07c4c01d3bb44"
+      "sha256": "65b3732406d624546c5731e43efa978bbb519323a0ab1a08f2c4f246c03748df"
     },
     {
       "tag": "<script src=\"app/main/regulation-transfer.js?v=r47\"></script>",
       "file": "app/main/regulation-transfer.js",
-      "sha256": "6b73dfe205235e2e37f4c4373dd5d7d0b2e774c912c4ed4049ad0482d10006ec"
+      "sha256": "867fe7931519f58a066a965f8778abb5159619b94d370d25cad74508802cab99"
     },
     {
       "tag": "<script src=\"app/main/learner-setup.js?v=r47\"></script>",
@@ -385,7 +385,7 @@
       "file": "app/main/rehearsal.css"
     }
   ],
-  "styleVersion": "821df1f3d1b6488af177",
+  "styleVersion": "4764520d31bb241a2486",
   "styleSources": [
     {
       "file": "styles.css",
@@ -401,7 +401,7 @@
     },
     {
       "file": "app/main/learner-setup.css",
-      "sha256": "d238708b26c3086b893c53765d867c2bb809bef1c4041f1196440fafe5727af6"
+      "sha256": "95747535154e50686b63b82c09f5b8a12241f11be8d912a846daabc50c150331"
     },
     {
       "file": "app/main/first-session-budget.css",
@@ -409,7 +409,7 @@
     },
     {
       "file": "app/main/regulation-transfer.css",
-      "sha256": "704fa3bc664cc068f461e1c3cc227d04dd467443c90854d8a366b211a85234f1"
+      "sha256": "47e6f200e982b411fddcb94f923ae998dbd35ebb55376ab14e36dfa58992736b"
     },
     {
       "file": "app/main/learning-workspace.css",
