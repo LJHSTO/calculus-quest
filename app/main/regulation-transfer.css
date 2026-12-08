@@ -224,3 +224,24 @@
   .reg-sandbox .reg-chart-caption { font-size: .88rem; }
   .reg-transfer-window.reg-sandbox .reg-scenario-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.reg-quota-pill { display: inline-block; max-width: 100%; padding: 6px 12px; border-radius: 14px; background: #edf2fa; color: #354760; font-size: .87rem; font-weight: 650; overflow-wrap: anywhere; }
+.reg-inspection-buttons button:disabled { opacity: .55; cursor: default; }
+.reg-composite-chart { max-width: 740px; margin: 0 0 14px; }
+.reg-composite-panels, .reg-composite-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.reg-composite-panels .reg-svg-chart { width: 100%; }
+.reg-composite-rule { fill: none; stroke: #66758d; stroke-width: 2.5; stroke-linecap: round; }
+.reg-composite-panels .reg-chart-curve { stroke-linecap: round; }
+.reg-composite-panels .reg-chart-curve.is-warm { stroke-dasharray: 6 3; }
+.reg-composite-paths { margin-top: 8px; }
+.reg-composite-path { min-width: 0; padding: 5px 8px; border-radius: 7px; background: #eff3f9; font-size: .83rem; color: #374761; overflow-wrap: anywhere; }
+.reg-composite-path.is-cool { background: #e8f5f1; color: #12665f; }
+.reg-composite-path.is-warm { background: #fcf1e7; color: #914710; }
+.reg-model-formulas { display: grid; gap: 5px; max-width: 740px; margin: 0 0 10px; padding: 9px 12px; border: 1px solid #dbe3ee; border-radius: 10px; background: #f9fbfe; }
+.reg-model-formulas > div { display: grid; grid-template-columns: minmax(10em, 1fr) minmax(0, 2.5fr); gap: 4px 10px; }
+.reg-model-formulas dt { color: #354760; font-weight: 650; }
+.reg-model-formulas dd { margin: 0; overflow-wrap: anywhere; }
+.reg-model-workbench .reg-live-table thead th:nth-child(2) { width: 50%; }
+@media (max-width: 600px) {
+  .reg-composite-panels, .reg-model-formulas > div { grid-template-columns: minmax(0, 1fr); }
+}

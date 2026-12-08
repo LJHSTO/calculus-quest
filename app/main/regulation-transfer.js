@@ -390,6 +390,115 @@
     return table;
   }
 
+  function compositeChart(visual) {
+    const first = visual.kind === 'composite_t2';
+    const revealed = {
+      left: first ? visual.revealLeft : true,
+      right: first ? visual.revealRight : visual.rightLoaded
+    };
+    const figure = el('figure', undefined, 'reg-composite-chart');
+    figure.dataset.visual = visual.kind;
+    const innerTitle = first ? '内层 F(t) = 4 − |t − 2|' : '内层 F₂(t)';
+    const grid = el('div', undefined, 'reg-composite-panels');
+    const makePanel = (title, xlabel, ylabel, yTicks, domain) => {
+      const svg = svgNode('svg', { role: 'img', viewBox: '0 0 320 185', class: 'reg-svg-chart', 'aria-label': title });
+      const x = value => 45 + (value - domain[0]) * (237 / (domain[2] - domain[0]));
+      const y = value => 143 - (value - yTicks[0]) * (100 / (yTicks.at(-1) - yTicks[0]));
+      const line = (x1, y1, x2, y2, cls) => svg.append(svgNode('line', { x1, y1, x2, y2, class: cls }));
+      const text = (atX, atY, label, anchor = 'middle') => svg.append(svgNode('text', {
+        x: atX, y: atY, 'text-anchor': anchor, class: 'reg-chart-tick'
+      }, label));
+      text(16, 22, title, 'start');
+      text(28, 39, ylabel);
+      for (const value of yTicks) {
+        line(45, y(value), 282, y(value), 'reg-chart-gridline');
+        text(35, y(value) + 5, value, 'end');
+      }
+      line(45, 43, 45, 143, 'reg-chart-axis');
+      line(45, 143, 282, 143, 'reg-chart-axis');
+      line(x(domain[1]), 37, x(domain[1]), 143, 'reg-chart-reference');
+      for (const value of domain) text(x(value), 163, value);
+      text(303, 163, xlabel);
+      const segment = (points, className, data = {}) => svg.append(svgNode('polyline', {
+        points: points.map(([a, b]) => `${x(a)},${y(b)}`).join(' '), class: className, ...data
+      }));
+      const point = (a, b, cls) => svg.append(svgNode('circle', { cx: x(a), cy: y(b), r: 5, class: cls }));
+      grid.append(svg);
+      return { segment, point };
+    };
+    const inner = makePanel(innerTitle, 't', 'u', [3, 4, 5], [1, 2, 3]);
+    const outer = makePanel('外层 G(u)', 'u', 'P', [7, 9, 14, 17], [3, 4, 5]);
+    const left = [[1, 3], [2, 4]];
+    const right = [[3, first ? 3 : 5], [2, 4]];
+    inner.segment(left, 'reg-composite-rule');
+    if (first || revealed.right) inner.segment(right, 'reg-composite-rule');
+    outer.segment([[3, 7], [4, 9]], 'reg-composite-rule');
+    outer.segment([[4, 14], [5, 17]], 'reg-composite-rule');
+    outer.point(4, 14, 'reg-chart-open is-warm');
+
+    const caption = el('figcaption', undefined, 'reg-composite-paths');
+    for (const [side, name, points] of [['left', 't → 2⁻', left], ['right', 't → 2⁺', right]]) {
+      const entry = el('span', undefined, 'reg-composite-path');
+      const warm = side === 'right';
+      const cls = warm ? 'is-warm' : 'is-cool';
+      if (revealed[side]) {
+        const high = warm && !first;
+        inner.segment(points, `reg-chart-curve ${cls}`, { 'data-curve': side });
+        const offset = first && warm ? 0.55 : 0.9;
+        outer.segment(high ? [[4 + offset, 14 + 3 * offset], [4.03, 14.09]] : [[4 - offset, 9 - 2 * offset], [3.97, 8.94]],
+          `reg-chart-curve ${cls}`);
+        entry.textContent = `${name}：${high ? 'u > 4，P → 14' : 'u < 4，P → 9'}`;
+        entry.classList.add(cls);
+      } else {
+        entry.dataset.mask = side;
+        entry.textContent = `${name}：${first ? '待核查复合路径' : '右侧规则尚未载入'}`;
+      }
+      caption.append(entry);
+    }
+    inner.point(2, 4, 'reg-chart-point');
+    outer.point(4, 9, 'reg-chart-point');
+    figure.append(grid, caption);
+    return figure;
+  }
+
+  function modelTable(task) {
+    const first = task.visual.kind === 'table_models_abc';
+    const panel = el('section', undefined, 'reg-model-workbench');
+    const formulas = el('dl', undefined, 'reg-model-formulas');
+    for (const [name, formula] of task.formulas) {
+      const row = el('div');
+      row.append(el('dt', name), el('dd', formula));
+      formulas.append(row);
+    }
+    const table = el('table', undefined, 'reg-evidence-table reg-live-table');
+    table.dataset.visual = task.visual.kind;
+    const head = el('thead'), headers = el('tr');
+    for (const label of ['输入 x', '实测输出']) {
+      const cell = el('th', label);
+      cell.scope = 'col';
+      headers.append(cell);
+    }
+    head.append(headers);
+    const content = el('tbody');
+    for (const [input, measured] of task.tableRows) {
+      const row = el('tr');
+      row.dataset.input = input;
+      const label = el('th', `x = ${input.toFixed(1)}`);
+      label.scope = 'row';
+      const output = el('td');
+      output.dataset.measurement = '';
+      const newlyMeasured = measured !== null && (first ? ![1, 2].includes(input) : input === 2.1);
+      if (measured !== null) output.append(el('strong', measured));
+      else output.append(el('span', first ? '待选测' : '测量中…', 'reg-data-badge is-waiting'));
+      if (newlyMeasured) row.classList.add('is-new');
+      row.append(label, output);
+      content.append(row);
+    }
+    table.append(head, content);
+    panel.append(formulas, table);
+    return panel;
+  }
+
   function companionCard({ speaker, modeBadge, text }, className) {
     const card = el('aside', undefined, className);
     const icon = el('span', 'AI', 'reg-companion-icon');
@@ -417,13 +526,23 @@
       if (task.independentBanner) body.append(el('p', task.independentBanner, 'reg-independent-banner'));
       body.append(el('p', task.notice, 'reg-notice'));
     } else body.append(el('p', task.newEvidence, 'reg-notice'));
-    body.append(visual.kind.startsWith('sensor') ? sensorChart(visual, task.chartData) : experimentTable(visual, task.tableRows, task.measured));
+    if (['composite_t2', 'composite_v2'].includes(visual.kind)) body.append(compositeChart(visual));
+    else if (['table_models_abc', 'table_models_cd'].includes(visual.kind)) body.append(modelTable(task));
+    else if (visual.kind.startsWith('sensor')) body.append(sensorChart(visual, task.chartData));
+    else body.append(experimentTable(visual, task.tableRows, task.measured));
 
     if (model.phase === 'attempt') {
       choices(body, task.question.prompt, 'initialAnswer', task.question.options);
       choices(body, task.evidencePrompt, 'initialReason', task.evidence);
     } else if (model.phase === 'support') {
       const controls = el('section', undefined, 'reg-inspection-buttons');
+      const inspected = draft.inspections || [];
+      const limited = Number.isInteger(task.maxInspections);
+      if (limited) {
+        const quota = el('p', `核验配额：已用 ${inspected.length} / ${task.maxInspections} 项（请优先调取最能检验 AI 前提的关键证据）`, 'reg-quota-pill');
+        quota.setAttribute('role', 'status');
+        body.append(quota);
+      }
       for (const { value, label } of task.actions) {
         const control = button(label, async () => {
           const scroll = body.scrollTop;
@@ -433,7 +552,8 @@
           body.querySelector(`[data-inspection="${value}"]`)?.focus({ preventScroll: true });
         }, 'reg-secondary');
         control.dataset.inspection = value;
-        if (draft.inspections?.includes(value)) control.append(el('span', '✓ 已查看', 'reg-inspected'));
+        if (inspected.includes(value)) control.append(el('span', '✓ 已查看', 'reg-inspected'));
+        else if (limited && inspected.length >= task.maxInspections) control.disabled = true;
         controls.append(control);
       }
       body.append(controls);

@@ -368,9 +368,28 @@
     actions.prepend(timer,status,save);
   }
   function cardReview(d,actions,data,stop,setTimer){
-    const stage=data.reflection.stage,slot='card-review:'+stage,form=formDraft(slot,{decision:null,reason:''});
+    const stage=data.reflection.stage,slot='card-review:'+stage,form=formDraft(slot,{decision:null,reason:'',focusAnchor:data.reviewDraft?.focusAnchor||null});
     const area=el('section');area.className='study-card-review';const editable=Boolean(data.reflection.decisionRequired);
     area.append(el('h3',stage==='final'&&editable?'回顾完这两阶段学习，如果接下来继续学下一章，你会怎样安排知点？':data.pendingStage?'准备进入下一阶段':'完成这次学习回顾'));
+    const focus=el('div');focus.className='study-focus-anchors';focus.setAttribute('role','radiogroup');
+    const focusHeading=el('h4','本阶段体验诊断：刚才这段学习里，哪种情况最贴近你的实际经历？');
+    focusHeading.id='study-focus-anchor-heading';focus.setAttribute('aria-labelledby',focusHeading.id);
+    focus.append(focusHeading);
+    const focusOptions=[
+      ['matched_well','介入时机与讲解深浅合适，撤去帮助后也能独立答对'],
+      ['too_early_or_crowded','提醒偏早或占画面，其实留点自查空间我自己能反应过来'],
+      ['too_late_or_shallow','卡住时提醒偏晚，或单轮简短线索还不足以帮我顺透难点'],
+      ['mostly_independent','本阶段主要靠自己独立完成，较少需要知点介入']
+    ];
+    const syncFocus=()=>{for(const chip of focus.querySelectorAll('[role=radio]')){
+      const selected=chip.dataset.value===form.focusAnchor;
+      chip.classList.toggle('is-selected',selected);chip.setAttribute('aria-checked',String(selected));
+    }};
+    for(const [value,label] of focusOptions){
+      const chip=button(label,()=>{form.focusAnchor=value;focusRequired=false;syncFocus();tick();pulse();});
+      chip.dataset.value=value;chip.setAttribute('role','radio');focus.append(chip);
+    }
+    syncFocus();area.append(focus);
     if(editable){
       if(stage==='final'&&!form.decision)form.decision='keep';
       const cards=el('div');cards.className='study-decision-cards';cards.setAttribute('role','radiogroup');
@@ -385,21 +404,22 @@
     }
     d.append(area);const timer=el('p');timer.className='study-review-timer';timer.setAttribute('role','status');
     const sessionId=crypto.randomUUID();let remaining=data.reviewWindow.remainingSeconds||0,last=Date.now(),disposed=false,beats=0,timingQueue=Promise.resolve();
-    let confirmedReady=remaining===0||data.reviewWindow.secondsUntilCutoff===0,saving=false;
+    let confirmedReady=remaining===0||data.reviewWindow.secondsUntilCutoff===0,saving=false,focusRequired=false;
     const save=button(data.pendingStage?'确认并继续下一阶段':'完成回顾并进入问卷',async()=>{
+      if(!form.focusAnchor){focusRequired=true;tick();return;}
       if(editable&&!form.decision){timer.textContent='请选择保持或调整设置。';return;}
       if(saving||!confirmedReady)return;
       saving=true;save.disabled=true;
-      try{await timingQueue;setRun(await request('review',{stage,decision:form.decision,reason:form.reason}));clearDraft(slot);dispose(false);stop();d.close();
+      try{await timingQueue;setRun(await request('review',{stage,decision:form.decision,reason:form.reason,focusAnchor:form.focusAnchor}));clearDraft(slot);dispose(false);stop();d.close();
         if(run.pendingConfiguration||(data.pendingStage&&form.decision==='change')){pendingUnit=pendingUnit||data.pendingStage?.next||null;await global.LearnerSetup.open();}
         else if(data.finalReview||stage==='final')await openSurvey('final');
         else {const target=pendingUnit||data.pendingStage?.next;pendingUnit=null;if(target&&typeof selectUnit==='function')selectUnit(target);}
       }catch(error){saving=false;save.disabled=!confirmedReady;timer.textContent=error.message;}
     });
-    const tick=()=>{const now=Date.now();if(!document.hidden&&d.open)remaining=Math.max(0,remaining-(now-last)/1000);last=now;timer.textContent=confirmedReady?'可以继续。':remaining>0?`请继续阅读，还需 ${Math.ceil(remaining)} 秒。`:'正在确认阅读时间…';save.disabled=saving||!confirmedReady;};
+    const tick=()=>{const now=Date.now();if(!document.hidden&&d.open)remaining=Math.max(0,remaining-(now-last)/1000);last=now;timer.textContent=confirmedReady?(focusRequired?'请先点选一条最贴近本阶段经历的诊断小结。':'可以继续。'):remaining>0?`请继续阅读，还需 ${Math.ceil(remaining)} 秒。`:'正在确认阅读时间…';save.disabled=saving||!confirmedReady;};
     const pulse=(visible=!document.hidden&&d.open)=>{
       if(disposed||saving)return timingQueue;
-      const draft={answers:{},decision:form.decision,reason:form.reason};
+      const draft={answers:{},decision:form.decision,reason:form.reason,focusAnchor:form.focusAnchor};
       timingQueue=timingQueue.then(async()=>{
         try{const w=await request('review-pulse',{stage,sessionId,visible,draft});if(!disposed){remaining=w.remainingSeconds;confirmedReady=remaining===0||w.secondsUntilCutoff===0;last=Date.now();tick();}}
         catch(error){if(!disposed)timer.textContent=error.message;}
@@ -703,7 +723,7 @@
       result.append(verdict);
       const later=global.ReviewEvidence.nextFormative(round,data,point?.first||[]);
       if(later)result.append(el('p','随后提交的知识点检测 · '+(later.correct===true?'答对':later.correct===false?'答错':'待评分')));
-      const takeaway=el('p','💡 给下一阶段的参考：'+(round.check==='correct'?'这次提示后，你独立完成了检查，可以继续用这个节奏试一试。':round.check==='incorrect'||later?.correct===false?'下次可以请知点多拆一步，再用一道小题确认。':'需要帮助时，继续按自己的节奏提问。'));takeaway.className='study-episode-takeaway';pane.append(journey);if(!storyEnabled)pane.append(takeaway);
+      const takeaway=el('p','下次遇到类似情境，对照当时的设置、介入过程与后续独立表现，这套帮助方式需要保留还是微调？');takeaway.className='study-episode-takeaway';pane.append(journey);if(!storyEnabled)pane.append(takeaway);
       if(config){
         const saved=el('details');saved.className='help-saved-config';saved.append(el('summary',(calibrationLabels[config.windowKind]||'当时的设置')+' · 查看六项设置 · '+reviewTime(config.at)),configurationList(config));pane.append(saved);
       }else pane.append(el('p','这轮帮助未找到对应的设置记录。'));

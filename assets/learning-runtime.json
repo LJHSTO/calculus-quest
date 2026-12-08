@@ -1,6 +1,6 @@
 {
   "sourceLineEndings": "lf",
-  "version": "60134f256e889d6e22da",
+  "version": "8972d2814377989191e1",
   "indexSha256": "1373962422f8cb85a92455bee766e8a9a5e0471a4cf2dfc39b80651313ec80ba",
   "scripts": [
     {
@@ -286,17 +286,17 @@
     {
       "tag": "<script src=\"app/shared/review-evidence.js?v=20261206-batch5\"></script>",
       "file": "app/shared/review-evidence.js",
-      "sha256": "7d483057cbe0e2d8688498e98a190bbed39152e613fe041a98a95e5a8e52905a"
+      "sha256": "de32b803faa014367a894595579ba1937f85e178d5d8d3921473c7442ef15ccf"
     },
     {
       "tag": "<script src=\"app/main/three-arm-study.js?v=r47\"></script>",
       "file": "app/main/three-arm-study.js",
-      "sha256": "a4970fdf8927be1ac58a0e690428ecf9b872e2f769f7c032b1f599c1739b1576"
+      "sha256": "c1d6da435af22d7b26d0ea223b7f95e97adaed2d21655f39d8b07c4c01d3bb44"
     },
     {
       "tag": "<script src=\"app/main/regulation-transfer.js?v=r47\"></script>",
       "file": "app/main/regulation-transfer.js",
-      "sha256": "91e6be1fc472c612f86c471b665d8306b0b5c086bc06fc267ee354626d0e6f0b"
+      "sha256": "6b73dfe205235e2e37f4c4373dd5d7d0b2e774c912c4ed4049ad0482d10006ec"
     },
     {
       "tag": "<script src=\"app/main/learner-setup.js?v=r47\"></script>",
@@ -385,7 +385,7 @@
       "file": "app/main/rehearsal.css"
     }
   ],
-  "styleVersion": "c33ccb69baf7b8820e2d",
+  "styleVersion": "821df1f3d1b6488af177",
   "styleSources": [
     {
       "file": "styles.css",
@@ -401,7 +401,7 @@
     },
     {
       "file": "app/main/learner-setup.css",
-      "sha256": "4e084562dbd0a6e853ee15128e297ae99615d9b3b3d69271b07993f02a053aa5"
+      "sha256": "d238708b26c3086b893c53765d867c2bb809bef1c4041f1196440fafe5727af6"
     },
     {
       "file": "app/main/first-session-budget.css",
@@ -409,7 +409,7 @@
     },
     {
       "file": "app/main/regulation-transfer.css",
-      "sha256": "73dadd07b544d26eeb9007991e29e342d7e35a3473f12cdcfc85c6c622583e82"
+      "sha256": "704fa3bc664cc068f461e1c3cc227d04dd467443c90854d8a366b211a85234f1"
     },
     {
       "file": "app/main/learning-workspace.css",

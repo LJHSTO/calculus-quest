@@ -111,8 +111,16 @@ async function review(page,arm,final){
   if(await options.count()&&(!final||arm==='C'))await options.nth(arm==='C'?1:0).click();
   if(final)assert.equal(await d.locator(arm==='B'?'tr[data-knowledge-point]':'.study-unlinked-grid .study-result-row').count(),6);
   const save=button(d,final?'完成回顾并进入问卷':'确认并继续下一阶段');assert.equal(await save.isEnabled(),false,'reading period is enforced');
+  const anchors=d.locator('.study-focus-anchors [role=radio]');assert.equal(await anchors.count(),4);
+  await save.click({timeout:85000});
+  assert.match(await d.locator('.study-review-timer').innerText(),/请先点选一条/);
+  const focusAnchor=arm==='B'?'matched_well':'mostly_independent';
+  const chosen=d.locator(`.study-focus-anchors [data-value=${focusAnchor}]`);
+  const draftReceipt=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/review-pulse')&&r.request().postDataJSON()?.draft?.focusAnchor===focusAnchor);
+  await chosen.click();assert.equal(await chosen.getAttribute('aria-checked'),'true');assert.equal((await draftReceipt).status(),200);
   const receipt=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/review'),{timeout:90000});
-  await save.click({timeout:85000});assert.equal((await receipt).status(),200);
+  await save.click({timeout:85000});
+  const submitted=await receipt;assert.equal(submitted.status(),200);assert.equal(submitted.request().postDataJSON().focusAnchor,focusAnchor);
   if(arm==='C'){const settings=page.locator('#learner-setup[open]');await settings.waitFor();await button(settings,'先使用全部默认设置').click();await button(settings,final?'保存并进入问卷':'保存修改并返回学习').click();await settings.waitFor({state:'hidden'});}
 }
 async function main(){
@@ -207,6 +215,10 @@ async function main(){
       }
       step='后测';await quiz(page,'V14-C1-post',bank.questions('post',pre.run.assessmentOrder[1]));await primary(page).click();step='最终回顾';await review(page,arm,true);
       step='结束问卷';const final=await api('/api/study/survey?stage=final',null,token);await survey(page,final.items.length);const result=await api('/api/study/state',null,token);assert.ok(result.run.finalSurveyAt);assert.ok(result.run.finalReviewAt);
+      const exported=await api('/api/admin/three-arm/export?mode=preview',null,admin);
+      const savedReviews=exported.records.filter(row=>row.run_id===result.run.id&&['review','final_review'].includes(row.kind));
+      assert.deepEqual(savedReviews.map(row=>row.slot).sort(),['S1','final']);
+      assert(savedReviews.every(row=>row.document.focusAnchor===(arm==='B'?'matched_well':'mostly_independent')));
       await Promise.all(gateReceipts);for(const m of consoleErrors){if(m.text.startsWith('Failed to load resource:')&&m.url&&expectedPaths.has(new URL(m.url).pathname))continue;errors.push(m.text);}
       assert.deepEqual(errors,[]);console.log('PASS '+arm+' 入组、前测、配置门禁、6课原版互动、6次形成测、S1/S2、两次回顾、后测和 '+final.items.length+' 项结束问卷');
     }catch(e){throw new Error(arm+' '+step+' '+e.message.split('Call log:')[0]+' 当前界面 '+JSON.stringify(await page.evaluate(()=>({unit:typeof currentUnitId==='string'?currentUnitId:'',controls:[...document.querySelectorAll('dialog[open] button,#learning-action-dock button,.quiz-nav-buttons button')].filter(n=>n.getClientRects().length).map(n=>n.innerText).slice(-16),heading:document.querySelector('dialog[open] h2')?.textContent,help:window.KnowledgeAssistant?.designSpaceSnapshot().supportCycle?.status,warning:document.querySelector('.task-navigation-warning')?.textContent})).catch(()=>null)));}finally{await context.close();}

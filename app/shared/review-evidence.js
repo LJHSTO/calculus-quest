@@ -71,8 +71,7 @@
   const later=nextFormative(round,data,firstAttempts);
   const outcome={correct:'随后你独立答对了检查小题',incorrect:'随后你做了独立检查，结果仍待核对',skipped:'随后你选择暂缓独立检查'}[round.check]||
    (later?.correct===true?'随后你答对了这节课的一道新检测题':later?.correct===false?'随后的一道新检测题仍需核对':'这次帮助之后暂无独立作答记录');
-  const dimension=round.check==='incorrect'||later?.correct===false?'讲解深浅':round.initiator==='learner'?'后续方式':'提醒灵敏度';
-  return [start,middle,`${outcome}——下次遇到类似卡点，你想保留这套节奏，还是试着调整「${dimension}」？`];
+  return [start,middle,`${outcome}。下次遇到类似情境，对照当时的设置、介入过程与后续独立表现，这套帮助方式需要保留还是微调？`];
  }
  function pointResults(data,pointIds,questionsByPoint={}){
   const all=rounds(data);

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{chromium}=require('playwright-core'),instruments=require('../lib/assessments/functions-limits-registry');
-const out=path.resolve(__dirname,'../output/综合课程-r10-20261106/直接提示平台验收'),base=(process.argv.slice(2).find(arg=>/^https?:\/\//.test(arg))||process.env.STUDENT_UX_BASE_URL||'http://127.0.0.1:53535').replace(/\/$/,''),expiryOnly=process.argv.includes('--expiry-only');fs.mkdirSync(out,{recursive:true});
+const out=process.env.SUPPORT_DIRECT_TEST_OUTPUT||path.resolve(__dirname,'../output/综合课程-r10-20261106/直接提示平台验收'),base=(process.argv.slice(2).find(arg=>/^https?:\/\//.test(arg))||process.env.STUDENT_UX_BASE_URL||'http://127.0.0.1:53535').replace(/\/$/,''),expiryOnly=process.argv.includes('--expiry-only');fs.mkdirSync(out,{recursive:true});
 async function main(scenario,foreignOffer){
  const startedAt=Date.now();
  const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||undefined,channel:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?undefined:(process.env.PLAYWRIGHT_CHROMIUM_CHANNEL||'chrome'),headless:true});
@@ -161,7 +161,8 @@ async function main(scenario,foreignOffer){
   if(scenario==='check'){
     await page.getByRole('button',{name:'用一道题独立检验',exact:true}).click();await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().check);assert.equal((await raw(offer)).status,409);assert.equal(await resultPanel.isVisible(),false);checks.push('进入独立检查后，演示隐藏且服务器拒绝旧操作');
     const check=(await snapshot()).check;
-    const adapter=require('../lib/assessment-option-order').enabled(run)
+    const adapter=check.id.endsWith('-r50') ? require('../lib/proactive-policy/adapters/functions-limits-r50')
+      : require('../lib/assessment-option-order').enabled(run)
       ? require('../lib/proactive-policy/adapters/functions-limits-r37')
       : require('../lib/proactive-policy/adapters/functions-limits-r10');
     const answer=check.options.find(o=>adapter.gradeVerificationCheck({knowledgePointId:offer.unitId,supportLevel:check.supportLevel||offer.supportLevel,checkId:check.id,response:o.value})?.correct);

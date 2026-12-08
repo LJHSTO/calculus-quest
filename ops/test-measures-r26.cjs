@@ -6,13 +6,20 @@ const latest=registry.current();
 const r26=registry.forVersion('three-arm-measures-functions-r26-20261116');
 const r41=registry.forVersion('three-arm-measures-functions-r41');
 const r42=registry.forVersion('three-arm-measures-functions-r42-20261129');
+const r45=registry.forVersion('three-arm-measures-functions-r45');
 assert.equal(legacy.version,'three-arm-measures-functions-r19-20261114');
 assert.equal(legacy.surveys.filter(q=>q.id.startsWith('scenario_')).length,2);
 assert.equal(legacy.surveys.find(q=>q.id==='pa_verify_habit').allowNotApplicable,undefined);
 assert.equal(r26.surveys.length,50);assert.equal(r26.pilotOnlySurveys.length,2);
 assert.equal(r26.onboardingChecks.length,2);
 assert.match(r26.onboardingChecks.find(q=>q.id==='operation_help_entry').text,/怎样找到知点/,'r26 wording remains frozen');
-assert.equal(latest.version,'three-arm-measures-functions-r45');
+assert.equal(latest.version,'three-arm-measures-functions-r50');
+assert.deepEqual(latest.surveys,r45.surveys);
+for(const item of latest.onboardingChecks){
+  const previous=r45.onboardingChecks.find(q=>q.id===item.id);
+  assert.equal(item.correctValue,previous.correctValue);
+  for(const option of item.options.filter(o=>o.value!==item.correctValue))assert.notEqual(option.label,previous.options.find(o=>o.value===option.value).label);
+}
 for(const code of ['B10','B11','B12']){
   assert.equal(latest.surveys.find(q=>q.code===code).allowNotApplicable,undefined);
   assert.equal(registry.forVersion('three-arm-measures-functions-r43-20261129').surveys.find(q=>q.code===code).notApplicableValue,'unknown');

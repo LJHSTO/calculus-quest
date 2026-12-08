@@ -21,7 +21,7 @@ async function main(){
     const SQL=await require('sql.js')(),db=new SQL.Database(fs.readFileSync(dbPath));
     const historical=require('../lib/assessments/regulation-transfer-r37');
     const r48=require('../lib/assessments/regulation-transfer-r48');
-    const instrument=require('../lib/assessments/regulation-transfer-r49');assert.equal(p.regulationVersion,instrument.version);
+    const instrument=require('../lib/assessments/regulation-transfer-r50');assert.equal(p.regulationVersion,instrument.version);
     const date=new Date().toISOString(),old={...p,id:'synthetic-historic-protocol',fingerprint:'f'.repeat(64),regulationVersion:historical.version};
     const oldR48={...p,id:'synthetic-r48-protocol',fingerprint:'e'.repeat(64),regulationVersion:r48.version};
     for(const protocol of [old,oldR48])db.run('INSERT INTO three_arm_protocols VALUES(?,?)',[protocol.id,JSON.stringify(protocol)]);
@@ -39,7 +39,14 @@ async function main(){
     const scenarioEvents=['pause_case','impasse_case'].map(taskId=>({taskId,type:'scenario_saved',at:date}));
     for(const [key, regulationVersion] of [['main', instrument.version], ['oldR48', r48.version]]) {
       const runId=ids[key];
-      db.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[runId,JSON.stringify({runId,status:'submitted',instrumentVersion:regulationVersion,responses,events:[...events,...scenarioEvents],receipts:[],presentedOptionOrder:{}})]);
+      const record = structuredClone(responses), log = structuredClone(events);
+      if (key === 'main') {
+        record.sensor.reflectionReason = '左侧 u < 4 时趋近 9，右侧 u > 4 时趋近 14。';
+        record.rule_evidence.reflectionReason = '11.38 与丁的 11.40 相差 0.02，与丙的 7.41 相差 3.97。';
+        record.rule_evidence.inspections = ['near_right','four'];
+        log.find(event => event.taskId === 'rule_evidence' && event.type === 'support_action_saved').inspections = record.rule_evidence.inspections;
+      }
+      db.run('INSERT INTO regulation_transfer_sessions VALUES(?,?)',[runId,JSON.stringify({runId,status:'submitted',instrumentVersion:regulationVersion,responses:record,events:[...log,...scenarioEvents],receipts:[],presentedOptionOrder:{}})]);
     }
     const {impasse_case, ...olderResponses}=responses;
     const {evidenceChoice, verificationChoice, ...olderPause}=olderResponses.pause_case;
@@ -86,7 +93,7 @@ async function main(){
     const regA=look(queueA,'regulation'),regB=look(queueB,'regulation');const ra=await expect('three-arm-rater/packet?case='+regA,a.token),rb=await expect('three-arm-rater/packet?case='+regB,b.token);
     const rs=Object.fromEntries(ra.tasks.map(task=>[task.id,task.criteria.map((_,i)=>task.automaticPoints&&i<2?null:2)]));
     assert.equal(ra.tasks.length,4);assert.equal(ra.tasks.find(t=>t.id==='impasse_case').response.evidenceChoice,'repeated_after_hint');assert(!Object.hasOwn(ra,'automaticEvidence'));assert(!JSON.stringify(ra).includes(ids.main));assert(!JSON.stringify(ra).includes(date));
-    assert.match(ra.tasks.find(t=>t.id==='sensor').update.decisions.find(({value})=>value==='B').label,/要求 AI 核对左右两侧/);
+    assert.match(ra.tasks.find(t=>t.id==='sensor').update.decisions.find(({value})=>value==='B').label,/先提示需核查的中间条件/);
     await page.getByLabel('选择匿名评分任务').selectOption(regA);await page.getByRole('button',{name:'打开任务'}).click();
     for(const task of ra.tasks)for(const [i,c] of task.criteria.entries())if(!task.automaticPoints||i>=2)await page.getByRole('combobox',{name:task.title+'：'+c.label,exact:true}).selectOption('2');
     await page.screenshot({path:path.join(output,'regulation-rating.png')});await page.getByRole('button',{name:'保存这份独立评分'}).click();await page.getByText('评分已提交，原始独立记录已保存。').waitFor();

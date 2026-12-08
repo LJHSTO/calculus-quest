@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 // Shell overrides win; both channels receive the same model/proxy settings.
 const fileEnv = protocolDeps.parseEnvFile(root);
 const effectiveEnv = { ...fileEnv, ...process.env,
-  PROACTIVE_ADAPTER_VERSION: 'functions-limits-adapter-r37',
+  PROACTIVE_ADAPTER_VERSION: 'functions-limits-adapter-r50',
   PROACTIVE_OUTCOME_INSTRUMENT_VERSION: 'functions-limits-retention-r4'
 };
 const buildDigest = protocolDeps.computeTeamTestBuildDigest(root, effectiveEnv);
@@ -32,7 +32,7 @@ for (const [channel, port] of Object.entries(ports)) {
     BASE_PATH:'/calculus_quest', TEAM_TEST_CHANNEL:channel, LOCAL_REVIEW_MODE:String(channel==='jump'),
     TEAM_TEST_LOCAL_VERSION:localVersion,DB_PATH:path.join(databaseDirectory,channel+'-'+localVersion+'.db'),
     PROACTIVE_EXPERIMENT_ID:'team-test-'+release+'-'+channel, APP_VERSION:'team-test-'+release,
-    PROACTIVE_ADAPTER_VERSION:'functions-limits-adapter-r37',
+    PROACTIVE_ADAPTER_VERSION:'functions-limits-adapter-r50',
     PROACTIVE_OUTCOME_INSTRUMENT_VERSION:'functions-limits-retention-r4',
     LOCAL_ADMIN_AUTH_BYPASS:'true', SENTRY_DSN:'', SERVER_SENTRY_DSN:'', BROWSER_SENTRY_DSN:'' };
   fs.mkdirSync(path.dirname(env.DB_PATH), {recursive:true,mode:0o700});

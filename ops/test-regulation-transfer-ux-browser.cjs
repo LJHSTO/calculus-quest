@@ -1,9 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright-core');
 const { withStudyServer, button, openRehearsal } = require('./r47-browser-fixture.cjs');
-const { version, mathSummary } = require('../lib/assessments/regulation-transfer-r49');
+const { version, mathSummary } = require('../lib/assessments/regulation-transfer-r50');
 const { behaviorSummary } = require('../app/shared/learner-preferences');
 
 async function journey(browser, { base, api }, viewport) {
@@ -21,7 +22,7 @@ async function journey(browser, { base, api }, viewport) {
   try {
     const actor = await openRehearsal(page, base);
     const runId = actor.participant.participantId;
-    assert.equal(version, 'regulation-transfer-r49-20261208');
+    assert.equal(version, 'regulation-transfer-r50-20261208');
     assert.equal(actor.participant.study.regulationVersion, version);
     const identity = { arm: 'B', token: actor.token };
     const state = () => api('study/regulation', identity);
@@ -33,7 +34,7 @@ async function journey(browser, { base, api }, viewport) {
     const choose = (field, value) => choice(field, value).check();
     const overflow = async () => {
       const overflowing = await dialog.evaluate(node => [document.documentElement, node, node.querySelector('.reg-body'),
-        ...node.querySelectorAll('.reg-live-table, .reg-causal-strip, .reg-setting, .reg-preview-card, .reg-mission-bar, .reg-ai-intervention, .reg-ai-followup, .reg-behavior-preview, .reg-behavior-row')]
+        ...node.querySelectorAll('.reg-live-table, .reg-composite-chart, .reg-model-formulas, .reg-quota-pill, .reg-causal-strip, .reg-setting, .reg-preview-card, .reg-mission-bar, .reg-ai-intervention, .reg-ai-followup, .reg-behavior-preview, .reg-behavior-row')]
         .filter(el => el.scrollWidth > (el === document.documentElement ? innerWidth : el.clientWidth))
         .map(el => el.className || el.tagName));
       assert.deepEqual(overflowing, [], `horizontal overflow at ${viewport.width}px`);
@@ -69,7 +70,7 @@ async function journey(browser, { base, api }, viewport) {
       assert.equal(task.checkFeedback, undefined);
       assert.match(await dialog.locator('.reg-previous-check').innerText(), /你在第 3 步独立检验的判断/);
       assert.equal(await dialog.locator('.reg-previous-check span').innerText(), previousCheck.label);
-      assert.match(await dialog.locator('.reg-ai-followup').innerText(), /什么条件/);
+      assert.match(await dialog.locator('.reg-ai-followup').innerText(), /什么条件|什么边界/);
       assert.equal(await dialog.locator('input[name=reg-reflect-decision]').count(), task.decisions.length);
     };
     const mission = async index => {
@@ -79,7 +80,7 @@ async function journey(browser, { base, api }, viewport) {
       assert.equal(await missionBar.locator('.is-done .reg-mission-number').allTextContents().then(values => values.every(value => value === '✓')), true);
     };
     await dialog.getByRole('heading', { name: '主动式 AI 伴学实战：核验提示与调优设置' }).waitFor();
-    assert.deepEqual(await missionBar.locator('li > span:last-child').allTextContents(), ['微沙盒 1：核验 AI 趋势提示', '微沙盒 2：检验 AI 公式猜想', '调优台 1：帮小林调设置', '调优台 2：帮小周调设置']);
+    assert.deepEqual(await missionBar.locator('li > span:last-child').allTextContents(), ['微沙盒 1：双级转换器复合连续性校验', '微沙盒 2：含测量波动的三候选分段控制律辨识', '调优台 1：帮小林调设置', '调优台 2：帮小周调设置']);
     assert.equal(await missionBar.locator('.is-pending').count(), 4);
     assert.deepEqual(await dialog.locator('.reg-preview-card h3').allTextContents(), ['第一部分（任务 1–2 · 主动伴学微沙盒）', '第二部分（任务 3–4 · 六维伴学调优台）']);
     await overflow();
@@ -105,7 +106,27 @@ async function journey(browser, { base, api }, viewport) {
       }
     } else await go(button(dialog, '开始任务 1 →'), 'begin');
 
-    const chart = dialog.locator('svg.reg-svg-chart[role=img]');
+    const chart = dialog.locator('.reg-composite-chart');
+    const quota = dialog.locator('.reg-quota-pill');
+    const verifyQuota = async (opened, unopened) => {
+      const before = await state();
+      assert.equal(before.task.maxInspections, 2);
+      assert.match(await quota.innerText(), /已用 2 \/ 2 项/);
+      for (const key of opened) {
+        const probe = dialog.locator(`[data-inspection=${key}]`);
+        assert.equal(await probe.isEnabled(), true);
+        assert.equal(await probe.locator('.reg-inspected').innerText(), '✓ 已查看');
+      }
+      for (const key of unopened) assert.equal(await dialog.locator(`[data-inspection=${key}]`).isDisabled(), true);
+      const rejected = await api('study/regulation', { ...identity, status: 400, body: {
+        action: 'inspect', runId, revision: before.revision, requestId: randomUUID(),
+        taskId: before.taskId, phase: before.phase, answers: { inspection: unopened[0] }
+      } });
+      assert.equal(rejected.message, '本步最多只能调取 2 项核验记录。');
+      assert.equal((await state()).revision, before.revision);
+      await inspect(opened[0]);
+      assert.deepEqual((await state()).draft.inspections, opened);
+    };
     const closure = dialog.locator('.reg-closure');
     const continued = '继续做一道新题';
     const save = '保存，继续下一步';
@@ -113,42 +134,42 @@ async function journey(browser, { base, api }, viewport) {
     await mission(0);
     await step(1, /判断弹出的提示/);
     assert.match(await dialog.locator('.reg-ai-intervention .reg-ai-mode').innerText(), /直接弹出提示/);
-    assert.match(await dialog.locator('.reg-ai-intervention .reg-companion-message').innerText(), /直接填成 9\.0/);
-    assert.equal(await chart.getAttribute('viewBox'), '0 0 640 240');
+    assert.match(await dialog.locator('.reg-ai-intervention .reg-companion-message').innerText(), /因此复合输出.*不连续/);
+    assert.equal(await chart.getAttribute('data-visual'), 'composite_t2');
+    assert.equal(await chart.locator('svg[role=img]').count(), 2);
     assert.equal(await chart.locator('[data-mask]').count(), 2);
-    assert.equal(await chart.locator('path[data-curve]').count(), 0);
-    assert.match(await chart.textContent(), /t=7 整点读数 9\.0/);
-    assert.equal((await state()).task.chartData, undefined);
+    assert.equal(await chart.locator('[data-curve]').count(), 0);
+    assert.match(await chart.textContent(), /4 − \|t − 2\|.*外层 G\(u\)/s);
     await choose('initialAnswer', 'B');
     await choose('initialReason', 'A');
     await next(save);
-    await step(2, /点开数据核查/);
+    await step(2, /点开路径核查/);
     assert.equal(await chart.locator('[data-mask]').count(), 2);
+    assert.match(await quota.innerText(), /已用 0 \/ 2 项/);
     await inspect('left');
     assert.equal(await chart.locator('[data-mask=left]').count(), 0);
-    assert.equal(await chart.locator('path[data-curve=left]').count(), 1);
+    assert.equal(await chart.locator('[data-curve=left]').count(), 1);
     assert.equal(await chart.locator('[data-mask=right]').count(), 1);
-    assert.match(await chart.textContent(), /左侧趋近 5\.0/);
+    assert.match(await chart.textContent(), /t → 2⁻：u < 4，P → 9/);
     assert.equal(await closure.count(), 0);
-    assert.deepEqual(Object.keys((await state()).task.chartData), ['left']);
     await inspect('right');
-    assert.equal(await chart.locator('path[data-curve=right]').count(), 1);
+    assert.equal(await chart.locator('[data-curve=right]').count(), 1);
     assert.equal(await chart.locator('[data-mask]').count(), 0);
-    assert.match(await chart.textContent(), /右侧趋近 5\.0/);
-    assert.match(await closure.textContent(), /两侧.*5\.0.*9\.0/);
+    assert.match(await closure.textContent(), /两侧.*小于 4.*9\.0.*实际连续/);
     assert.equal(await closure.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(234, 247, 239)');
+    await verifyQuota(['left', 'right'], ['outer', 'hint']);
     await next(continued);
-    await step(3, /半边数据先到/);
-    assert.equal(await chart.getAttribute('data-visual'), 'sensor_t3');
-    assert.match(await chart.textContent(), /左侧趋近 12\.0.*右侧数据尚未传回/s);
-    assert.equal(await chart.locator('path[data-curve=right]').count(), 0);
-    assert.equal((await state()).task.chartData, undefined);
+    await step(3, /独立检验变式/);
+    assert.equal(await chart.getAttribute('data-visual'), 'composite_v2');
+    assert.match(await chart.textContent(), /u < 4，P → 9.*右侧规则尚未载入/s);
+    assert.equal(await chart.locator('[data-curve=right]').count(), 0);
+    assert.equal((await state()).task.visual.rightLoaded, false);
     const sensorCheck = await independentCheck('C');
     await next(save);
     await step(4, /新数据到齐/);
     await recap(sensorCheck);
-    assert.match(await chart.textContent(), /左侧趋近 12\.0.*刚传回：右侧趋近 15\.0/s);
-    assert.equal(await chart.locator('path[data-curve=right].is-warm').count(), 1);
+    assert.match(await chart.textContent(), /u < 4，P → 9.*u > 4，P → 14/s);
+    assert.equal(await chart.locator('[data-curve=right].is-warm').count(), 1);
     await dialog.locator('textarea').waitFor();
     const draftSaved = page.waitForResponse(response => response.url().endsWith('/api/study/regulation') && response.request().method() === 'POST'
       && response.request().postDataJSON().action === 'draft' && response.request().postDataJSON().answers.reflectionDecision === 'A');
@@ -157,47 +178,54 @@ async function journey(browser, { base, api }, viewport) {
     assert.equal((await state()).draft.reflectionDecision, 'A');
     await choose('reflect-decision', 'B');
     assert.equal(await choice('reflect-decision', 'A').isChecked(), false);
-    await dialog.locator('textarea').fill('左侧趋近 12.0，右侧趋近 15.0，两侧趋近值不同，AI 应看齐两侧再给结论。');
+    await dialog.locator('textarea').fill('左侧 u < 4，输出趋近 9；右侧 u > 4，输出趋近 14。知点应先提示核查内层落点。');
     await next(advance);
 
     await mission(1);
-    await step(1, /回应 AI 的询问/);
+    await step(1, /回应知点的询问/);
     assert.match(await dialog.locator('.reg-ai-intervention .reg-ai-mode').innerText(), /小步后主动询问/);
-    assert.match(await dialog.locator('.reg-ai-intervention .reg-companion-message').innerText(), /确定用甲.*补测吗/);
+    assert.match(await dialog.locator('.reg-ai-intervention .reg-companion-message').innerText(), /模型甲.*补测/);
     const table = dialog.locator('.reg-live-table');
+    const formulas = dialog.locator('.reg-model-formulas dt');
     const measurement = input => table.locator(`[data-input="${input}"] [data-measurement]`);
-    assert.equal(await table.locator('tbody tr').count(), 4);
-    assert.equal(await measurement(3).textContent(), '待补测');
-    assert.equal(await measurement(4).textContent(), '待补测');
+    assert.equal(await table.getAttribute('data-visual'), 'table_models_abc');
+    assert.deepEqual(await formulas.allTextContents(), ['模型甲（全程线性）', '模型乙（阈值阶跃跳变）', '模型丙（阈值连续转折）']);
+    assert.equal(await table.locator('tbody tr').count(), 6);
+    assert.equal(await measurement(1).innerText(), '3.02');
+    assert.equal(await measurement(2).innerText(), '4.98');
+    for (const x of [2.5, 3, 3.1, 4]) assert.equal(await measurement(x).innerText(), '待选测');
+    assert.doesNotMatch(JSON.stringify((await state()).task), /7\.33|10\.96|9\.20/);
     await choose('initialAnswer', 'B');
     await choose('initialReason', 'D');
     await next(save);
     await step(2, /动手补测数据/);
-    assert.deepEqual((await state()).task.measured, {});
-    await inspect('three');
-    assert.deepEqual((await state()).task.measured, { 3: 6 });
-    assert.equal(await measurement(3).textContent(), '【新测出】6');
-    assert.equal(await measurement(4).textContent(), '待补测');
+    assert.match(await quota.innerText(), /已用 0 \/ 2 项/);
+    await inspect('near_right');
+    assert.equal(await measurement(3.1).innerText(), '7.33');
+    assert.equal(await measurement(4).innerText(), '待选测');
     assert.equal(await closure.count(), 0);
     await inspect('four');
-    assert.equal(await measurement(4).textContent(), '【新测出】10');
-    assert.match(await closure.textContent(), /实测输出为 10.*公式乙/);
-    assert.deepEqual((await state()).task.measured, { 3: 6, 4: 10 });
+    assert.equal(await measurement(4).innerText(), '10.96');
+    assert.match(await closure.textContent(), /7\.33.*10\.96.*锁定模型丙/);
+    await verifyQuota(['near_right', 'four'], ['left_near', 'three']);
     await next(continued);
-    await step(3, /首条数据先到/);
-    assert.deepEqual(await table.locator('thead th').allTextContents(), ['输入 x', '实测输出', '丙预测', '丁预测']);
-    assert.equal(await table.locator('tbody tr').count(), 2);
-    assert.equal(await measurement(6).textContent(), '⏳ 测量中…');
+    await step(3, /独立检验变式/);
+    assert.equal(await table.getAttribute('data-visual'), 'table_models_cd');
+    assert.deepEqual(await formulas.allTextContents(), ['方案丙（连续转折型）', '方案丁（阈值跳变型）']);
+    assert.deepEqual(await table.locator('thead th').allTextContents(), ['输入 x', '实测输出']);
+    assert.equal(await measurement(4).innerText(), '19.05');
+    assert.equal(await measurement(2.1).innerText(), '测量中…');
+    assert.equal((await state()).task.visual.nearLoaded, false);
     const ruleCheck = await independentCheck('D');
     await next(save);
     await step(4, /新数据到齐/);
     await recap(ruleCheck);
-    assert.equal(await measurement(6).textContent(), '【新测出】13');
-    assert.deepEqual(await table.locator('[data-input="6"].is-new td').allTextContents(), ['【新测出】13', '11', '13']);
+    assert.equal(await measurement(2.1).innerText(), '11.38');
+    assert.equal(await table.locator('[data-input="2.1"].is-new td').count(), 1);
     await choose('reflect-decision', 'B');
     await choose('reflect-decision', 'A');
     assert.equal(await choice('reflect-decision', 'B').isChecked(), false);
-    await dialog.locator('textarea').fill('x = 6 实测为 13，符合丁的 13，与丙的 11 不符，AI 应先拿到这类能区分的实测。');
+    await dialog.locator('textarea').fill('x = 2.1 实测 11.38，与丁的 11.40 相差 0.02，在 ±0.15 内；与丙的 7.41 相差 3.97。');
     await next(advance);
 
     for (const [index, taskId, evidence, verification, settings, reason] of [
@@ -210,7 +238,7 @@ async function journey(browser, { base, api }, viewport) {
       const causal = dialog.locator('.reg-causal-strip');
       assert.deepEqual(await causal.locator('.reg-causal-card h3').allTextContents(), ['1. 当时设置', '2. 知点实际介入', '3. 后续结果与同学诉求']);
       assert.equal(await causal.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length), viewport.width < 760 ? 1 : 3);
-      assert.match(await causal.innerText(), taskId === 'pause_case' ? /第一次提交.*挤小了一半.*自己把函数值/s : /连续两次.*一句线索.*独立小题/s);
+      assert.match(await causal.innerText(), taskId === 'pause_case' ? /0\.5 秒.*压缩至半屏.*6 秒后.*独立检查题一次答对/s : /连续 3 次.*近 4 分钟.*第 4 次.*独立检查题也答错/s);
       assert.deepEqual(await dialog.locator('.reg-scenario-step h3').allTextContents(), ['第 1 步 · 找准问题原因', '第 2 步 · 直接帮他调整“知点”设置', '第 3 步 · 选好检验方式，并写一句话理由']);
       const selects = dialog.locator('.reg-setting select:visible:enabled');
       const count = dialog.locator('.reg-setting-caption');
@@ -324,12 +352,12 @@ async function journey(browser, { base, api }, viewport) {
     assert.equal(final.behaviorScore, 12);
     assert.equal(final.scenarioScore, 12);
     assert.equal(final.status, 'human_frozen');
-    assert.equal(final.scoringPolicy, 'logged_behavior_evidence_and_action_human_update_independent_scenario_rubric_r49');
+    assert.equal(final.scoringPolicy, 'logged_behavior_evidence_and_action_human_update_independent_scenario_rubric_r50');
     assert.deepEqual(final.sourceRaters.sort(), ['independent_one', 'independent_two']);
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(consoleErrors, []);
     assert.deepEqual(failedRequests, []);
-    console.log(`PASS r49 ${viewport.width}×${viewport.height}: interactive sandboxes, scaffold fading, causal replay, neutral live previews, 4/4 math, 12/12 scores, zero browser errors or overflow`);
+    console.log(`PASS r50 ${viewport.width}×${viewport.height}: interactive sandboxes, scaffold fading, causal replay, neutral live previews, 4/4 math, 12/12 scores, zero browser errors or overflow`);
   } finally { await page.close(); }
 }
 

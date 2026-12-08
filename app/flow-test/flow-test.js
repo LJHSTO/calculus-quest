@@ -24,9 +24,14 @@ function rubric(parent,r){if(!r)return;const box=el('section',undefined,'rubric'
 const phaseTitle={attempt:'先作判断',support:'选择核对方式',check:'独立完成新题',reflect:'根据新记录决定下一步'};
 function multiChoiceInstruction(q){const labels=(q.exclusiveOptions||[]).map(value=>q.options[value-1]);return labels.length?'可以多选。'+labels.map(label=>'“'+label+'”单独选择。').join(''):'可以多选。';}
 function companionCopy(message){return message ? [message.modeBadge,message.speaker,message.text].filter(Boolean).join('　') : ''; }
-function phaseCopy(p){return [p.notice,p.evidencePrompt,p.evidence?.map(o=>optionLabel(o)).join(' / '),p.invitation,p.actions?.map(o=>o.label).join(' / '),...(p.observations||[]),p.closureBanner,p.newEvidence,companionCopy(p.aiFollowup),p.decisions?.map(o=>o.label).join(' / '),p.responsePrompt].filter(Boolean);}
+function phaseCopy(p){return [p.notice,p.maxInspections&&`核验配额：最多 ${p.maxInspections} 项`,p.evidencePrompt,p.evidence?.map(o=>optionLabel(o)).join(' / '),p.invitation,p.actions?.map(o=>o.label).join(' / '),...(p.observations||[]),p.closureBanner,p.newEvidence,companionCopy(p.aiFollowup),p.decisions?.map(o=>o.label).join(' / '),p.responsePrompt].filter(Boolean);}
 function scenarioChoices(q){return [[q.evidencePrompt,q.evidenceOptions],['设置方案',q.planChoices],[q.verificationPrompt,q.verificationOptions]].filter(([,options])=>options?.length);}
 function regulationVisual(parent, phase) {
+  if (phase.formulas) {
+    table(parent, ['候选方案', '分段规则'], phase.formulas);
+    table(parent, ['输入 x', '实测输出'], phase.tableRows.map(([x, measured]) => [x.toFixed(1), measured ?? '待测']));
+    return;
+  }
   if (!phase.tableRows) return;
   const formulas = phase.visual.kind === 'table_ab' ? ['甲', '乙'] : ['丙', '丁'];
   table(parent, ['输入 x', '实测输出', ...formulas.map(name => name + '预测')], phase.tableRows.map(([x, a, b, measured]) => [

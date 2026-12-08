@@ -35,7 +35,7 @@ const representationChoice = require("./lib/proactive-policy/representation-choi
 const proactivity = require("./lib/proactive-policy/proactivity");
 const outcomeRegistry = process.env.PROACTIVE_EXPERIMENT_CHAPTER_ID === "V14-C3"
   ? require("./lib/proactive-outcomes/v14-c3")
-  : require("./lib/proactive-outcomes/functions-limits-r34");
+  : require("./lib/proactive-outcomes/functions-limits-r50");
 const proactiveOutcomes = outcomeRegistry.forVersion(
   process.env.PROACTIVE_OUTCOME_INSTRUMENT_VERSION || outcomeRegistry.version
 );
@@ -311,9 +311,14 @@ let archivedLearningRoute=null;
 const mathRouteIndexes=new Map();
 const optionOrder=require('./lib/assessment-option-order');
 const studyChecksR37=require('./lib/proactive-policy/adapters/functions-limits-r37');
+const studyChecksR50=require('./lib/proactive-policy/adapters/functions-limits-r50');
 function verificationAdapter(chapter,user){
-  return chapter==='V14-C1'&&user&&optionOrder.enabled(threeArmStudy.get(user))
-    ? studyChecksR37 : proactivePolicy.adapterForChapter(chapter);
+  const run=chapter==='V14-C1'&&user ? threeArmStudy.get(user) : null;
+  const regulationRelease=Number(run?.regulationVersion?.match(/^regulation-transfer-r(\d+)-/)?.[1]);
+  if(regulationRelease>=50)return studyChecksR50;
+  const adapter=proactivePolicy.adapterForChapter(chapter);
+  if(run&&(optionOrder.enabled(run)||adapter?.version===studyChecksR50.version))return studyChecksR37;
+  return adapter;
 }
 const assessmentFigureDigests=mathInstruments.verifyFigureAssets(root);
 function presentVerificationCheck(user,check,point,attempt,adapter){

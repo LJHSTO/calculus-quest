@@ -11,7 +11,8 @@ const { chromium, devices } = require('playwright-core');
 const initSql = require('sql.js');
 const r38 = require('../lib/assessments/regulation-transfer-r38');
 const r48 = require('../lib/assessments/regulation-transfer-r48');
-const instrument = require('../lib/assessments/regulation-transfer-r49');
+const r49 = require('../lib/assessments/regulation-transfer-r49');
+const instrument = require('../lib/assessments/regulation-transfer-r50');
 const previous = require('../lib/assessments/regulation-transfer-r37');
 const core = require('../app/shared/core-learning-task');
 const optionOrder = require('../lib/assessment-option-order');
@@ -56,41 +57,78 @@ function scoreCases() {
     }
   }
   const scenarioSession = { responses: scenarioAnswers, events };
-  assert.deepEqual(instrument.automaticEvidence(scenarioSession), r38.automaticEvidence(scenarioSession));
+  assert.deepEqual(r49.automaticEvidence(scenarioSession), r38.automaticEvidence(scenarioSession));
   for (const [id, answer] of Object.entries(scenarioAnswers)) {
     const { verification, ...single } = answer;
     assert.throws(() => r38.normalizeSubmission(id, single, { complete: true }));
-    assert.deepEqual(instrument.normalizeSubmission(id, single, { complete: true }), { ...single, verification: '' });
+    assert.deepEqual(r49.normalizeSubmission(id, single, { complete: true }), { ...single, verification: '' });
     for (const configPlan of [{}, { D4: r38.publicTask(id).currentSettings.D4 }, { D1: 'standard', D3: 'example', D6: 'followup' }]) {
-      assert.throws(() => instrument.normalizeSubmission(id, { ...single, configPlan }, { complete: true }));
+      assert.throws(() => r49.normalizeSubmission(id, { ...single, configPlan }, { complete: true }));
     }
     for (const key of ['currentSettings', 'evidenceOptions', 'verificationOptions']) {
-      assert.deepEqual(instrument.publicTask(id)[key], r38.publicTask(id)[key]);
+      assert.deepEqual(r49.publicTask(id)[key], r38.publicTask(id)[key]);
     }
   }
   for (const [id, initial, initialReason, check, cases] of [
     ['sensor', 'B', 'A', 'C', [[[], 0], [['left'], 1], [['hint'], 1], [['left', 'right'], 2]]],
     ['rule_evidence', 'B', 'D', 'D', [[[], 1], [['three'], 1], [['hint'], 1], [['four'], 2]]]
   ]) {
-    assert.equal(instrument.gradeMath(id, 'initial', initial).correct, true);
-    assert.equal(instrument.gradeMath(id, 'check', check).correct, true);
+    assert.equal(r49.gradeMath(id, 'initial', initial).correct, true);
+    assert.equal(r49.gradeMath(id, 'check', check).correct, true);
     const responses = { [id]: { initialAnswer: initial, initialReason } };
     for (const [inspections, score] of cases) {
       const session = { responses, events: [{ type: 'initial_attempt_saved', taskId: id }, { type: 'support_action_saved', taskId: id, inspections }] };
-      assert.deepEqual(instrument.automaticEvidence(session).behavior[id].scores, [2, score]);
+      assert.deepEqual(r49.automaticEvidence(session).behavior[id].scores, [2, score]);
       if (id === 'sensor' && !inspections.length) assert.deepEqual(r38.automaticEvidence(session).behavior[id].scores, [2, 2]);
     }
-    assert.deepEqual(instrument.automaticEvidence({ responses, events: [] }).behavior[id].scores, [null, null]);
+    assert.deepEqual(r49.automaticEvidence({ responses, events: [] }).behavior[id].scores, [null, null]);
   }
-  assert.equal(instrument.mathSummary({ sensor: { initial: 'B', check: 'C' }, rule_evidence: { initial: 'B', check: 'D' } }).score, 4);
-  assert.equal(instrument.summarizeRatings({ sensor: [2, 2, 2], rule_evidence: [2, 2, 2] }).behaviorScore, 12);
+  assert.equal(r49.mathSummary({ sensor: { initial: 'B', check: 'C' }, rule_evidence: { initial: 'B', check: 'D' } }).score, 4);
+  assert.equal(r49.summarizeRatings({ sensor: [2, 2, 2], rule_evidence: [2, 2, 2] }).behaviorScore, 12);
+}
+
+function scoreR50() {
+  assert.deepEqual(instrument.taskOrder, r49.taskOrder);
+  for (const [id, evidence, probes, alternatives] of [
+    ['sensor', 'A', ['left', 'right'], [['hint'], ['outer']]],
+    ['rule_evidence', 'D', ['near_right', 'four'], [['four'], ['left_near', 'three']]]
+  ]) {
+    const support = instrument.publicTask(id, 'support');
+    const codeList = ['A', 'B', 'C', 'D'];
+    assert.equal(support.maxInspections, 2);
+    assert.equal(support.actions.length, 4);
+    assert.equal(r49.publicTask(id, 'support').maxInspections, undefined);
+    for (const phase of ['attempt', 'check']) assert.deepEqual(instrument.publicTask(id, phase).question.options.map(o => o.value), codeList);
+    assert.deepEqual(instrument.publicTask(id, 'reflect').decisions.map(o => o.value), codeList);
+    assert.equal(instrument.publicTask(id, 'support', { inspections: probes.slice(0, 1) }).closureBanner, undefined);
+    assert.ok(instrument.publicTask(id, 'support', { inspections: probes }).closureBanner);
+    assert.deepEqual(instrument.normalizeSubmission(id, {initialAnswer: 'D', checkAnswer: 'A', reflectionDecision: 'D'}), {initialAnswer: 'D', checkAnswer: 'A', reflectionDecision: 'D'});
+    assert.throws(() => instrument.normalizeSubmission(id, {initialAnswer: 'E'}), {status: 400});
+    const responses = { [id]: { initialReason: evidence, initialAnswer: 'B' } };
+    for (const [inspections, score] of [[[], 0], [probes, 2], [alternatives[0], 1], [alternatives[1], 0]]) {
+      const events = [{ taskId: id, type: 'initial_attempt_saved' }, { taskId: id, type: 'support_action_saved', inspections }];
+      assert.deepEqual(instrument.automaticEvidence({ responses, events }).behavior[id].scores, [2, score]);
+    }
+  }
+  for (const [id, zeroEvidence, zeroVerification] of [
+    ['pause_case', 'hint_too_shallow', 'panel_dwell_time'], ['impasse_case', 'sidebar_attention_split', 'faster_click_rate']
+  ]) {
+    const task = instrument.publicTask(id);
+    assert.equal(task.evidenceOptions.length, 4);
+    assert.equal(task.verificationOptions.length, 4);
+    assert.equal(task.causalEpisode.length, 3);
+    assert.throws(() => instrument.normalizeSubmission(id, { evidenceChoice: 'chart_type' }), {status: 400});
+    const responses = { [id]: { ...scenarioAnswers[id], evidenceChoice: zeroEvidence, verificationChoice: zeroVerification } };
+    const events = [{ taskId: id, type: 'scenario_saved' }];
+    assert.deepEqual(instrument.automaticEvidence({ responses, events }).scenarioBreakdown[id], [0, 2, 0]);
+  }
 }
 
 async function historicalSessions() {
   const SQL = await initSql(), database = new SQL.Database();
   try {
     // The same database dispatches each session to the instrument the run originally received.
-    const runs = Object.fromEntries([r38, r48, instrument].map(item => [item.version, { id: item.version, regulationVersion: item.version, mode: 'preview', arm: 'B' }]));
+    const runs = Object.fromEntries([r38, r48, r49, instrument].map(item => [item.version, { id: item.version, regulationVersion: item.version, mode: 'preview', arm: 'B' }]));
     const store = require('../lib/regulation-transfer-session').createStore({
       db: { getDbSync: () => database, saveNow() {} },
       study: { get: id => runs[id] }, eligibility: () => ({ eligible: true })
@@ -108,12 +146,13 @@ async function historicalSessions() {
       for (const [initialReason, checkAnswer, correct, incorrect] of [['A', 'C', 'B', 'A'], ['D', 'D', 'A', 'B']]) {
         send('next', { initialAnswer: 'B', initialReason });
         send('next');
-        const answer = version === instrument.version ? 'A' : checkAnswer;
+        const sandbox = [r49.version, instrument.version].includes(version);
+        const answer = sandbox ? 'A' : checkAnswer;
         const label = session.task.question.options.find(option => option.value === answer).label;
         send('draft', { checkAnswer: answer });
         assert.equal(session.task.previousCheck, undefined);
         send('next');
-        if (version === instrument.version) {
+        if (sandbox) {
           assert.equal(session.task.checkFeedback, undefined);
           assert.deepEqual(session.task.previousCheck, { answer, label });
         } else {
@@ -284,11 +323,11 @@ async function regulationJourney(page, api, actor) {
   const go = name => clickAndSave(page, dialog, name);
   for (const [id, initial, evidence, independent, update] of [['sensor', 'B', 'A', 'C', 'B'], ['rule_evidence', 'B', 'D', 'D', 'A']]) {
     assert.equal((await state()).taskId, id);
-    if (id === 'sensor') await dialog.locator('.reg-svg-chart').waitFor();
+    if (id === 'sensor') await dialog.locator('[data-visual=composite_t2]').waitFor();
     await selected('initialAnswer', initial);
     await selected('initialReason', evidence);
     await go('保存，继续下一步');
-    for (const key of id === 'sensor' ? ['left', 'right'] : ['four']) {
+    for (const key of id === 'sensor' ? ['left', 'right'] : ['near_right', 'four']) {
       await dialog.locator(`[data-inspection=${key}]`).click();
       await dialog.locator(`[data-inspection=${key}] .reg-inspected`).waitFor();
     }
@@ -327,11 +366,11 @@ async function regulationJourney(page, api, actor) {
   assert.equal(packet.rubric.length, 4);
   assert.equal(Object.hasOwn(packet, 'arm'), false);
   assert.deepEqual(packet.responses.impasse_case.configPlan, scenarioAnswers.impasse_case.configPlan);
-  assert.equal(packet.presentedOptionOrder['impasse_case:attempt'].verificationOptions.length, 3);
+  assert.equal(packet.presentedOptionOrder['impasse_case:attempt'].verificationOptions.length, 4);
   assert.deepEqual(packet.presentedOptionOrder['impasse_case:attempt'].options, ['change', 'keep', 'observe']);
   const scores = { sensor:[0,0,2], rule_evidence:[0,0,2], pause_case:[2,1,1], impasse_case:[2,2,1] };
-  for (const rater of [`r49_a_${actor.arm}`, `r49_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
-  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r49_adjudicator', confirmed:true, scores } });
+  for (const rater of [`r50_a_${actor.arm}`, `r50_b_${actor.arm}`]) await api('admin/three-arm/regulation-rating', { body: { runId, rater, scores } });
+  const final = await api('admin/three-arm/regulation-finalize', { body: { runId, reviewer:'r50_adjudicator', confirmed:true, scores } });
   assert.equal(final.behaviorScore, 12);
   assert.equal(final.scenarioScore, 9);
   assert.equal(final.automaticEvidence.scenarioAutoScore, 12);
@@ -413,13 +452,18 @@ async function browserJourney() {
       await modal.waitFor();
       const review = await api('study/review', { arm, token: actor.token });
       assert.doesNotMatch(JSON.stringify(review), new RegExp(forbidden));
+      const anchors = modal.locator('.study-focus-anchors');
+      assert.equal(await anchors.locator('[role=radio]').count(), 4);
+      assert.equal(await anchors.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length), mobile ? 1 : 2);
+      assert.ok(await anchors.evaluate(node => [node, ...node.querySelectorAll('[role=radio]')].every(el => el.scrollWidth <= el.clientWidth + 1)));
       const card = modal.locator('.study-causal-story-card');
       if (arm === 'B') {
         await card.waitFor();
         assert.equal(await card.locator('p').count(), 3);
         assert.match(await card.innerText(), /核心互动.*概念核对/);
         assert.match(await card.innerText(), /留步自查.*任务旁并排.*先询问.*接受.*关键线索.*追问了 1 次/s);
-        assert.match(await card.innerText(), /独立答对了.*下次遇到类似卡点/);
+        assert.match(await card.innerText(), /随后你独立答对了检查小题.*对照当时的设置、介入过程与后续独立表现/);
+        assert.doesNotMatch(await card.innerText(), /调整「|多拆一步/);
         assert.equal(await card.evaluate(node => getComputedStyle(node).borderLeftWidth), '3px');
         assert.equal(await card.evaluate(node => node.scrollWidth <= node.clientWidth+1), true);
         await modal.locator('.help-experience-list button').nth(1).click();
@@ -435,7 +479,7 @@ async function browserJourney() {
     }
     for (const [arm, mobile] of [['B',false], ['C',true]]) {
       const actor = actors[arm], page = await learner(actor, mobile);
-      console.log(`Checking r49 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
+      console.log(`Checking r50 learner and rater flow for ${arm} (${mobile?'mobile':'desktop'})`);
       await destination(page, 'regulation');
       await regulationJourney(page, api, actor);
       await page.close();
@@ -454,10 +498,10 @@ async function browserJourney() {
         await item.locator('.item-body').waitFor();
       }
       const materials = await flow.locator('#section-regulation').innerText();
-      assert.match(materials, /直接弹出提示.*9\.0/s);
-      assert.match(materials, /小步后主动询问.*确定用甲/s);
+      assert.match(materials, /直接弹出提示.*左右极限不等/s);
+      assert.match(materials, /小步后主动询问.*锁定结论/s);
       assert.match(materials, /独立检验环节.*已自动安静收起/);
-      assert.match(materials, /新数据到齐.*实测输出.*丙预测.*丁预测/s);
+      assert.match(materials, /新数据到齐.*方案丙.*方案丁.*实测输出/s);
       assert.match(materials, /设置与学习记录.*当时设置.*知点实际介入.*后续结果与同学诉求/s);
       assert.match(materials, /原设置对应的知点行为/);
       assert.match(materials, /客观计分规则/);
@@ -526,6 +570,7 @@ async function browserJourney() {
 }
 
 (async () => {
-  scoreCases(); metricsFixture(); directProcessFixture(); await historicalSessions(); await browserJourney();
-  console.log('PASS Batch 4: B-only causal stories, r38/r48 score compatibility, r49 learner/rater/export flow, process metrics, desktop and mobile');
+  scoreCases();
+  scoreR50(); metricsFixture(); directProcessFixture(); await historicalSessions(); await browserJourney();
+  console.log('PASS Batch 4: B-only causal stories, r38/r48/r49 score compatibility, r50 learner/rater/export flow, process metrics, desktop and mobile');
 })().catch(error => { console.error(error); process.exitCode = 1; });

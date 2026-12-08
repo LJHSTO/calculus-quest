@@ -43,7 +43,8 @@ for(const id of ['followup_math_help','followup_regulation_help']){
 }
 for(const arm of ['A','B','C']){
   const items=all.filter(q=>q.group.split(' ').includes(arm));
-  assert.equal(items.filter(q=>q.time==='前测前').length,6);
+  assert.equal(older.filter(q=>q.time==='前测前'&&q.group.split(' ').includes(arm)).length,6);
+  assert.equal(items.filter(q=>q.time==='前测前').length,17);
   assert.equal(items.filter(q=>q.time==='即时后测后').length,arm==='A'?26:27);
   const fit=items.filter(q=>q.measurementRole==='exploratory_dimension_experience');
   assert.deepEqual(fit.map(q=>q.dimension),['D1','D2','D3','D4','D5','D6']);
