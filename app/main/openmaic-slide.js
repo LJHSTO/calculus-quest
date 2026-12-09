@@ -134,6 +134,11 @@
         update();global.LearningWorkspace?.syncPlayback?.();recordPage(index);
         if(typeof rememberLearningUiCursor==='function')rememberLearningUiCursor({lecturePage:index,pageId:String(pages[index].id||''),lectureVersion});
       }
+      entry.openPage = number => {
+        if (!Number.isInteger(number) || number < 1 || number > pages.length) return;
+        entry.pageRestored = true;
+        show(number - 1);
+      };
       entry.restorePage=()=>{
         if(entry.pageRestored||!host.isConnected||getUnit()?.id!==unit.id)return;
         if(typeof learningUiCursorContext!=='function'||!learningUiCursorContext(unit.id))return;
@@ -184,5 +189,9 @@
       global.LearningWorkspace?.syncPlayback?.();
     }
   });
-  global.OpenMaicSlide = Object.freeze({ mount });
+  function openPage(unitId, number) {
+    const entry = [...frames.values()].find(item => item.host.isConnected && item.context.unitId === unitId);
+    entry?.openPage?.(number);
+  }
+  global.OpenMaicSlide = Object.freeze({ mount, openPage });
 })(window);

@@ -1,6 +1,6 @@
 {
   "sourceLineEndings": "lf",
-  "version": "178e7a17d9f2f4710d23",
+  "version": "949ef37ab4367587d814",
   "indexSha256": "789d2377af85ceabd608eedbd2a2a1a885c1bddb7421ea232a4af1a47f61670e",
   "scripts": [
     {
@@ -221,12 +221,12 @@
     {
       "tag": "<script src=\"app/main/knowledge-assistant.js?v=20261206-learning-review\"></script>",
       "file": "app/main/knowledge-assistant.js",
-      "sha256": "2fbb3fdb8a045d24046cf960f5c324cb536b4141aee9f385bab5d40dfc0e3650"
+      "sha256": "ca4059e14adc584c391e09399b2b7c6dafada289b92a8d6d3e16a5e60cbdc559"
     },
     {
       "tag": "<script src=\"app/main/openmaic-slide.js?v=20260909-loading-v2\"></script>",
       "file": "app/main/openmaic-slide.js",
-      "sha256": "4f3b2f950b656a6310bbd99e7e2e617ce94adc33a8cd8fe8d5b6f529a4ff1015"
+      "sha256": "0346ef71f6bee79123249a62357ed20e5dc8dc1915d537555633df4f6ce71fde"
     },
     {
       "tag": "<script src=\"app/main/workspace-guide.js?v=r47\"></script>",
@@ -236,7 +236,7 @@
     {
       "tag": "<script src=\"app/main/learning-workspace.js?v=r47\"></script>",
       "file": "app/main/learning-workspace.js",
-      "sha256": "7e5f068ffe207cfe72737819eb8565e495a016d865a9cfb0ddd9906fea9dc50a"
+      "sha256": "457c8bdd6bf99ae9cd54a962bd163b00e5a0d61b1ecc3b1238e6816a43018f4a"
     },
     {
       "tag": "<script src=\"app/main/textbook-reading.js?v=20260916\"></script>",
@@ -385,7 +385,7 @@
       "file": "app/main/rehearsal.css"
     }
   ],
-  "styleVersion": "419adba8a27af2e47e88",
+  "styleVersion": "c742fabed271f90e25c0",
   "styleSources": [
     {
       "file": "styles.css",
@@ -413,7 +413,7 @@
     },
     {
       "file": "app/main/learning-workspace.css",
-      "sha256": "520f297d3fc530a640c3655d208464c29742eb790d02153f13d5b41622b3f46d"
+      "sha256": "8d8c3ce64b3dee6c68507057d212d114e99280b6b8f9063f6154e645262db849"
     },
     {
       "file": "app/main/core-learning-activity.css",

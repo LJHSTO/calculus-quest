@@ -71,6 +71,29 @@ async function visit(page,base,api,authority) {
   return session;
 }
 
+async function verifyDeferredLecture(page,base,api) {
+  await visit(page,base,api,'ask');
+  const notice=page.locator('#workspace-support-notice:visible');
+  const host=page.locator('.support-inquiry:visible');
+  await notice.or(host).first().waitFor({timeout:190000});
+  if(!await host.isVisible())await notice.click();
+  const receipt=page.waitForResponse(response=>response.url().endsWith('/api/learning/support-cycle')
+    &&response.request().postDataJSON()?.action==='postpone');
+  await button(host,'加入待复盘').click();
+  await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().deferredReviews.length===1);
+  const saved=(await (await receipt).json()).data.deferredReviews[0];
+  assert.equal(saved.lecturePage,1);
+  await page.locator('.openmaic-page-nav button').last().click();
+  await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().lecturePage===2);
+  const entry=page.locator('#workspace-deferred-review');
+  if(!await entry.isVisible())await page.locator('#lesson-rail-toggle').click();
+  await entry.click();
+  const queue=page.locator('#deferred-review-dialog');
+  await queue.getByText(/第 1 页/).waitFor();
+  await button(queue,'回到课件').click();
+  await page.waitForFunction(()=>KnowledgeAssistant.designSpaceSnapshot().lecturePage===1);
+}
+
 async function verifyBrowser() {
   await withStudyServer('jump',async ({base,api}) => {
     const browser = await chromium.launch({channel:'chrome',headless:true});
@@ -79,6 +102,10 @@ async function verifyBrowser() {
     ask.on('pageerror',error=>errors.push(error.message));
     try {
       const session = await visit(ask,base,api,'ask');
+      const postponed = await browser.newPage({viewport:{width:1440,height:900}});
+      postponed.on('pageerror',error=>errors.push(error.message));
+      const deferredCheck = verifyDeferredLecture(postponed,base,api);
+      deferredCheck.catch(()=>{});
       const cue = await browser.newPage({viewport:{width:390,height:844}});
       cue.on('pageerror',error=>errors.push(error.message));
       await visit(cue,base,api,'cue');
@@ -118,13 +145,14 @@ async function verifyBrowser() {
       assert.match(direct.decision.body,/横坐标/);
       verifyNoOtherExample(direct.decision.body);
       assert.equal(direct.decision.activity,null);
+      await deferredCheck;
       assert.deepEqual(errors,[]);
       await cue.close();
     } finally {
       await browser.close();
     }
   });
-  console.log('PASS confirmed guidance, mobile direct cue, lecture page change and page-specific follow-up over HTTP');
+  console.log('PASS confirmed guidance, mobile direct cue, page-specific follow-up and reopening the saved lecture page');
 }
 
 verifyMaterials().then(verifyBrowser).catch(error=>{console.error(error);process.exitCode=1;});

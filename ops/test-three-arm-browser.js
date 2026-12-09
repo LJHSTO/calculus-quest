@@ -16,10 +16,15 @@ async function survey(page,count){
   for(const field of await fields.all()){
     if(!await field.isVisible())continue;
     if(await field.locator('textarea').count())await field.locator('textarea').fill('希望先对照图上的读数。');
-    else {const options=field.locator('input');await options.nth(Math.min(1,await options.count()-1)).check();}
+    else {
+      const unknown=field.getByRole('radio',{name:'无法判断',exact:true});
+      if(await unknown.count())await unknown.check();
+      else {const options=field.locator('input');await options.nth(Math.min(1,await options.count()-1)).check();}
+    }
   }
   const receipt=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/survey'));
-  await button(dialog,'保存并继续').click();assert.equal((await receipt).status(),200);await dialog.waitFor({state:'hidden'});
+  await button(dialog,'保存并继续').click();const saved=await receipt;assert.equal(saved.status(),200);await dialog.waitFor({state:'hidden'});
+  return (await saved.json()).data.answers;
 }
 async function quiz(page,id,questions){
   await page.waitForFunction(id=>getUnit()?.id===id,id);
@@ -168,7 +173,8 @@ async function main(){
       const enrolled=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/study/enroll'));
       await enter.click();assert.equal((await enrolled).status(),200);
       assert.equal((await api('/api/learning/learner-preferences',null,token)).preparation.stage,'baseline');
-      step='基线';const baseline=await api('/api/study/survey?stage=baseline',null,token);await survey(page,baseline.items.length);
+      step='基线';const baseline=await api('/api/study/survey?stage=baseline',null,token);const baselineAnswers=await survey(page,baseline.items.length);
+      for(const id of ['prior_trust_correctness','prior_trust_detection','prior_trust_goal'])assert.equal(baselineAnswers[id],'unknown');
       const pre=await api('/api/study/state',null,token);step='前测';await quiz(page,'V14-C1-pre',bank.questions('pre',pre.run.assessmentOrder[0]));
       await page.locator('[data-quiz-path-action=pilot-next]:visible').last().click();step='操作指引与配置';await guidance(page,arm);
       const initial=await api('/api/learning/learner-preferences',null,token);assert.equal(initial.study.arm,arm);assert.equal(initial.preparation.stage,'ready');assert.equal(initial.enabled,false);
@@ -214,7 +220,10 @@ async function main(){
         }}
       }
       step='后测';await quiz(page,'V14-C1-post',bank.questions('post',pre.run.assessmentOrder[1]));await primary(page).click();step='最终回顾';await review(page,arm,true);
-      step='结束问卷';const final=await api('/api/study/survey?stage=final',null,token);await survey(page,final.items.length);const result=await api('/api/study/state',null,token);assert.ok(result.run.finalSurveyAt);assert.ok(result.run.finalReviewAt);
+      step='结束问卷';const final=await api('/api/study/survey?stage=final',null,token);const finalAnswers=await survey(page,final.items.length);
+      for(const id of ['post_trust_correctness','post_trust_detection','post_trust_goal'])assert.equal(finalAnswers[id],'unknown');
+      assert.equal(Object.hasOwn(finalAnswers,'configuration_burden'),arm!=='A');
+      const result=await api('/api/study/state',null,token);assert.ok(result.run.finalSurveyAt);assert.ok(result.run.finalReviewAt);
       const exported=await api('/api/admin/three-arm/export?mode=preview',null,admin);
       const savedReviews=exported.records.filter(row=>row.run_id===result.run.id&&['review','final_review'].includes(row.kind));
       assert.deepEqual(savedReviews.map(row=>row.slot).sort(),['S1','final']);

@@ -231,6 +231,8 @@
     syncProactiveCheckState(meta);
     const locked = quizAssistantLocked(meta, false)
       || Boolean(proactiveStudy.agentAssistanceBlocked || activeProactiveOutcomeSession() || global.ThreeArmStudyUI?.judgmentActive);
+    const quizParticipationOnly = Boolean(meta.isQuiz && !meta.quizSubmitted && quizParticipationAccessAllowed(meta)
+      && !proactiveStudy.agentAssistanceBlocked && !activeProactiveOutcomeSession() && !global.ThreeArmStudyUI?.judgmentActive);
     const scope=proactiveScopeKey(meta);
     const cycleMatchesPage = cycle => {
       const page = cycle.lecturePage ?? cycle.content?.lecturePage ?? cycle.inquiry?.observed?.slidePage;
@@ -272,7 +274,7 @@
       taskError: taskRequestError?.unitId===meta.unitId&&taskRequestError.sceneType===(meta.sceneType||'slide')?taskRequestError.message:'',
       reply: messages.filter(message=>message.role==="assistant"&&!message.error).slice(-1).map(message=>({id:message.id,text:message.content||"",streaming:message.streaming===true}))[0]||null,
       replyQuestionId: messages.filter(message=>message.role==="assistant"&&!message.error).at(-1)?.contextRef?.questionId || activeContext?.questionId || "",
-      signedIn: isSignedInNow(), active: learningViewActive(), locked,
+      signedIn: isSignedInNow(), active: learningViewActive(), locked, quizParticipationOnly,
       ownerKey: isSignedInNow() ? String(state?.participant?.participantId || "") : "",
       managed: proactiveStudyManaged(meta), loaded: proactiveStudy.loaded,
       collectionEnabled: proactiveCollectionEnabled(meta),
@@ -1140,7 +1142,8 @@ const proactiveJustificationDrafts = new Map();
       }
       control.dataset.companionState=status;
       const label=control.querySelector('span');
-      const controlWording=status==='idle'&&control.getAttribute('aria-expanded')==='true'?'先收起 ▾':wording;
+      const controlWording=snapshot.quizParticipationOnly?'研究参与'
+        :status==='idle'&&control.getAttribute('aria-expanded')==='true'?'先收起 ▾':wording;
       if(label&&label.textContent!==controlWording)label.textContent=controlWording;
       if(control.title!==controlWording)control.title=controlWording;
       if(control.getAttribute('aria-label')!==controlWording)control.setAttribute('aria-label',controlWording);

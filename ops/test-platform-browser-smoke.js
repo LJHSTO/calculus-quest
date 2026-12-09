@@ -216,6 +216,16 @@ async function openStudentAssistant(page) {
   }
 }
 
+async function openLessonRail(page) {
+  const rail = page.locator("#lesson-rail");
+  if (!await rail.isVisible()) {
+    const mobilePath = page.locator('button[data-workspace-pane="path"]');
+    if (await mobilePath.isVisible()) await mobilePath.click();
+    else await page.locator("#lesson-rail-toggle").click();
+  }
+  await rail.waitFor({ state: "visible", timeout: 10000 });
+}
+
 async function submitV14C3Posttest(page) {
   assert.ok(v14C3PostQuiz?.questions?.length, "V14-C3 posttest fixture is missing");
   const answers = v14C3PostQuiz.questions.map((question) => ({
@@ -413,6 +423,8 @@ async function main() {
     const assistantPanel = page.locator("#knowledge-assistant-panel");
     await openStudentAssistant(page);
     await assistantPanel.waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(await page.locator("[data-knowledge-form]").isVisible(), false, "前测期间只开放研究参与设置");
+    assert.equal(await page.locator("#workspace-tab-notes").isVisible(), false, "前测期间不开放笔记");
     const studyParticipation = page.locator(
       "[data-knowledge-study-participation]"
     );
@@ -644,7 +656,8 @@ async function main() {
     await proactiveScopePreference.scrollIntoViewIfNeeded();
     await page.screenshot({ path: proactiveScopePreferenceMobileScreenshotPath });
     await proactiveScopePreference.locator("[data-knowledge-proactive-scope-restore]").click();
-    await proactiveScopePreference.waitFor({ state: "hidden", timeout: 10000 });
+    await proactiveScopePreference.locator("[data-knowledge-proactive-scope-restore]").waitFor({ state: "hidden" });
+    await proactiveScopePreference.locator("[data-knowledge-scope-mute]").waitFor({ state: "visible" });
     const outcomesButton = page.locator("[data-proactive-outcomes-open]");
     assert.equal(await outcomesButton.isDisabled(), true);
     assert.equal((await outcomesButton.textContent())?.trim(), "尚未开放");
@@ -684,13 +697,7 @@ async function main() {
         document.querySelector("#knowledge-assistant-panel")?.getAttribute("aria-hidden") === "true"
       ));
     }
-    const lessonRail = page.locator("#lesson-rail");
-    if (!await lessonRail.isVisible()) {
-      const mobilePath = page.locator('button[data-workspace-pane="path"]');
-      if (await mobilePath.isVisible()) await mobilePath.click();
-      else await page.locator("#lesson-rail-toggle").click();
-    }
-    await lessonRail.waitFor({ state: "visible", timeout: 10000 });
+    await openLessonRail(page);
     const outcomePanel = page.locator("#chapter-outcome-panel");
     await outcomePanel.waitFor({ state: "visible", timeout: 10000 });
     assert.equal(
@@ -776,18 +783,31 @@ async function main() {
     await activeOutcomeActions.filter({ hasText: "暂时离开" }).click();
     await outcomesLayer.waitFor({ state: "hidden", timeout: 10000 });
 
+    await openLessonRail(page);
     await outcomePanel.locator('.outcome-path-step.is-active').first().click();
     await outcomesLayer.waitFor({ state: "visible", timeout: 10000 });
     await outcomesLayer.locator(".knowledge-outcome-active").waitFor({
       state: "visible",
       timeout: 10000
     });
+    await outcomesLayer.getByText("已恢复同一测量会话；暂停期间不计入作答时长。", { exact: true }).waitFor();
     assert.equal(await outcomesLayer.getByRole("button", { name: "永久跳过", exact: true }).count(), 0);
     // A paused measurement still protects independent answering. Complete it
     // before testing assistance; the removed skip button must not be replaced
     // with a test-only bypass of that protection.
-    const groups=await outcomesLayer.locator('input[type=radio]').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.name))]);
-    for(const name of groups)await outcomesLayer.locator(`input[name="${name}"]`).first().check();
+    const fields = outcomesLayer.locator('.knowledge-outcome-active fieldset');
+    for (const [index, field] of (await fields.all()).entries()) {
+      const first = field.locator('input[type=radio]').first();
+      if (await first.isChecked()) continue;
+      const saved = page.waitForResponse(response => response.url().endsWith('/api/learning/proactive/outcomes/draft'));
+      await first.check();
+      const receipt = await saved;
+      assert.equal(receipt.status(), 200);
+      assert.equal((await receipt.json()).answered, index + 1, '保存新答案时应保留此前的答案');
+      assert.equal(await first.isChecked(), true);
+    }
+    assert.equal(await outcomesLayer.locator('.knowledge-outcome-active input:checked').count(),
+      await fields.count(), '已确认保存的答案应全部保留');
     await outcomesLayer.locator('.knowledge-outcome-submit').click();
     await outcomesLayer.locator('.knowledge-outcome-active').waitFor({state:'hidden'});
     await page.keyboard.press("Escape");

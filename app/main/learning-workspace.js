@@ -302,7 +302,9 @@
       });
       return;
     }
-    if (review.sceneType === 'slide') global.LearningWorkspace.showLecture();
+    if (review.sceneType === 'slide') {
+      if (global.LearningWorkspace.showLecture() !== false) global.OpenMaicSlide?.openPage(unit.id, review.lecturePage);
+    }
     else if (!review.sceneType || !showCoreOrAlternate(review.sceneType)) {
       if (!openCore()) global.LearningWorkspace.showInteractive();
     }
@@ -328,7 +330,7 @@
     for (const review of reviews) {
       const row = document.createElement('li');
       const title = document.createElement('strong');
-      title.textContent = review.title;
+      title.textContent = review.lecturePage ? `${review.title} · 第 ${review.lecturePage} 页` : review.title;
       row.append(title);
       if (review.prompt) {
         const prompt = document.createElement('p');
@@ -459,7 +461,10 @@
   function syncSupportNotice(next=global.KnowledgeAssistant?.designSpaceSnapshot?.()) {
     const previous=pendingSnapshot;
     pendingSnapshot=next;
-    shell.dataset.assistantLocked=String(next?.locked===true);
+    const participationOnly=next?.quizParticipationOnly===true;
+    shell.dataset.assistantLocked=String(next?.locked===true&&!participationOnly);
+    shell.dataset.quizParticipationOnly=String(participationOnly);
+    if(participationOnly&&tab!=='chat')selectTab('chat');
     const sameTask=previous&&next&&previous.ownerKey===next.ownerKey&&previous.runId===next.runId
       &&(previous.learningGeneration??previous.generation)===(next.learningGeneration??next.generation)
       &&previous.unitId===next.unitId&&previous.sceneType===next.sceneType&&previous.learningSurface===next.learningSurface;
@@ -485,7 +490,7 @@
     // With the floating locator, a blank tools rail consumes valuable task
     // space. Inline ownership always closes it; an explicit manual chat or
     // the independent sidebar placement is the only reason to show chat here.
-    if(inlineHelp||next?.locked||eligible&&tab==='chat'&&!next.assistantOpen&&!sidebarHelp){
+    if(inlineHelp||next?.locked&&!participationOnly||eligible&&tab==='chat'&&!next.assistantOpen&&!sidebarHelp){
       if(!toolsCollapsed)setToolsCollapsed(true,false,false);
       if(compactWorkspace()&&shell.dataset.workspacePane==='assistant')setMobilePane('course');
     }
@@ -1214,7 +1219,8 @@
     // Bootstrap can render cached units before auth/snapshot hydration has completed.
     if (state.authToken && typeof learningSnapshotReady !== 'undefined' && !learningSnapshotReady) return;
     const unit = typeof getUnit === "function" ? getUnit() : null;
-    if(unit?.type==='quiz'&&!(state.submittedQuizzes||[]).includes(unit.id)){
+    if(unit?.type==='quiz'&&!(state.submittedQuizzes||[]).includes(unit.id)
+      && !(pendingSnapshot?.unitId===unit.id&&pendingSnapshot.quizParticipationOnly)){
       shell.dataset.assistantLocked='true';
       if(!toolsCollapsed)setToolsCollapsed(true,false,false);
     }
@@ -1331,7 +1337,8 @@
       const snapshot = global.KnowledgeAssistant?.workspaceSnapshot?.();
       if (nextCollapsed && $("#knowledge-assistant-root").classList.contains("is-open")) {
         global.KnowledgeAssistant.close();
-      } else if (!nextCollapsed && tab === "chat" && snapshot && !snapshot.locked && !snapshot.pendingSupport) {
+      } else if (!nextCollapsed && tab === "chat" && snapshot
+        && (pendingSnapshot?.quizParticipationOnly || !snapshot.locked && !snapshot.pendingSupport)) {
         global.KnowledgeAssistant.open();
       } else {
         global.KnowledgeAssistant?.sync?.();
@@ -1521,7 +1528,7 @@
         setCoachVisible(true);
       }
     },
-    showLecture: () => { if (compactWorkspace()) setMobilePane('course'); setCanvasMode("slide"); },
+    showLecture: () => { if (compactWorkspace()) setMobilePane('course'); return setCanvasMode("slide"); },
     showInteractive: () => { if (compactWorkspace()) setMobilePane('course'); setCanvasMode("interactive"); },
     showTask: ({hideAssistant=false}={}) => {
       if (compactWorkspace()&&shell.dataset.workspacePane!=='course') setMobilePane('course');

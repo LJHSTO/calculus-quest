@@ -202,16 +202,20 @@ function publicDeferredReviews(user, generation) {
     ||mainLearningStudy.manages(user)||studyWorkbench.protects(user)||supportCycles.protects(user,generation)
     ||db.listProactivePolicyStates(user,proactiveStudyConfig.experimentId).some(hasPendingProactiveCheck))return [];
   const units = assistantIndexForUser(user).units;
+  const pageForReview = (unitId, sceneType, page) =>
+    sceneType === 'slide' ? lectureSupport.lecturePage(unitId, page)?.page : undefined;
   const cycles = supportCycles.deferredReviews(user, generation)
     .filter(c => c.experimentId === proactiveStudyConfig.experimentId)
     .map(c => ({
       id: c.id, source: "support_cycle", unitId: c.scope, sceneType: c.sceneType,
+      lecturePage: pageForReview(c.scope, c.sceneType, c.lecturePage ?? c.inquiry?.observed?.slidePage),
       prompt: c.inquiry?.text || "", savedAt: c.responseAt
     }));
   const offers = db.deferredProactiveReviews(user, proactiveStudyConfig.experimentId, generation).map(row => {
     const offer = parseStoredJson(row.presentation || "{}", {});
     return {
       id: row.decision_id, source: "offer", unitId: row.unit_id, sceneType: row.scene_type,
+      lecturePage: pageForReview(row.unit_id, row.scene_type, offer.lecturePage),
       questionId: offer.questionId || offer.questionContext?.questionId || "",
       prompt: offer.invitation || offer.title || "", savedAt: row.resolved_at
     };

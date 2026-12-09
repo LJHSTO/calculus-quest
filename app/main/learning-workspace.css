@@ -408,6 +408,7 @@ body:has(#learn-view.active) .mobile-browser-notice { display: none; }
 #learn-view .core-learning-workspace.tools-collapsed .workspace-chat-pane > .learning-support-surface{display:none!important;}
 #learn-view .core-learning-workspace[data-assistant-locked="true"]{--classroom-agent-width:0px;}
 #learn-view .core-learning-workspace[data-assistant-locked="true"]>.learning-workspace-tools{display:none!important;}
+#learn-view .core-learning-workspace[data-quiz-participation-only="true"] .workspace-tabs{display:none;}
 .workspace-chat-pane > .learning-support-surface{flex-shrink:0;}
 .learning-support-surface.is-collapsed > :not(.support-surface-header){display:none!important;}
 .workspace-chat-pane:has(> .learning-support-surface:not([hidden]):not(.is-collapsed) :is(.task-response-form,.support-chat-form)) > .knowledge-assistant-root{display:none;}
