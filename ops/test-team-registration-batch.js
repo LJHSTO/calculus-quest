@@ -73,7 +73,8 @@ async function main(){
       await page.locator('#auth-gate').waitFor({state:'hidden'});
       assert.equal((await request('/api/auth/login',{identifier:uiInvite.code,password})).status,200,'CQ number remains a login alias after UI registration');
       await page.close();
-      const adminPage=await browser.newPage();
+      const adminContext=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
+      const adminPage=await adminContext.newPage();
       await adminPage.goto(`${base}/three-arm-admin.html#team-invitation`);
       await adminPage.locator('#study-admin-token').fill(admin);
       await adminPage.locator('#study-admin-enter').click();
@@ -81,11 +82,32 @@ async function main(){
       await panel.getByLabel('生成数量（1–100）').fill('2');
       await panel.getByLabel('分组方式').selectOption('C');
       await panel.getByRole('button',{name:'生成注册链接'}).click();
-      await adminPage.waitForFunction(()=>document.querySelector('#team-invitation fieldset textarea')?.value.split('\n').length===2);
-      const rows=(await panel.locator('fieldset textarea').getAttribute('value'))||await panel.locator('fieldset textarea').evaluate(el=>el.value);
-      assert.equal(rows.split('\n').length,2,'admin page creates a batch in the selected group mode');
+      const recipients=panel.locator('fieldset li');
+      await recipients.nth(1).waitFor();
+      assert.equal(await recipients.count(),2,'admin page creates a batch in the selected group mode');
       assert.match(await panel.locator('fieldset').innerText(),/指定 C 组/);
-      await adminPage.close();
+      const first=recipients.first(),code=await first.locator('span').innerText();
+      const url=await first.getByRole('link',{name:'打开链接'}).getAttribute('href');
+      const copy=first.getByRole('button',{name:/复制邀请/});
+      await copy.click();
+      await panel.locator('p[role=status]').getByText('邀请已复制，可直接发送给这位测试者。').waitFor();
+      assert.equal(await adminPage.evaluate(()=>navigator.clipboard.readText()),`CQ 编号：${code}\n${url}`,'one recipient receives one complete link on its own line');
+      await panel.getByText('批量表格',{exact:true}).click();
+      await panel.getByRole('button',{name:'复制批量表格'}).click();
+      await panel.locator('p[role=status]').getByText('批量表格已复制。').waitFor();
+      const rows=(await adminPage.evaluate(()=>navigator.clipboard.readText())).split('\n');
+      assert.equal(rows.length,2);
+      assert.equal(rows[0],`${code}\t${url}`);
+
+      await adminPage.evaluate(()=>{
+        navigator.clipboard.writeText=async()=>{throw new Error('Clipboard unavailable');};
+        document.execCommand=()=>{throw new Error('Copy command unavailable');};
+      });
+      await copy.click();
+      const fallback=first.getByRole('textbox');
+      await fallback.waitFor();
+      assert.equal(await fallback.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),`CQ 编号：${code}\n${url}`,'select the complete invitation for manual copy when clipboard APIs are blocked');
+      await adminContext.close();
     }finally{await browser.close();}
     console.log('team registration batch tests passed');
   }finally{
