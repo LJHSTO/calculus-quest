@@ -497,7 +497,7 @@ async function browserJourney() {
         await card.waitFor();
         assert.equal(await card.locator('p').count(), 3);
         assert.match(await card.innerText(), /核心互动.*概念核对/);
-        assert.match(await card.innerText(), /留步自查.*任务旁并排.*先询问.*接受.*关键线索.*追问了 1 次/s);
+        assert.match(await card.innerText(), /先留一次自查.*课件或题目旁.*先询问.*接受.*关键线索.*追问了 1 次/s);
         assert.match(await card.innerText(), /随后你独立答对了检查小题.*对照当时的设置、介入过程与后续独立表现/);
         assert.doesNotMatch(await card.innerText(), /调整「|多拆一步/);
         assert.equal(await card.evaluate(node => getComputedStyle(node).borderLeftWidth), '3px');
@@ -534,24 +534,38 @@ async function browserJourney() {
         await item.locator('.item-body').waitFor();
       }
       const materials = await flow.locator('#section-regulation').innerText();
-      assert.match(materials, /直接显示简短提示.*左右极限不等/s);
-      assert.match(materials, /做完一小步再提醒.*模型甲.*后续补测/s);
-      assert.match(materials, /独立检验.*已自动安静收起/);
+      assert.match(materials, /直接显示一条线索.*左右极限不等/s);
+      assert.match(materials, /较短间隔.*模型甲.*后续补测/s);
+      assert.match(materials, /独立检验[\s\S]*?知点已自动安静收起/);
       assert.match(materials, /分叉点数据到齐.*方案丙.*方案丁.*实测输出/s);
       assert.match(materials, /设置与学习记录.*当时六维设置.*三题过程记录.*独立检查与反馈/s);
       assert.match(materials, /原设置对应的知点行为/);
       assert.match(materials, /客观计分规则/);
-      assert.match(materials, /☐ 放大 x = 4 左侧近处/);
+      assert.match(materials, /☐\s*放大[\s\S]*?x=4 左侧近处 \[3\.4, 4\)/);
       assert.match(materials, /此阶段可见的记录/);
       assert.doesNotMatch(materials, /\[object Object\]|reflectionReasonChoice|curves_abc|independent_and_crowded/);
       assert.equal(await flow.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       assert.equal(await flow.locator('#section-onboarding-sandbox details').count(), 3);
+      const xForm = catalog.sections.find(section => section.id === 'form-x');
+      const [x1] = xForm.items;
+      const objective = flow.locator(`[data-key="form-x:${x1.id}"]`);
+      await objective.locator('summary').click();
+      const label = x1.options.find(option => option.value === x1.answer[0]).label;
+      assert.ok((await objective.locator('.answer-box').innerText()).includes(label));
+      const shortAnswer = xForm.items.find(item => item.type === 'short_answer');
+      const written = flow.locator(`[data-key="form-x:${shortAnswer.id}"]`);
+      await written.locator('summary').click();
+      await written.locator('.item-body').waitFor();
+      assert.ok(await written.getByText('本题满分 2 分',{exact:true}).isVisible());
+      assert.equal(await written.locator('.rubric td:nth-child(2)').allTextContents().then(values=>values.join(',')),'1,1');
+      assert.ok(await written.locator('.question-text .katex').count());
+      assert.equal(await flow.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       for (const id of ['D1','D6']) {
         const item = flow.locator(`[data-key="common-introduction:${id}"]`);
         await item.locator('summary').click();
         await item.locator('.item-body').waitFor();
       }
-      assert.match(await flow.locator('#section-common-introduction').innerText(), /及时提醒[\s\S]*留步自查[\s\S]*深度留白[\s\S]*点到即止[\s\S]*按需追问[\s\S]*分步到底/);
+      assert.match(await flow.locator('#section-common-introduction').innerText(), /较早提醒[\s\S]*先留一次自查[\s\S]*多条线索后提醒[\s\S]*先自己试[\s\S]*需要时再问[\s\S]*选择下一步/);
       await flow.close();
     }
     const exportData = await api('admin/three-arm/export?mode=preview');

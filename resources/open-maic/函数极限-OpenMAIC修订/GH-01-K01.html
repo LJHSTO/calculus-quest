@@ -431,7 +431,7 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
         <h1>反例挑战</h1>
         <p>两个点能定出一条规则吗？<br>
         面板上有两个已确认的点：<b>(0,1)</b> 与 <b>(1,3)</b>。<br>
-        两条候选规则都通过了这两个点。你能找到一个“反例”来区分它们吗？</p>
+        两条规则都能算出这两组输入和输出。请找一个新输入，看看两条规则会不会给出不同的结果。</p>
         <button class="btn-main" onclick="startGame()">开始挑战</button>
     </div>
 
@@ -450,10 +450,10 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
 
         <aside id="counterexample-guide" aria-label="任务步骤">
             <strong id="counterexample-stage" data-task-progress role="status">第 1 组 / 共 2 组</strong>
-            <p>每组先选一个新输入，分别算出两个输出并提交，再完成下方的判断。</p>
+            <p id="counterexample-instruction">把同一个新输入分别代入两条规则，填入各自的计算结果。</p>
         </aside>
         <div class="points-display">
-            <div style="font-size: 0.8rem; color: #888; margin-bottom: 5px;">已知点 (已确认)</div>
+            <div style="font-size: 0.8rem; color: #667085; margin-bottom: 5px;">已知记录（输入，输出）</div>
             <span class="point-tag" id="p1">(0, 1)</span>
             <span class="point-tag" id="p2">(1, 3)</span>
         </div>
@@ -495,8 +495,8 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
             <table class="comparison-table">
                 <tr>
                     <th scope="col">规则</th>
-                    <th scope="col">你的预测</th>
-                    <th>真实计算结果</th>
+                    <th scope="col">你填的输出</th>
+                    <th scope="col">规则算出的输出</th>
                 </tr>
                 <tr>
                     <th scope="row" id="compare-rule-a">甲</th>
@@ -549,9 +549,9 @@ html,body{overflow-x:clip}</style><script src="../主动探索证据/native-task
       ],
       "inputs": [-2, -1, 2, 3],
       "options": [
-        {"text": "两条规则符合旧样本，在新输入处给出不同输出", "correct": true},
-        {"text": "两条规则符合旧样本，只是公式的写法不同", "correct": false},
-        {"text": "再检查几个新输入，就能证明规则完全相同", "correct": false}
+        {"text": "同一个新输入得到不同输出，所以两条规则不同。", "correct": true},
+        {"text": "两个已知输入的输出都相同，所以两条规则相同。", "correct": false},
+        {"text": "新输入的输出不同，说明其中一条规则算错了。", "correct": false}
       ]
     },
     {
@@ -672,6 +672,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Update UI
         document.getElementById('level-title').textContent = `第 ${currentLevelIdx + 1} 关：寻找反例`;
         document.getElementById('counterexample-stage').textContent = `当前第 ${2*currentLevelIdx+1} / 4 步 · 选新输入，填两栏后提交`;
+        document.getElementById('counterexample-instruction').textContent = '把同一个新输入分别代入两条规则，填入各自的计算结果。';
         document.getElementById('score-display').textContent = `积分: ${score}`;
         
         // Points
@@ -781,18 +782,23 @@ document.addEventListener('DOMContentLoaded', function() {
         outputAttempted=false;syncContinue();
         CQCoursewareOptions.enter('reason:'+currentLevelIdx);
         document.getElementById('reason-question').textContent=deeperCore&&currentLevelIdx===1
-          ?'2. 在丙的规则 3x − 1 上加一项，让新规则仍通过 (1, 2) 和 (2, 5)，但在 x = 0 时与丙、丁的输出都不同。应该加哪一项？':'2. 判断这组证据说明了什么：';
+          ?'2. 给规则丙 3x − 1 加上一项。新规则在 x = 1 和 x = 2 的输出要保持不变，在 x = 0 的输出要与丙、丁都不同。你会加哪一项？'
+          :'2. 比较表格最后一列。这两个输出能说明什么？';
         
         // Update comparison table
         document.getElementById('counterexample-stage').textContent=`当前第 ${2*currentLevelIdx+2} / 4 步 · ${currentLevelIdx&&deeperCore?'选择一项构造新规则':'点选能解释这组记录的理由'}`;
+        document.getElementById('counterexample-instruction').textContent=currentLevelIdx&&deeperCore
+          ? '把 1、2、0 分别代入候选式，核对加上它会改变哪些输出。'
+          : '横着读表，比较两条规则在同一个输入处算出的结果。';
         document.getElementById('comparison-input').textContent='新输入 x = '+selectedInput;
         document.getElementById('compare-rule-a').textContent=level.rules[0].name;
         document.getElementById('compare-rule-b').textContent=level.rules[1].name;
         document.getElementById('comp-pred-a').textContent = document.getElementById('out-a').value;
         document.getElementById('comp-pred-b').textContent = document.getElementById('out-b').value;
         const outputsMatch=['out-a','out-b'].every((id,i)=>document.getElementById(id).value!=='' && Number(document.getElementById(id).value)===calculateRule(i,selectedInput));
-        document.getElementById('comp-true-a').textContent = outputsMatch?calculateRule(0,selectedInput):'待核对';
-        document.getElementById('comp-true-b').textContent = outputsMatch?calculateRule(1,selectedInput):'待核对';
+        document.getElementById('comp-true-a').textContent = calculateRule(0,selectedInput);
+        document.getElementById('comp-true-b').textContent = calculateRule(1,selectedInput);
+        if (!outputsMatch) showFeedback('你填的输出已保存。请用最后一列给出的计算结果判断。', 'success');
 
         // Update steps
         document.getElementById('step-1').classList.replace('active', 'done');
@@ -816,8 +822,11 @@ document.addEventListener('DOMContentLoaded', function() {
         CQ.attempt(opt.correct,"反例解释",{task:"reason",round:currentLevelIdx,values:[CQCoursewareOptions.active?opt.id:opt.historicValue]});
         if (opt.correct) {
             if(!gameActive) return; gameActive=false; CQ.complete();
+            document.querySelectorAll('#options-container button').forEach(button => { button.disabled = true; });
             reasonAttempted=false;syncContinue();
-            showFeedback(deeperCore&&currentLevelIdx===1?'判断正确。两处已知输入的输出都保持不变；在 x = 0 时，新规则输出 3，丙输出 −1，丁输出 1。':"结论正确！你成功证明了两个点不能确定唯一规则。", "success");
+            showFeedback(deeperCore&&currentLevelIdx===1
+              ? '新规则在两个已知输入处保留了原来的输出。在 x = 0 时，新规则输出 3，丙输出 −1，丁输出 1。'
+              : '两条规则符合这两条已知记录，但在同一个新输入处给出不同输出。因此，只凭这两条记录还不能选定其中一条。', 'success');
             score += 20;
             nextLevel();
         } else {
@@ -855,6 +864,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if(config.levels[currentLevelIdx].inputs.includes(s.selectedInput)){const b=[...document.querySelectorAll('.input-btn')].find(b=>Number(b.textContent)===s.selectedInput);if(b)selectInput(s.selectedInput,b);}
         document.getElementById('out-a').value=typeof s.outA==='string'?s.outA.slice(0,20):'';document.getElementById('out-b').value=typeof s.outB==='string'?s.outB.slice(0,20):'';
         if(s.conclusion&&selectedInput!==null)showConclusion();currentLevelIdx=s.currentLevelIdx;usedHint=s.usedHint===true;gameActive=s.gameActive===true;
+        if (!gameActive) document.querySelectorAll('#options-container button').forEach(button => { button.disabled = true; });
         outputAttempted=deeperCore&&s.outputAttempted===true&&!s.conclusion;reasonAttempted=deeperCore&&s.reasonAttempted===true&&s.conclusion;syncContinue();
       },after:(s,saved)=>{
         const feedback=document.getElementById('feedback');

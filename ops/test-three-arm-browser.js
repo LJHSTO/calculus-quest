@@ -71,7 +71,7 @@ async function nativeLesson(page,id,arm,{openQuiz=true}={}){
       const help=page.locator('.support-goal-message:not(.support-inquiry):visible');await help.locator('[data-support-body]').waitFor();
       await button(page.locator('.task-support-panel:visible'),'结束本轮帮助').click();await help.waitFor({state:'hidden'});
     }
-    await fill('#out-b',7);await click('button[onclick="submitComparison()"]');await click(button(frame,'两条规则符合旧样本，在新输入处给出不同输出'));await click('.r7-continue:visible');
+    await fill('#out-b',7);await click('button[onclick="submitComparison()"]');await click(button(frame,'同一个新输入得到不同输出，所以两条规则不同。'));await click('.r7-continue:visible');
     await click(frame.locator('#input-grid button').filter({hasText:/^0$/}));await fill('#out-a',-1);await fill('#out-b',1);await click('button[onclick="submitComparison()"]');await click(button(frame,'2(x − 1)(x − 2)'));
   }else if(id===points[1]){
     for(const [i,value]of [5,4,1].entries()){if(i)await click('#height-next-case');if(i===0){await fill('#coordinate-rule-a',5);await fill('#coordinate-rule-b',6);}if(i===2)await fill('#coordinate-hole',4);await fill('#height-answer',value);await click('#height-task button[type=submit]');}
@@ -185,7 +185,7 @@ async function main(){
           const calibration=page.locator('.first-lesson-calibration:visible').first();await calibration.waitFor();
           if(arm==='B'){
             await button(calibration,'微调一下设置').click();const settings=page.locator('#learner-setup[open]');await settings.waitFor();
-            for(const [dim,label,value] of [['D1','提醒灵敏度','selective'],['D6','后续方式','adaptive']]){
+            for(const [dim,label,value] of [['D1','提醒条件','selective'],['D6','继续帮助','adaptive']]){
               await settings.getByRole('button',{name:label,exact:true}).click();
               const choices=settings.locator(`[data-group=${dim}] label`);assert.equal(await choices.count(),3);
               for(const [width,height] of [[1440,900],[1280,800],[390,844]]){

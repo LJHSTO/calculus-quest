@@ -225,7 +225,7 @@ function setAuthMode(mode) {
     const registrationLink = window.StudyEntry?.arm === 'assigned' && Boolean(window.StudyEntry?.registrationToken);
     els.loginCopy.textContent = authMode === "register"
       ? registrationLink
-        ? "这个一次性注册链接已经绑定实验编号。设置密码后即可进入实验。"
+        ? "此注册链接已绑定 CQ 编号。昵称和邮箱选填，设置密码后完成注册。"
         : "创建一个学习账号，下次可以用昵称或邮箱回来继续。"
       : "输入注册时使用的昵称或邮箱，继续你的学习进度。";
   }
@@ -233,7 +233,7 @@ function setAuthMode(mode) {
   const registerNote = document.querySelector("[data-register-note] span");
   if (registerNote) {
     registerNote.textContent = window.StudyEntry?.arm === 'assigned' && window.StudyEntry?.registrationToken
-      ? "此链接已绑定实验编号，不需要另填邀请码或 CQ 编号。"
+      ? "此链接已绑定 CQ 编号，无需填写邀请码或 CQ 号。昵称和邮箱选填；未填昵称时可用 CQ 号登录。"
       : "实验注册使用主试发放的 CQ 编号作为昵称，密码为 12–72 个字符。";
   }
   if (els.loginIdentifier) {
@@ -254,11 +254,11 @@ function setAuthMode(mode) {
   const inviteLabel = els.registerInvite?.closest('label');
   const nicknameLabel = els.nickname?.closest('label');
   if (inviteLabel) inviteLabel.hidden = registrationLink;
-  if (nicknameLabel) nicknameLabel.hidden = registrationLink;
+  if (nicknameLabel) nicknameLabel.hidden = false;
   if (els.nickname) {
     els.nickname.required = studyRegistration && !registrationLink && authMode === 'register';
-    els.nickname.placeholder = studyRegistration ? '输入主试发放的 CQ 编号' : '2-24 个字符';
-    els.nickname.previousElementSibling.textContent = studyRegistration ? '昵称（CQ 编号）' : '昵称（选填）';
+    els.nickname.placeholder = registrationLink ? '2-24 个字符，选填' : studyRegistration ? '输入主试发放的 CQ 编号' : '2-24 个字符';
+    els.nickname.previousElementSibling.textContent = studyRegistration && !registrationLink ? '昵称（CQ 编号）' : '昵称（选填）';
   }
   if (els.email) els.email.required = false;
   if (els.registerPassword) {

@@ -232,7 +232,12 @@
     const locked = quizAssistantLocked(meta, false)
       || Boolean(proactiveStudy.agentAssistanceBlocked || activeProactiveOutcomeSession() || global.ThreeArmStudyUI?.judgmentActive);
     const scope=proactiveScopeKey(meta);
-    const savedCycle=meta.unitType==='knowledge'?(proactiveStudy.supportCycles||[]).find(c=>c.scope===scope):null;
+    const cycleMatchesPage = cycle => {
+      const page = cycle.lecturePage ?? cycle.content?.lecturePage ?? cycle.inquiry?.observed?.slidePage;
+      if (cycle.status === 'awaiting_check' || meta.chapterId !== 'V14-C1' || cycle.sceneType !== 'slide') return true;
+      return page ? page === meta.lecturePage : !meta.lecturePage || cycle.status === 'queued';
+    };
+    const savedCycle=meta.unitType==='knowledge'?(proactiveStudy.supportCycles||[]).find(c=>c.scope===scope&&cycleMatchesPage(c)):null;
     // A scene can be momentarily unready when a slide/interactive surface
     // remounts. A saved help round still belongs to the same knowledge point.
     const boundHelp=Boolean(global.SupportCycleUI?.active(savedCycle) ||
@@ -243,6 +248,7 @@
     const check = eligible && !global.FirstSessionBudget?.closed ? proactiveVerificationCheck(meta) : null;
     const offer = eligible && !global.FirstSessionBudget?.closed && proactiveDecision?.unitId === meta.unitId
       && (meta.unitType==='knowledge' || !proactiveDecision.sceneType || proactiveDecision.sceneType === (meta.sceneType||'slide'))
+      && offerMatchesLecturePage(proactiveDecision,meta)
       && !global.SupportCycleUI?.deferCue?.(proactiveDecision)
       && (!proactiveStudyManaged(meta) || proactiveDecision.serverIssued === true)
       ? proactiveDecision : null;
@@ -254,7 +260,7 @@
       ?sceneBound.sceneType:'';
     return {
       scopeKey: proactiveScopeKey(meta), unitId: meta.unitId, unitLabel: meta.unitLabel,
-      unitType: meta.unitType, chapterId: meta.chapterId, sceneType: meta.sceneType, learningSurface: meta.learningSurface,
+      unitType: meta.unitType, chapterId: meta.chapterId, sceneType: meta.sceneType, learningSurface: meta.learningSurface, lecturePage:meta.lecturePage,
       taskReady: meta.taskReady, surfaceReady,
       quizSubmitted: meta.quizSubmitted,
       quizResourceUnitId: meta.quizResourceUnitId,
@@ -288,7 +294,8 @@
       prompt: eligible && usableProactivePrompt(pendingProactivePrompt, meta)
         ? { ...pendingProactivePrompt } : null,
       feedback: eligible ? currentCheckFeedback(meta) : null,
-      deferredReviews: eligible && (meta.unitType==='knowledge'||meta.quizResourceUnitId) && !proactiveVerificationCheck(meta)
+      deferredReviews: isSignedInNow() && meta.supported && !locked && learningViewActive()
+        && (meta.unitType==='knowledge'||meta.quizResourceUnitId) && !proactiveVerificationCheck(meta)
         && savedCycle?.status!=='awaiting_check' && !global.FirstSessionBudget?.closed
         && proactiveStudyKey===`${state?.participant?.participantId||''}|${meta.chapterId}`
         ? proactiveStudy.deferredReviews || [] : [],
@@ -728,6 +735,9 @@ const proactiveJustificationDrafts = new Map();
     const learningSurface=unit?.type==='knowledge'
       ?(document.querySelector('.core-learning-workspace')?.dataset.classroomSurface==='interactive'?'interactive':'slide')
       :'lesson';
+    const lecturePage = learningSurface === 'slide'
+      ? Number(document.querySelector('.multi-scene-slide-panel [data-openmaic-page]')?.dataset.openmaicPage) || null
+      : null;
     const quizSubmitted = Boolean(
       unit?.type === "quiz"
       && (state?.submittedQuizzes || []).includes(unit.id)
@@ -752,6 +762,7 @@ const proactiveJustificationDrafts = new Map();
         || document.querySelector(".core-learning-workspace")?.dataset.classroomSurface !== "interactive"
         || Boolean(scene.candidate && document.querySelector('.multi-scene-scene-panel:not([hidden]) iframe[data-courseware-frame],.multi-scene-scene-panel:not([hidden]) .core-learning-activity[data-core-learning-task]')),
       learningSurface,
+      lecturePage,
       quizSubmitted,
       isQuiz: unit?.type === "quiz",
       quizResourceUnitId: unit?.type === "quiz" && unit.assessmentPhase === "formative"
@@ -1377,13 +1388,18 @@ const proactiveJustificationDrafts = new Map();
 
   function supportResponseStillCurrent(start,current,responseCycleId='') {
     if(!current?.active||!current.signedIn||current.locked)return false;
-    for(const field of ['ownerKey','generation','learningGeneration','runId','scopeKey','unitId','sceneType']){
+    for(const field of ['ownerKey','generation','learningGeneration','runId','scopeKey','unitId','sceneType','lecturePage']){
       if(start[field]!==current[field])return false;
     }
     const before=start.supportCycle?.id||'',now=current.supportCycle?.id||'';
     // A report may create a new cycle, and a background status refresh may
     // already have installed that exact result. A different cycle is newer.
     return now===before||Boolean(responseCycleId&&now===responseCycleId);
+  }
+
+  function offerMatchesLecturePage(offer, meta) {
+    if (offer?.lecturePage) return offer.lecturePage === meta.lecturePage;
+    return !(meta.lecturePage && meta.chapterId === 'V14-C1' && offer?.sceneType === 'slide');
   }
 
   function applyProactiveStudy(data = {}, meta = courseMeta()) {
@@ -1435,7 +1451,8 @@ const proactiveJustificationDrafts = new Map();
     }
     if(Array.isArray(directOffers)&&!data.agentAssistanceBlocked&&!quizAssistantLocked(meta,false)){
       const active=proactiveScopeState(meta)?.lifecycle;
-      const recovered=directOffers.find(offer=>offer.unitId===meta.unitId&&offer.serverIssued&&offer.decisionId&&offer.decisionId!==active?.activeDecisionId);
+      const recovered=directOffers.find(offer=>offer.unitId===meta.unitId&&offerMatchesLecturePage(offer,meta)
+        &&offer.serverIssued&&offer.decisionId&&offer.decisionId!==active?.activeDecisionId);
       const cycle=(proactiveStudy.supportCycles||[]).find(c=>c.scope===proactiveScopeKey(meta));
       if(recovered&&!global.SupportCycleUI?.active(cycle)){
         if(!proactiveDecision?.serverIssued||proactiveDecision.unitId!==meta.unitId){
@@ -3617,10 +3634,11 @@ const proactiveJustificationDrafts = new Map();
     }
   }
 
-  function announceProactiveSnooze() {
-    const message = '已加入「路径」里的待复盘清单。';
+  function announceProactiveSnooze(items, reviewId) {
+    if (!items?.some(item => item.id === reviewId)) return;
+    const message = '已存入待复盘，稍后可回到原处。';
     setStatus(message);
-    global.LearningWorkspace?.announceSupportAction(message);
+    global.LearningWorkspace?.announceSupportAction(message, { deferredReview: true });
   }
 
   function snoozeProactiveSuggestion() {
@@ -3859,7 +3877,7 @@ const proactiveJustificationDrafts = new Map();
       resetProactiveJustification();
     }
     render();
-    if(savedResolution==='snoozed'&&Array.isArray(receipt?.deferredReviews))announceProactiveSnooze();
+    if(savedResolution==='snoozed')announceProactiveSnooze(receipt?.deferredReviews,presented.decisionId);
     const event = interaction==='snooze' ? 'knowledge_proactive_suggestion_snoozed'
       : interaction==='cue_closed' ? 'knowledge_proactive_cue_closed' : 'knowledge_proactive_suggestion_dismissed';
     track(event, {
@@ -3928,7 +3946,7 @@ const proactiveJustificationDrafts = new Map();
 
   function proactiveCandidateStillCurrent(candidate, meta, options = {}) {
     const current = courseMeta();
-    if (current.taskReady === false || current.unitId !== meta.unitId
+    if (current.taskReady === false || current.unitId !== meta.unitId || current.lecturePage !== meta.lecturePage
       || current.learningSurface !== meta.learningSurface || current.sceneType !== meta.sceneType) return false;
     if (options.persistedBoundary === true) {
       return proactiveCandidateId === candidate.id
@@ -7651,6 +7669,30 @@ const proactiveJustificationDrafts = new Map();
   window.addEventListener("cq:common-learning-change", scheduleSync);
   window.addEventListener("cq:classroom-surface-change", sync);
   window.addEventListener("cq:learning-signal", consumeProactiveSignal);
+  window.addEventListener('cq:learning-signal', event => {
+    const recorded = event.detail?.event;
+    if (recorded?.eventType !== 'slide_page_view') return;
+    const meta = courseMeta();
+    if (meta.sceneType !== 'slide' || meta.unitId !== recorded.unitId) return;
+    if (proactiveDecision && !offerMatchesLecturePage(proactiveDecision,meta)) clearProactivePresentation();
+    if (pendingProactivePrompt?.lecturePage && pendingProactivePrompt.lecturePage !== meta.lecturePage) pendingProactivePrompt = null;
+    if (activeContext?.scope === 'slide') {
+      activeContext = null;
+      CoursewareContext.clearContext();
+    }
+    cancelResponse('context_changed');
+    scheduleDesignSpaceSync();
+    // The event dispatcher enqueues the page receipt immediately after this callback.
+    queueMicrotask(async () => {
+      if (!isSignedInNow() || !meta.lecturePage || meta.chapterId !== 'V14-C1') return;
+      try {
+        await analyticsFlushUntilSettled(6000);
+        if (courseMeta().unitId === meta.unitId && courseMeta().lecturePage === meta.lecturePage) {
+          await loadProactiveStudy(meta,{force:true});
+        }
+      } catch { /* The next status refresh can reconcile the saved page. */ }
+    });
+  });
   proactiveTickTimer = window.setInterval(runProactiveTick, 10 * 1000);
   global.addEventListener('cq:first-session-closed',()=>{proactiveDecision=null;pendingProactivePrompt=null;proactiveCheckSubmitting=false;render();});
   window.addEventListener("beforeunload", () => window.clearInterval(proactiveTickTimer), { once: true });
@@ -7732,6 +7774,10 @@ const proactiveJustificationDrafts = new Map();
     async supportCycleRequest(action) {
       const s=designSpaceSnapshot(),owner=state.authToken;
       if(!s.signedIn||!s.active||s.locked||s.check||s.unitType!=="knowledge")throw new Error("请在知识点学习时使用，独立测验期间关闭帮助。");
+      if(s.lecturePage&&action.action==='report'){
+        await analyticsFlushUntilSettled(6000);
+        if(owner!==state.authToken||courseMeta().lecturePage!==s.lecturePage||courseMeta().unitId!==s.unitId)return {stale:true};
+      }
       const decisionAtStart=proactiveDecision?.decisionId||'',promptAtStart=pendingProactivePrompt?.interventionId||'';
       const response=await fetch("api/learning/support-cycle",{method:"POST",headers:{Authorization:`Bearer ${owner}`,"Content-Type":"application/json"},
         body:JSON.stringify({...action,...(action.action==="report"?{requestId:action.requestId||crypto.randomUUID()}:{}) ,scope:s.scopeKey,unitId:s.unitId,sceneType:s.sceneType})});
@@ -7751,7 +7797,7 @@ const proactiveJustificationDrafts = new Map();
         proactiveCoach?.supportResolved?.(cycle.closeReason||cycle.status);
       if (Array.isArray(result.data.deferredReviews)) {
         receiveDeferredReviews(result.data.deferredReviews,cycle.id);
-        announceProactiveSnooze();
+        announceProactiveSnooze(result.data.deferredReviews,cycle.id);
       }
       if(["report","start_check"].includes(action.action)){
         if((proactiveDecision?.decisionId||'')===decisionAtStart)proactiveDecision=null;

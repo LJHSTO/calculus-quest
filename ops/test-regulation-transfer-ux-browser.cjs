@@ -107,10 +107,10 @@ async function journey(browser, { base, api }, viewport) {
       assert.match(await missionBar.locator('[aria-current=step]').innerText(), new RegExp(`^${index + 1}\\.`));
       assert.equal(await missionBar.locator('.is-done .reg-mission-number').allTextContents().then(values => values.every(value => value === '✓')), true);
     };
-    await dialog.getByRole('heading', { name: '知点伴学实战：核验提示与调优设置' }).waitFor();
+    await dialog.getByRole('heading', { name: '怎样使用知点的帮助' }).waitFor();
     assert.deepEqual(await missionBar.locator('li > span:last-child').allTextContents(), ['读图核验提示', '选点辨识曲线', '帮小林调设置', '帮小周调设置']);
     assert.equal(await missionBar.locator('.is-pending').count(), 4);
-    assert.deepEqual(await dialog.locator('.reg-preview-card h3').allTextContents(), ['第一部分 · 任务 1–2（核验知点提示）', '第二部分 · 任务 3–4（帮同学调设置）']);
+    assert.deepEqual(await dialog.locator('.reg-preview-card h3').allTextContents(), ['任务 1–2 · 看图检查知点的建议', '任务 3–4 · 帮同学设置知点']);
     await overflow();
     if (viewport.width === 1440) {
       // Read the persisted orientation while the learner's begin request is in flight.
@@ -191,7 +191,7 @@ async function journey(browser, { base, api }, viewport) {
     };
     await mission(0);
     await step(1, /判断简短提示/);
-    assert.deepEqual(await pills(), ['及时提醒', '任务旁并排', '直接显示简短提示']);
+    assert.deepEqual(await pills(), ['较早提醒', '课件或题目旁', '直接显示一条线索']);
     await chartLayout('zoom_track_1');
     assert.equal(await chart.locator('[data-mask]').count(), 2);
     assert.equal(await chart.locator('[data-curve]').count(), 0);
@@ -315,7 +315,7 @@ async function journey(browser, { base, api }, viewport) {
 
     await mission(1);
     await step(1, /回应知点询问/);
-    assert.deepEqual(await pills(), ['做完一小步再提醒', '先询问我，同意后再展开讲解', '先看一个直观例子']);
+    assert.deepEqual(await pills(), ['较短间隔', '先问我要不要帮助', '看一个局部例子']);
     await chartLayout('curves_abc');
     assert.deepEqual(await chart.locator('[data-model]').evaluateAll(nodes => nodes.map(node => node.dataset.model)), ['模型甲', '模型乙', '模型丙']);
     const measurement = input => dialog.locator(`.reg-measurements [data-input="${input}"]`);
@@ -406,7 +406,7 @@ async function journey(browser, { base, api }, viewport) {
           ? `当前预览：已模拟 ${total} 项调整后的知点行为`
           : '当前预览：与原设置一致');
         assert.deepEqual(await preview.locator('.reg-behavior-label strong').allTextContents(),
-          ['提醒灵敏度', '出现时机', '讲解深浅', '显示位置', '帮助授权', '后续方式']);
+          ['提醒条件', '提醒间隔', '讲解方式', '显示位置', '提醒方式', '继续帮助']);
         assert.equal(await preview.locator('.is-changed').count(), total);
         assert.deepEqual(await preview.locator('.reg-behavior-tag').allTextContents(), Array(total).fill('本次调整'));
         for (const [dimension, text] of descriptions) {
@@ -533,6 +533,27 @@ async function journey(browser, { base, api }, viewport) {
       assert.equal(await dialog.locator('.reg-composite-chart svg').count(), 2);
       await noSvgOverlap();
       await page.unroute(endpoint, loadLegacy);
+    }
+    if (viewport.width === 1440) {
+      const older = require('../lib/assessments/regulation-transfer-r38');
+      const phase = 'support';
+      const loadSupport = route => route.fulfill({ json: { ok: true, data: {
+        ...saved, status: 'active', phase, taskId: 'sensor', taskIndex: 0,
+        task: { ...older.publicTask('sensor', phase), reviewQuestion: older.publicTask('sensor', 'attempt').question },
+        instrument: older.publicInstrument(),
+        instrumentVersion: older.version, draft: { inspections: ['left'] },
+        observations: [older.facts('sensor').left],
+        receipt: { id: randomUUID(), kind: 'observation', visible: false }
+      } } });
+      await page.route(endpoint, loadSupport);
+      await page.evaluate(async () => {
+        const ui = window.RegulationTransferUI;
+        await ui.open();
+        ui.reset();
+        await new Promise(requestAnimationFrame);
+      });
+      await dialog.waitFor({ state: 'hidden' });
+      await page.unroute(endpoint, loadSupport);
     }
     const oldTask = prior.publicTask('sensor');
     const loadPrior = route => route.fulfill({ json: { ok: true, data: { ...saved, status: 'active', phase: 'attempt',

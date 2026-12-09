@@ -55,34 +55,23 @@ async function main(){
     const tour=page.locator('#workspace-operation-tour');
     await tour.waitFor();
     const before=await page.evaluate(()=>({unit:currentUnitId,completed:[...state.completed],submitted:[...state.submittedQuizzes],scenes:{...state.selectedKnowledgeScenes}}));
-    for(const expected of ['learn','help','confirm']){
-      const next=tour.locator('[data-guide-next]');const step=await tour.getAttribute('data-step');
-      assert.equal(step,expected);
+    const next=tour.locator('[data-guide-next]');
+    const unchanged=async step=>{
+      assert.equal(await tour.getAttribute('data-step'),step);
       assert.equal(await tour.evaluate(n=>n.matches(':modal')),true);
       assert.deepEqual(await page.evaluate(()=>({unit:currentUnitId,completed:[...state.completed],submitted:[...state.submittedQuizzes],scenes:{...state.selectedKnowledgeScenes}})),before,'guide demonstration must leave the underlying lesson untouched');
       await page.screenshot({path:path.join(temp,'guide-'+step+'.png')});
-      if(step==='help'){
-        const pet=tour.locator('.guide-zhidi-demo-button');
-        assert.equal(await pet.locator('.zhidi-pet-avatar').count(),1);
-        await pet.click();assert.equal(await pet.getAttribute('aria-expanded'),'false');
-        await pet.click();assert.equal(await pet.getAttribute('aria-expanded'),'true');
-        await tour.getByRole('button',{name:'我先自己试',exact:true}).click();
-        await tour.getByRole('button',{name:'重新看看演示',exact:true}).click();
-        await tour.getByRole('button',{name:'请知点点拨一下',exact:true}).click();
-        await tour.getByRole('button',{name:'回到题目自己试',exact:true}).click();
-        await tour.getByRole('button',{name:'用一道题独立检验',exact:true}).click();
-        assert.match(await tour.locator('.guide-help-copy').innerText(),/自己作答/);
-      }
-      if(step==='confirm'){
-        assert.equal(await next.isDisabled(),true);
-        for(const q of measures.onboardingChecks)await tour.locator('input[name="guide-'+q.id+'"][value="'+q.correctValue+'"]').check();
-        await next.click();
-        await page.locator('#learner-setup[open]').waitFor();
-        return;
-      }
-      assert.equal(await next.isEnabled(),true);
-      await next.click();
+    };
+    await unchanged('learn');
+    await next.click();
+    await unchanged('sandbox');
+    assert.equal(await next.isDisabled(),true);
+    for(const action of ['我先自己试','先不演示，我自己算','← 回到题目自己试','用一道题独立检验']){
+      await tour.getByRole('button',{name:action,exact:true}).click();
     }
+    await unchanged('sandbox');
+    await next.click();
+    await page.locator('#learner-setup[open]').waitFor();
   }
   try{
     for(let i=0;i<150;i++){
@@ -117,6 +106,7 @@ async function main(){
     }
     await guide(page);
     await page.getByRole('button',{name:'先使用全部默认设置',exact:true}).click();
+    await page.locator('#learner-setup .learner-priorities input[value=try_default]').check();
     await page.getByRole('button',{name:'保存并开始学习',exact:true}).click();
     await page.locator('#learner-setup').waitFor({state:'hidden'});
     await page.waitForFunction(()=>getUnit()?.id==='GH-01-K01'&&ThreeArmStudyUI.run?.configuredAt);
@@ -171,13 +161,13 @@ async function main(){
     await restoredFrame.waitForFunction(()=>document.getElementById('conclusion-section')?.style.display!=='none');
     await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===1);
     assert.equal(await page.locator('#learning-action-dock [data-learning-primary-action]:visible').isDisabled(),true,'first calculation alone must not complete the multi-stage task');
-    await restoredFrame.locator('#options-container button').first().click();
+    await restoredFrame.getByRole('button',{name:'同一个新输入得到不同输出，所以两条规则不同。',exact:true}).click();
     await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===2);
     await restoredFrame.locator('.r7-continue:visible').click();
     await restoredFrame.locator('#input-grid button').filter({hasText:/^0$/}).click();
     await restoredFrame.locator('#out-a').fill('-1');await restoredFrame.locator('#out-b').fill('1');
     await restoredFrame.locator('button[onclick="submitComparison()"]:visible').click();
-    await restoredFrame.locator('#options-container button').first().click();
+    await restoredFrame.getByRole('button',{name:'2(x − 1)(x − 2)',exact:true}).click();
     await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.stageCount===4);
     await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.correct===true);
     await page.waitForFunction(()=>LearningWorkspace.knowledgePrimaryAction()?.kind==='complete');

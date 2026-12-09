@@ -98,8 +98,8 @@ const { createProactiveCoach } = require("../app/main/proactive-learning");
   const coach2 = createProactiveCoach({ sceneTypesFor: () => sim.ACTIVITY_TYPES });
   feedThreeCommits(coach2);
   assert.ok(coach2.getSuggestion());
-  const ignored = coach2.resolve("ignore", 40_000);
-  assert.ok(ignored.cooldownUntil > 40_000, "学生的拒绝必须留下冷却");
+  const dismissed = coach2.resolve("dismiss", 40_000);
+  assert.ok(dismissed.cooldownUntil > 40_000, "学生拒绝帮助后必须留下冷却");
   console.log("not-shown 语义通过：没有展示给学生就不留冷却；学生的拒绝照旧留冷却。");
 }
 

@@ -166,7 +166,7 @@ async function main() {
     const status = await statusResponse.json();
     assert.equal(statusResponse.status, 200);
     assert.equal(status.provider.id, "mock");
-    assert.equal(status.provider.label, "模拟回复");
+    assert.equal(status.provider.label, "课程提示");
     assert.deepEqual(
       { limit: status.quota.limit, used: status.quota.used, remaining: status.quota.remaining },
       { limit: 3, used: 0, remaining: 3 }
@@ -251,7 +251,7 @@ async function main() {
       chapterId: chapter.id,
       unitId: knowledgePoint.id,
       sceneType: "slide",
-      signal: { kind: "quiet_dwell", dwellSeconds: 149, dismissStreak: 0 },
+      signal: { kind: "quiet_dwell", dwellSeconds: 119, dismissStreak: 0 },
       contextRef: { kind: "unit", scope: "lesson" }
     }, token);
     assert.equal(earlySlideDwell.response.status, 400);
@@ -898,7 +898,7 @@ async function main() {
     assert.equal(guarded.message.contextRef.inputOrigin,'action_button');assert.equal(guarded.message.contextRef.inputActionLabel,'核对算式');
     assert.equal(guarded.quota.remaining,3,'确定性校验替代回复不计为模型成功额度');
     assert(guarded.message.modelAudit.responseValidation.issues.includes('numeric_arithmetic_mismatch'));
-    assert.equal(guarded.message.modelAudit.replacedModelText,'0.8÷4=0.4。');
+    assert.equal(guarded.message.modelAudit.replacedModelText,undefined,'学生端的核验记录不回显错误模型原文');
     assert(!invalidArithmetic.answer.includes('0.8÷4=0.4'),'被检测到的算术错误不得继续显示给学生');
 
     const resourceUrl = `${baseUrl}/resources/${candidate.root}/${candidate.file}`;

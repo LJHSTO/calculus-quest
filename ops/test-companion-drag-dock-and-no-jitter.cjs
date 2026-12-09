@@ -265,8 +265,27 @@ async function main() {
       await sidebar.waitForFunction(() => KnowledgeAssistant.designSpaceSnapshot().supportCycle?.closeReason === 'inquiry_postponed');
       const cycle = await sidebar.evaluate(() => KnowledgeAssistant.designSpaceSnapshot().supportCycle);
       assert.equal(Date.parse(cycle.blockedUntil) - Date.parse(cycle.responseAt), 180000);
-      await sidebar.getByText('已加入「路径」里的待复盘清单。', { exact:true })
-        .and(sidebar.locator('.workspace-support-action-status')).waitFor();
+      const receipt = sidebar.locator('.workspace-support-action-status');
+      await receipt.getByRole('button', {name:'打开待复盘',exact:true}).click();
+      const list = sidebar.locator('#deferred-review-dialog');
+      await list.getByText('输入、输出和函数规则', {exact:true}).waitFor();
+      await sidebar.evaluate(() => syncLearningSnapshot('deferred_review_reload_test'));
+      await sidebar.reload();
+      await sidebar.waitForFunction(() => KnowledgeAssistant.designSpaceSnapshot().deferredReviews.length === 1);
+      await sidebar.setViewportSize({width:390,height:844});
+      const entry = sidebar.locator('#workspace-deferred-review');
+      if (!await entry.isVisible()) await sidebar.getByRole('tab', {name:'课程路径',exact:true}).click();
+      await entry.click();
+      await list.getByRole('button', {name:'回到课件',exact:true}).click();
+      await list.waitFor({state:'hidden'});
+      await sidebar.waitForFunction(() => getUnit()?.id === 'GH-01-K01' && KnowledgeAssistant.designSpaceSnapshot().sceneType === 'game');
+      if (!await entry.isVisible()) await sidebar.getByRole('tab', {name:'课程路径',exact:true}).click();
+      await entry.click();
+      await list.getByRole('button', {name:'标为已复盘',exact:true}).click();
+      await list.getByText('待复盘清单已清空。', {exact:true}).waitFor();
+      await sidebar.reload();
+      await sidebar.waitForFunction(() => KnowledgeAssistant.designSpaceSnapshot().loaded);
+      assert.equal(await sidebar.evaluate(() => KnowledgeAssistant.designSpaceSnapshot().deferredReviews.length), 0);
     } finally {
       await browser.close();
     }

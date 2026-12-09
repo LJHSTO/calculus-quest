@@ -179,7 +179,7 @@ async function checkPanels(base) {
     for(const label of ['学习时间线','延迟调节任务作答','配置、回顾及其他实验记录']){
       const section=record.locator('summary').filter({hasText:label}).first();if(await section.count())await section.click();
     }
-    const text=await record.innerText();assert.match(text,/留步自查/);assert.match(text,/按需追问/);assert.match(text,/首课微调/);assert.match(text,/未作答/);assert.doesNotMatch(text,/\b(?:null|undefined|NaN)\b/);
+    const text=await record.innerText();assert.match(text,/先留一次自查/);assert.match(text,/需要时再问/);assert.match(text,/首课微调/);assert.match(text,/未作答/);assert.doesNotMatch(text,/\b(?:null|undefined|NaN)\b/);
   } finally {await browser.close();}
 }
 async function checkHttp() {
@@ -209,8 +209,11 @@ async function checkHttp() {
       const returned=await candidate(d1,'cue','slide',back,short);assert.equal(returned.decision.intervene,true);assert.equal(returned.decision.errorFocus,'dwell');assert.equal(returned.decision.supportFollowups,1);
       const flips=[[short*1000+4000,'unit_enter','slide'],...[2,1,2].map((page,i)=>[short*1000+(2-i)*1000,'slide_page_view','slide',{page}])];
       assert.equal(shown(await candidate(d1,'ask','slide',flips,short)).inquiry.observed.slidePage,2);
-      const wait=slow?150:90,editing=[[wait*1000,'unit_enter','game'],[30000,'interactive_scroll','game'],[6500,'interactive_input','game']];
-      assert.equal(shown(await candidate(d1,'ask','game',editing,wait,true)).inquiry.basis,'unproductive_stage_dwell');
+      const wait=slow?165:105,editing=[[wait*1000+10000,'unit_enter','game'],[wait*1000+8000,'interactive_change','game'],
+        [wait*1000+6000,'interactive_change','game'],[35000,'interactive_scroll','game'],[10000,'interactive_input','game']];
+      const stalled=await candidate(d1,'ask','game',editing,wait,true),stallCycle=shown(stalled);
+      assert.ok(stallCycle,`unproductive-stage candidate missing: ${JSON.stringify({d1,decision:stalled.decision,observation:stalled.study.observation,cycles:stalled.study.supportCycles})}`);
+      assert.equal(stallCycle.inquiry.basis,'unproductive_stage_dwell');
       assert(!shown(await candidate(d1,'ask','game',[...editing,[1500,'interactive_input','game']],wait,true)));
     }
     const token=await student('selective','cue');

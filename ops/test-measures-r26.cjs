@@ -13,8 +13,10 @@ assert.equal(legacy.surveys.find(q=>q.id==='pa_verify_habit').allowNotApplicable
 assert.equal(r26.surveys.length,50);assert.equal(r26.pilotOnlySurveys.length,2);
 assert.equal(r26.onboardingChecks.length,2);
 assert.match(r26.onboardingChecks.find(q=>q.id==='operation_help_entry').text,/怎样找到知点/,'r26 wording remains frozen');
-assert.equal(latest.version,'three-arm-measures-functions-r50');
+assert.equal(latest.version,'three-arm-measures-functions-r51');
 assert.deepEqual(latest.surveys,r45.surveys);
+assert.deepEqual(latest.commonFeatureIntroduction.map(item=>item.label),['提醒条件','提醒间隔','讲解方式','显示位置','提醒方式','继续帮助']);
+assert.doesNotMatch(JSON.stringify(latest.commonFeatureIntroduction),/提醒灵敏度|讲解深浅|帮助授权|好处是|代价是/);
 for(const item of latest.onboardingChecks){
   const previous=r45.onboardingChecks.find(q=>q.id===item.id);
   assert.equal(item.correctValue,previous.correctValue);

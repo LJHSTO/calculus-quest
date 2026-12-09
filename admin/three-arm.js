@@ -15,7 +15,7 @@
       const message=response.status===404&&issuing
         ? '找不到发码接口（HTTP 404），请确认管理页与服务端版本一致。'
         : (issuing?'发码请求失败':'读取失败')+'（HTTP '+response.status+'）。';
-      throw new Error(payload?.message||message);
+      const error=new Error(payload?.message||message);if(payload?.data!==undefined)error.data=payload.data;throw error;
     }
     if(!payload||!Object.hasOwn(payload,'data')){
       throw new Error(issuing?'发码结果无法读取，请先核对本次发码记录。':'服务器返回的内容无法读取，请刷新后重试。');
@@ -80,57 +80,64 @@
   function formatAllocationLabel(value){
     if(!value||value==='random'||value==='A,B,C')return '三组随机';
     if(['A,B','A,C','B,C'].includes(value))return '随机 ('+value.replaceAll(',','/')+')';
+    if(['A','B','C'].includes(value))return '指定 '+value+' 组';
     return value;
   }
   function teamInvitation(){
-    const panel=el('section'),form=el('form'),session=el('input'),arm=el('select');
-    const sessionLabel=el('label','首日场次编号'),armLabel=el('label','分组方式');
-    const issue=el('button','给内部测试者发链接'),notice=el('p'),result=el('fieldset');
+    const panel=el('section'),form=el('form'),session=el('input'),arm=el('select'),count=el('input');
+    const sessionLabel=el('label','首日场次编号'),armLabel=el('label','分组方式'),countLabel=el('label','生成数量（1–100）');
+    const issue=el('button','生成注册链接'),notice=el('p'),result=el('fieldset');
     panel.id='team-invitation';
-    panel.append(el('h2','内部测试 · 直接邀请'),el('p','每人一条专属注册链接和一个 CQ 编号，记录归入“内部测试”。可同时开放全三组随机、子集随机（如 B/C）或指定单组（A/B/C）；不同候选集合独立区组分配。'));
+    panel.append(el('h2','内部测试 · 直接邀请'),el('p','每位测试者获得一条专属注册链接和一个 CQ 编号，记录归入“内部测试”。可单条或批量生成；本批所有链接使用相同的分组方式：全三组随机、子集随机（如 B/C）或指定单组（A/B/C）。'));
     session.maxLength=48;
     session.placeholder='例如：内测-01';
     sessionLabel.append(session);
     for(const [value,text] of allocationChoices)arm.append(new Option(text,value==='A,B,C'?'random':value));
-    arm.value='A';armLabel.append(arm);issue.type='submit';
+    arm.value='A';armLabel.append(arm);
+    count.type='number';count.min='1';count.max='100';count.step='1';count.value='1';count.required=true;countLabel.append(count);issue.type='submit';
     notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
-    form.append(sessionLabel,armLabel,issue);panel.append(form,notice,result);
-    const linkField=el('textarea'),codeField=el('input'),expires=el('p');
-    result.hidden=true;result.append(el('legend','这位测试者的邀请'));linkField.rows=2;
-    function copyField(title,field){
-      field.readOnly=true;
-      const label=el('label',title),copy=el('button','复制'+title);
-      label.append(field);copy.type='button';
-      copy.onclick=async()=>{
-        try{await navigator.clipboard.writeText(field.value);}
-        catch{
-          field.focus();field.select();
-          if(!document.execCommand('copy')){notice.textContent='已选中'+title+'，请按系统复制快捷键。';return;}
-        }
-        notice.textContent=title+'已复制。';
-      };
-      result.append(label,copy);
+    form.append(sessionLabel,armLabel,countLabel,issue);panel.append(form,notice,result);
+    const linkField=el('textarea'),expires=el('p');
+    result.hidden=true;result.append(el('legend','本批邀请'));linkField.rows=8;linkField.readOnly=true;
+    const linkLabel=el('label','CQ 编号与注册链接（制表符分隔）');linkLabel.append(linkField);
+    const copy=el('button','复制本批邀请'),next=el('button','准备下一批');copy.type=next.type='button';
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(linkField.value);}
+      catch{linkField.focus();linkField.select();if(!document.execCommand('copy')){notice.textContent='已选中本批邀请，请按系统复制快捷键。';return;}}
+      notice.textContent='本批邀请已复制。';
+    };
+    result.append(linkLabel,copy,expires,next);
+    function presentInvites(invites,requestedCount,allowedArms){
+      linkField.value=invites.map(item=>`${item.code}\t${new URL(item.registrationUrl,location.href).href}`).join('\n');
+      const earliest=new Date(Math.min(...invites.map(item=>Date.parse(item.expiresAt))));
+      expires.textContent=`每条链接自生成起有效 7 天；本批最早到期时间：${earliest.toLocaleString('zh-CN')} · ${formatAllocationLabel(allowedArms)}`;
+      result.querySelector('legend').textContent=`本批邀请（${invites.length}${invites.length===requestedCount?'':'/'+requestedCount} 条）`;
+      result.hidden=false;
     }
-    copyField('专属注册链接',linkField);copyField('CQ 编号',codeField);
-    const next=el('button','准备下一位邀请');next.type='button';result.append(expires,next);
     next.onclick=()=>{
-      result.hidden=true;linkField.value='';codeField.value='';expires.textContent='';
-      issue.disabled=session.disabled=arm.disabled=false;notice.textContent='请选择下一位测试者的分组方式。';
-      arm.value='A';arm.focus();
+      result.hidden=true;linkField.value='';expires.textContent='';
+      issue.disabled=session.disabled=arm.disabled=count.disabled=false;notice.textContent='请设置下一批的数量和分组方式。';
+      arm.value='A';count.value='1';count.focus();
     };
     form.onsubmit=async event=>{
       event.preventDefault();
       if(issue.disabled)return;
-      issue.disabled=session.disabled=arm.disabled=true;notice.textContent='正在生成个人邀请…';
+      const requestedCount=Number(count.value);
+      if(!Number.isInteger(requestedCount)||requestedCount<1||requestedCount>100){notice.textContent='每批可生成 1–100 条注册链接。';count.focus();return;}
+      issue.disabled=session.disabled=arm.disabled=count.disabled=true;notice.textContent=`正在生成 ${requestedCount} 条注册链接…`;
       try{
         const allowedArms=arm.value==='random'?'A,B,C':arm.value;
-        const data=await request('/team-invitation',{arm:arm.value,allowedArms,sessionId:session.value.trim()});
-        if(!data?.code||!data.registrationUrl)throw Error('服务器返回的邀请不完整，请核对本次发码记录。');
-        linkField.value=new URL(data.registrationUrl,location.href).href;codeField.value=data.code;
-        expires.textContent='链接有效至 '+new Date(data.expiresAt).toLocaleString('zh-CN')+' · '+formatAllocationLabel(allowedArms);
-        result.hidden=false;notice.textContent='邀请已生成。请把注册链接和 CQ 编号一起交给这位测试者。';
+        const data=await request('/team-invitation',{arm:arm.value,allowedArms,sessionId:session.value.trim(),count:requestedCount});
+        const invites=Array.isArray(data?.invites)?data.invites:[data];
+        if(invites.length!==requestedCount||invites.some(item=>!item?.code||!item.registrationUrl||!item.expiresAt))throw Error('服务器返回的邀请数量或内容不完整，请核对本次发码记录。');
+        presentInvites(invites,requestedCount,allowedArms);notice.textContent=`已生成 ${invites.length} 条邀请。请将每行的 CQ 编号和注册链接发给对应测试者。`;
       }catch(error){
-        issue.disabled=session.disabled=arm.disabled=false;notice.textContent=error.message||'本次邀请未生成。';
+        const partial=Array.isArray(error.data?.invites)?error.data.invites:[];
+        if(partial.length&&partial.every(item=>item?.code&&item.registrationUrl&&item.expiresAt)){
+          presentInvites(partial,requestedCount,arm.value==='random'?'A,B,C':arm.value);
+          notice.textContent=`生成中断：已显示 ${partial.length}/${requestedCount} 条已生成邀请。`;
+        }else notice.textContent=error.message||'本次邀请未生成。';
+        issue.disabled=session.disabled=arm.disabled=count.disabled=false;
       }
     };
     const records=el('a','查看内部测试记录');records.href='admin.html#study-data-center';panel.append(teamFrequencyPanel(),records);

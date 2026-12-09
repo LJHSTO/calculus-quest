@@ -51,7 +51,7 @@
       regulationGuard.id = 'regulation-course-guard';
       regulationGuard.hidden = true;
       regulationGuard.setAttribute('aria-labelledby', 'regulation-course-title');
-      regulationGuard.innerHTML = '<div><span class="regulation-course-mark" aria-hidden="true">✓</span><h2 id="regulation-course-title">调节任务已保存</h2><p>这段任务需要在新情境中独立作出决定。课程、原帮助设置和学习回顾暂时收起。</p><p>关闭任务后计时仍会继续。你可以接着完成当前任务，已保存的记录会保留。</p><button type="button">继续调节任务</button><p role="status"></p></div>';
+      regulationGuard.innerHTML = '<div><span class="regulation-course-mark" aria-hidden="true">✓</span><h2 id="regulation-course-title">调节任务已保存</h2><p>这段任务需要在新情境中独立作出决定。课程、原帮助设置和学习回顾暂时收起。</p><p>你可以从上次保存的位置继续。</p><p data-regulation-deadline hidden>关闭任务后计时仍会继续。</p><button type="button">继续调节任务</button><p role="status"></p></div>';
       regulationGuard.querySelector('button').addEventListener('click', resumeRegulationTask);
       shell.before(regulationGuard);
     }
@@ -75,6 +75,7 @@
     document.body.toggleAttribute('data-regulation-protected', active);
     regulationGuard.hidden = !active;
     if (active) {
+      regulationGuard.querySelector('[data-regulation-deadline]').hidden = !global.RegulationTransferUI?.context?.deadlineAt;
       const taskDialog = document.getElementById('regulation-transfer-dialog');
       if (taskDialog && shell.contains(taskDialog)) {
         const opened = taskDialog.open;
@@ -359,13 +360,14 @@
       list.append(row);
     }
   }
-  deferredReviewButton?.addEventListener('click', () => {
+  function openDeferredReviewList() {
     const next = global.KnowledgeAssistant?.designSpaceSnapshot();
     if (!next?.deferredReviews.length) return;
     deferredReviewListKey = '';
-    deferredReviewDialog.showModal();
+    if (!deferredReviewDialog.open) deferredReviewDialog.showModal();
     syncDeferredReviews(next);
-  });
+  }
+  deferredReviewButton?.addEventListener('click', openDeferredReviewList);
 
   // This is a locator, not a help exposure receipt. Content stays beside the task.
   const ongoingSupport = document.createElement('button');
@@ -398,10 +400,18 @@
   supportActionStatus.hidden = true;
   $('.player-top').append(supportActionStatus);
   let supportActionTimer;
-  function announceSupportAction(message) {
+  function announceSupportAction(message, { deferredReview = false } = {}) {
     clearTimeout(supportActionTimer);
     supportActionStatus.hidden = !message;
     supportActionStatus.textContent = message;
+    if (deferredReview) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'button soft';
+      open.textContent = '打开待复盘';
+      open.onclick = openDeferredReviewList;
+      supportActionStatus.append(' ', open);
+    }
     if (message) supportActionTimer = setTimeout(() => announceSupportAction(''), 8000);
   }
 

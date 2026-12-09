@@ -4,8 +4,8 @@
   else root.LearnerPreferences = api;
 })(typeof window === 'undefined' ? globalThis : window, function () {
   'use strict';
-  const version = 'learner-preferences-20261204-v13';
-  const adjustmentWindows = '开始前先选定；学完第 1 课、中段回顾和最终回顾时均可根据体验再调整';
+  const version = 'learner-preferences-20261208-v14';
+  const adjustmentWindows = '先选一套；学完第 1 课和之后的回顾时还可以再调整';
   const fixedTitle = '了解本次学习的知点帮助方式';
   const fixedBody = '本次学习将按下面这套帮助方式运行。先看一遍各项安排即可开始；学习过程中每次提醒你都可以自主接受、暂缓或结束。';
   const priorities = [['less_interrupt','少打断连贯思路'],['timely_rescue','卡住时及时拉一把'],['independent_space','多留自己推理空间'],['side_by_side','边看题边对照方便'],['try_default','先按这套试试看']];
@@ -14,28 +14,28 @@
     return [...values];
   }
   const dimensions = [
-    {id:'D1',title:'做题受阻或看讲义停顿时，知点在什么时机提醒你？',short:'提醒灵敏度',options:[
-      ['standard','及时提醒','单步出错或同页停顿较久就提醒。好处是卡点早发现不走弯路；代价是思考较慢时提醒会更频繁。'],
-      ['selective','留步自查','首次出错先留一次自查机会，再错或久停再提醒。好处是兼顾自己纠错与卡点兜底；代价是小算错也要先自己查一遍。'],
-      ['cautious','深度留白','连续多次受阻或长时间无进展才出手。好处是最大化独立探索空间；代价是方向想偏时可能较晚才被提醒。']],default:'standard'},
-    {id:'D2',title:'知点在什么时候出现最不打断你？',short:'出现时机',options:[
-      ['boundary','做完一小步再提醒','在当前小步结束时提醒，能较早接上帮助，提醒之间的安静时间较短。'],
-      ['quiet','隔一段时间再提醒','两次提醒之间多留些安静时间，思路更连贯，再次卡住时也可能多等一会儿。']],default:'boundary'},
-    {id:'D3',title:'知点先怎样帮我？',short:'讲解深浅',options:[
-      ['hint','给一条关键线索','只提示关键方向，保留更多推理空间，后面的步骤需要自己接上。'],
-      ['guided','拆成小步骤引导','用一两步小问题理清难点，容易接着做，自己探索步骤的空间较少。'],
-      ['example','先看一个直观例子','用一道相似题演示思路，方便理解做法，需要再把例子的方法迁移回原题。']],default:'hint'},
-    {id:'D4',title:'帮助显示在哪里？',short:'显示位置',options:[
-      ['inline','任务旁并排','在课件或题目旁展开帮助，方便随手对照，主区域会占用更多空间。'],['compact','任务旁 · 点击展开正文'],
-      ['sidebar','右侧知点栏','在右侧知点栏集中阅读和追问，主区域更简洁，对照时视线需要来回移动。'],['sidebar_compact','右侧知点栏 · 点击展开正文']],default:'inline'},
-    {id:'D5',title:'知点先问我，还是直接给提示？',short:'帮助授权',options:[
-      ['ask','先询问我，同意后再展开讲解','先由你决定这次要不要帮助，提示展开前需要点一次确认。'],
-      ['cue','直接显示简短提示','卡住时直接看到一条线索，少一次操作，暂时不需要时可以收起。'],
-      ['request','以我主动求助为主','平时由你发起。若同一关持续卡住，知点会给一条简短线索。']],default:'ask'},
-    {id:'D6',title:'看完一次点拨后，接下来怎样安排？',short:'后续方式',options:[
-      ['stop','点到即止','每次只给一轮提示就回到题目自己试。好处是不产生依赖、节奏利落；代价是没看懂时需要自己手动追问。'],
-      ['adaptive','按需追问','看完首轮提示后先收住，仅在你点“还没懂”时再拆下一层。好处是由你掌控深浅；代价是需要多点一步确认。'],
-      ['followup','分步到底','自动保留“再拆细一点 / 看同类例子 / 独立小题检验”跟进链。好处是难点能一步步顺透；代价是面板停留内容更多。']],default:'followup'}
+    {id:'D1',title:'知点在什么情况下提醒你？',short:'提醒条件',options:[
+      ['standard','较早提醒','提交错误或在同一页停留较久后，知点会根据学习线索判断是否提醒。'],
+      ['selective','先留一次自查','第一次作答错误后先由你检查；再次出错或停留较久后，知点再判断是否提醒。'],
+      ['cautious','多条线索后提醒','知点需要看到两类困难线索（如作答错误和较久停留）后，才会考虑提醒。']],default:'standard'},
+    {id:'D2',title:'每次提醒后，知点要安静多久？',short:'提醒间隔',options:[
+      ['boundary','较短等待','帮助结束后通常约 30 秒可再次主动提醒；拒绝或暂缓后会等得更久。'],
+      ['quiet','较长等待','帮助结束后通常约 2 分钟可再次主动提醒；拒绝或暂缓后会等得更久。']],default:'boundary'},
+    {id:'D3',title:'你希望知点先怎么帮你？',short:'讲解方式',options:[
+      ['hint','给一条关键线索','提示一个关键方向，接下来的推理由你完成。'],
+      ['guided','拆成小步骤引导','用小问题把当前难点拆开，逐步引导你完成。'],
+      ['example','看一个局部例子','用不同情境的例子演示关键一步，留一小步让你自己判断。']],default:'hint'},
+    {id:'D4',title:'你希望帮助显示在哪里？',short:'显示位置',options:[
+      ['inline','课件或题目旁','帮助和当前课件或题目并排显示。'],['compact','旁边显示简短提示','完整帮助先收起；点开后在课件或题目旁阅读。'],
+      ['sidebar','右侧知点栏','帮助显示在右侧知点栏，可在栏内继续提问。'],['sidebar_compact','右侧显示简短提示','完整帮助先收起；点开后在右侧知点栏阅读。']],default:'inline'},
+    {id:'D5',title:'知点出现时，你希望先看到什么？',short:'提醒方式',options:[
+      ['ask','先问我要不要帮助','知点先询问你；同意后再展开帮助。'],
+      ['cue','直接显示一条线索','知点出现时直接给一条简短提示；你可以收起或继续提问。'],
+      ['request','由我主动打开知点','你打开知点并提出问题；知点不会主动提醒。']],default:'ask'},
+    {id:'D6',title:'看完第一条提示后，怎样继续？',short:'继续帮助',options:[
+      ['stop','先自己试','这轮先停在第一条提示；想继续时，可以输入问题。'],
+      ['adaptive','需要时再问','看完第一条提示后，点“还没懂”请知点再讲一步。'],
+      ['followup','选择下一步','看完第一条提示后，可选择继续追问、看例子或独立做小题。']],default:'followup'}
   ];
   const reasons = [['reviewed_choice','已核对选择'],['fit','适合我平时的学习方式'],['independence','想保留自己思考的空间'],['support','希望卡住时更容易得到支持'],['focus','希望减少打断或操作负担'],['try','不确定，先试用这个选择'],['default','先使用默认设置'],['other','其他原因'],['decline','暂不说明理由']];
   const dimensionReasons={
@@ -125,12 +125,12 @@
     const draft=Object.fromEntries(dimensions.map(d=>[d.id,{value:answers?.[d.id]?.value||d.default,reason:'default',note:''}]));
     const p=profile(draft,{});
     return [
-      ['D1',({balanced:'提交出错或在讲义、题目停顿较久时提醒',retry_first:'首次出错先自查，再错或久停时提醒',cautious_all:'连续出错或长时间没进展时提醒'})[p.interventionFocus]],
-      ['D2',draft.D2.value==='quiet'?'两次主动提醒之间多留安静时间':'完成当前小步后在空档处提醒'],
-      ['D3',({L2:'给一条关键线索',L3:'拆成小步骤引导',L5:'先看一个直观例子'})[p.initialSupportLevel]],
-      ['D4',p.placement==='inline'?'在当前题目或课件旁显示':'收在右侧知点栏里'],
-      ['D5',p.proactivity==='reactive'?'平时由你发起，持续卡关时给一条简短线索':p.supportInquiryEnabled?'先询问你，再展开讲解':'直接显示简短提示'],
-      ['D6',({none:'看完提示后先自己试',on_request:'点“还没懂”后再拆下一层',always:'看完提示可以再拆一步或看个例子'})[p.followupPolicy]]
+      ['D1',({balanced:'提交错误或在同一页停留较久后，知点会根据学习线索判断是否提醒',retry_first:'第一次作答错误后先由你检查；再次出错或停留较久后，知点再判断是否提醒',cautious_all:'知点需要看到两类困难线索（如作答错误和较久停留）后，才会考虑提醒'})[p.interventionFocus]],
+      ['D2',draft.D2.value==='quiet'?'帮助结束后通常约 2 分钟可再次主动提醒':'帮助结束后通常约 30 秒可再次主动提醒'],
+      ['D3',({L2:'给一条关键线索',L3:'用小问题拆开当前难点',L5:'用不同情境的例子演示关键一步，并留一步让你判断'})[p.initialSupportLevel]],
+      ['D4',`${p.placement==='inline'?'帮助在课件或题目旁显示':'帮助在右侧知点栏显示'}${p.presentationFormat==='disclosure'?'；完整内容收起后可点开':''}`],
+      ['D5',p.proactivity==='reactive'?'由你打开知点并提出问题；知点不会主动提醒':p.supportInquiryEnabled?'知点先询问你；同意后再展开帮助':'知点出现时直接给一条简短提示'],
+      ['D6',({none:'先给第一条提示；想继续时可以输入问题',on_request:'点“还没懂”后可以请知点再讲一步',always:'可选择继续追问、看例子或独立做小题'})[p.followupPolicy]]
     ];
   }
   const onboardingSandbox=[

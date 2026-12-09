@@ -129,7 +129,7 @@ for (const stage of outcome.stageIds) {
 assert.equal(historical.normalizeSubmission('sensor', { initialReason: 'A' }, { partial: true }).initialReason, 'A');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const position = canonical.D4.options.find(([value]) => value === 'inline')[1];
-assert.ok(read('app/main/proactive-surface.js').includes(`inline: "${position}"`));
+assert.match(read('app/main/proactive-surface.js'), new RegExp(`inline:\\s*"${position}"`));
 assert.doesNotMatch(read('app/main/proactive-surface.js'), /inline:\s*["']任务内["']/u);
 assert.match(read('app/main/three-arm-study.js'), /input.type='checkbox'/);
 assert.match(read('app/main/regulation-transfer.js'), /multiple\?'checkbox':'radio'/);

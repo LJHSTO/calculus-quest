@@ -66,7 +66,7 @@ const quizIdentityFingerprint = crypto
 assert.equal(route.quizKnowledgePointCuration?.questionSetFingerprint, quizIdentityFingerprint);
 
 const flowSource = read("app/flow-test/flow-test.js");
-assert.match(flowSource, /function quizKnowledgePointLabels\(/);
+assert.match(flowSource, /q\.reviewChapter\+' · '\+q\.reviewKnowledge/);
 assert.doesNotMatch(flowSource, /question\.knowledgePointIds\.join\(/);
 
 const renderSource = read("app/main/render-learning.js");
@@ -164,6 +164,7 @@ assert.equal(
 
 async function testLockedQuizPreview() {
   completionAllowed = false;
+  const submittedBefore=[...sandbox.state.submittedQuizzes];
   const previewOnlyQuiz = {
     id: "quiz-preview-only",
     label: "预览测验",
@@ -189,9 +190,9 @@ async function testLockedQuizPreview() {
     "rendering a locked future quiz must not create a draft"
   );
   await sandbox.submitQuiz("quiz-preview-only");
-  assert.match(previewFeedback.textContent, /当前仅供预览/);
+  assert.match(previewFeedback.textContent, /先确认学习路径/);
   assert.deepEqual(sandbox.state.completed, []);
-  assert.deepEqual(sandbox.state.submittedQuizzes, []);
+  assert.deepEqual(sandbox.state.submittedQuizzes, submittedBefore);
   completionAllowed = true;
 }
 
@@ -291,7 +292,7 @@ assert.match(readableShortAnswerHtml, /review-answer-block reference-answer/);
 assert.match(readableShortAnswerHtml, /review-answer-copy/);
 assert.doesNotMatch(readableShortAnswerHtml, /<p><b>参考答案：<\/b>/);
 const protectedReceipt = sandbox.renderQuestionReview({ question: firstQuizQuestion, result: { response: '__unknown__', isCorrect: false }, index: 0, unit: { ...reviewUnit, assessmentPhase: 'pre' } });
-assert.match(protectedReceipt, /暂不显示分数和答案/);
+assert.match(protectedReceipt, /本题作答已保存/);
 assert.doesNotMatch(protectedReceipt, /data-quiz-coverage|正确答案|reference-answer/);
 
 const failedShortAnswerHtml = sandbox.renderQuestionReview({

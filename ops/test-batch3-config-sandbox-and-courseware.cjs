@@ -23,20 +23,27 @@ const button = (page, name) => page.getByRole('button', { name, exact:true });
 
 function configuration() {
   const expected = {
-    D1:['做题受阻或看讲义停顿时，知点在什么时机提醒你？','及时提醒','留步自查','深度留白'],
-    D6:['看完一次点拨后，接下来怎样安排？','点到即止','按需追问','分步到底']
+    D1:['知点在什么情况下提醒你？','较早提醒','先留一次自查','多条线索后提醒'],
+    D6:['看完第一条提示后，怎样继续？','先自己试','需要时再问','选择下一步']
   };
   for(const [id,copy] of Object.entries(expected)) {
     const dimension=prefs.dimensions.find(d=>d.id===id);
     assert.deepEqual([dimension.title,...dimension.options.map(o=>o[1])],copy);
     assert.doesNotMatch(JSON.stringify(dimension),/温和/);
-    for(const option of dimension.options) assert.match(option[2],/好处是.+；代价是/);
+    for(const option of dimension.options) {
+      assert.ok(option[2],`${id}/${option[0]} needs a student-facing behavior description`);
+      assert.doesNotMatch(option[2],/好处是|代价是|优点是|缺点是/);
+    }
   }
+  const intervalTexts=Object.fromEntries(prefs.behaviorSummary({D2:{value:'boundary'},...prefs.defaults()}).filter(([id])=>id==='D2'));
+  assert.match(intervalTexts.D2,/约 30 秒/);
+  assert.match(prefs.dimensions.find(d=>d.id==='D2').options.find(o=>o[0]==='quiet')[2],/约 2 分钟/);
+  assert.doesNotMatch(JSON.stringify(prefs.dimensions.find(d=>d.id==='D2')),/约 1 分钟|约 3 分钟/);
   const css=read('app/main/learner-setup.css'),ui=read('app/main/learner-setup.js');
   assert.match(css,/@media\(min-width:761px\)[\s\S]*D1.*D3.*D6.*repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(css,/D2.*D4.*D5.*repeat\(2,minmax\(0,1fr\)\)/);
   assert.doesNotMatch(ui,/learner-preview|name=['"]preference-reason|统一帮助设置|只读说明/);
-  assert.equal(prefs.adjustmentWindows,'开始前先选定；学完第 1 课、中段回顾和最终回顾时均可根据体验再调整');
+  assert.equal(prefs.adjustmentWindows,'先选一套；学完第 1 课和之后的回顾时还可以再调整');
   assert.equal(prefs.fixedTitle,'了解本次学习的知点帮助方式');
   assert.equal(prefs.fixedBody,'本次学习将按下面这套帮助方式运行。先看一遍各项安排即可开始；学习过程中每次提醒你都可以自主接受、暂缓或结束。');
   assert.deepEqual(prefs.validatePriorities(['less_interrupt','try_default']),['less_interrupt','try_default']);
@@ -210,6 +217,26 @@ async function browserJourney() {
       assert.equal(await columns(),[3,2,3,2,2,3][i],'D'+(i+1));
       assert.equal(new Set((await layout()).map(card=>card.height)).size,1);
       assert.equal(await setup.locator('select,textarea,.learner-preview').count(),0);
+      assert.doesNotMatch(await setup.innerText(),/好处是|代价是|优点是|缺点是/);
+      if(i===0){
+        const modal=await setup.evaluate(node=>({height:node.getBoundingClientRect().height,style:getComputedStyle(node).height,maxHeight:getComputedStyle(node).maxHeight,
+          children:[...node.children].map(child=>[child.className,Math.round(child.getBoundingClientRect().height),getComputedStyle(child).flex])}));
+        assert.ok(modal.height<760,`configuration dialog should fit its content instead of stretching: ${JSON.stringify(modal)}`);
+        if(process.env.CQ_SETUP_SCREENSHOT)await setup.screenshot({path:process.env.CQ_SETUP_SCREENSHOT});
+        const gap=await setup.evaluate(node=>{
+          const cards=node.querySelector('.learner-options').getBoundingClientRect();
+          const footer=node.querySelector('.learner-setup-footer').getBoundingClientRect();
+          return footer.top-cards.bottom;
+        });
+        assert.ok(gap<180,`configuration dialog should not leave a large blank area: ${gap}px`);
+        await setupPage.setViewportSize({width:390,height:844});
+        const mobileHeight=await setup.evaluate(node=>node.getBoundingClientRect().height);
+        assert.ok(mobileHeight<=828,`mobile configuration dialog should stay within the screen: ${mobileHeight}px`);
+        const bodyScroll=await setup.locator('.learner-setup-body').evaluate(node=>({scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,overflow:getComputedStyle(node).overflowY}));
+        if(bodyScroll.scrollHeight>bodyScroll.clientHeight)assert.match(bodyScroll.overflow,/auto|scroll/);
+        assert.equal(await setup.locator('.learner-setup-footer').isVisible(),true);
+        await setupPage.setViewportSize({width:1200,height:900});
+      }
       if(i===0){await setupPage.setViewportSize({width:760,height:900});assert.equal(await columns(),1);await setupPage.setViewportSize({width:1200,height:900});}
       await button(setup,i===5?'核对选择':'下一项').click();
     }
@@ -234,7 +261,7 @@ async function browserJourney() {
     await frame.locator('#input-grid button').filter({hasText:/^2$/}).click();
     await frame.locator('#out-a').fill('5');await frame.locator('#out-b').fill('7');
     await frame.locator('button[onclick="submitComparison()"]').click();
-    await button(frame,'两条规则符合旧样本，在新输入处给出不同输出').click();
+    await button(frame,'同一个新输入得到不同输出，所以两条规则不同。').click();
     const advanced=lesson.locator('[data-core-advanced-challenge][data-challenge-mode=mastery_no_hint]');
     assert.equal(await advanced.count(),0);
     await button(lesson,'选做延伸挑战').click();

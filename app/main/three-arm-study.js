@@ -377,10 +377,10 @@
     focusHeading.id='study-focus-anchor-heading';focus.setAttribute('aria-labelledby',focusHeading.id);
     focusGroup.append(focusHeading,el('p','选一条最贴近本阶段实际经历的描述。'),focus);
     const focusOptions=[
-      ['matched_well','介入时机与讲解深浅合适，撤去帮助后也能独立答对'],
-      ['too_early_or_crowded','提醒偏早或占画面，其实留点自查空间我自己能反应过来'],
-      ['too_late_or_shallow','卡住时提醒偏晚，或单轮简短线索还不足以帮我顺透难点'],
-      ['mostly_independent','本阶段主要靠自己独立完成，较少需要知点介入']
+      ['matched_well','提醒时机和讲解方式适合我；收起知点后，我也能独立答对'],
+      ['too_early_or_crowded','提醒来得较早或挤占画面；我能自己核对，但需要留出时间或空间'],
+      ['too_late_or_shallow','卡住后提醒来得较晚，或第一条提示还不够；我还需要更多帮助'],
+      ['mostly_independent','这阶段我大多自己完成，知点用得较少']
     ];
     const syncFocus=()=>{for(const chip of focus.querySelectorAll('[role=radio]')){
       const selected=chip.dataset.value===form.focusAnchor;
@@ -632,10 +632,10 @@
     const declines=rounds.filter(r=>['declined','postponed'].includes(r.response)).length;
     let insight='回想最近一次提醒，你当时想继续自己试，还是想听知点再讲一步？';
     if(total>0&&correct<total&&value('D1')==='cautious'&&proactiveCount<=1)insight='回想检测里遇到的卡点。下次碰到类似困难时，你希望更早收到提醒，还是继续留时间自己核对？';
-    else if(declines>=2&&(value('D2')==='boundary'||value('D5')==='cue'))insight='你有几次选择先自己试。下次可以把两次提醒隔久一点，给自己多留些时间。';
-    else if(value('D3')==='hint'&&rounds.some(r=>r.response==='accepted')&&(correct<total||rounds.some(r=>r.check==='incorrect')))insight='关键线索之后还有值得再练的地方，可以试试“拆成小步骤引导”或“先看一个直观例子”。';
-    const reminder={standard:'及时提醒会在单步出错或停留较久时接上帮助。',selective:'留步自查会先留一次自己核对的机会，再错或久停时提醒。',cautious:'深度留白会在连续受阻或长时间无进展时提醒。'}[value('D1')];
-    const followup={stop:'点到即止会在一轮提示后让你回题自己试。',adaptive:'按需追问会在你点“还没懂”时再展开一层。',followup:'分步到底会保留再拆一步、看例子和独立检验的入口。'}[value('D6')];
+    else if(declines>=2&&(value('D2')==='boundary'||value('D5')==='cue'))insight='你有几次选择先自己试。下次可以把提醒间隔设长些，或让知点先询问再展开帮助。';
+    else if(value('D3')==='hint'&&rounds.some(r=>r.response==='accepted')&&(correct<total||rounds.some(r=>r.check==='incorrect')))insight='看过关键线索后还可以继续练习。下次可试试“小步骤引导”或“看一个局部例子”。';
+    const reminder={standard:'作答错误或较久停留满足提醒条件时，知点会提示。',selective:'第一次作答错误后先留一次自查；再次出错或停留较久时再提醒。',cautious:'收集到两类困难线索后，知点才提醒。'}[value('D1')];
+    const followup={stop:'第一条提示后先停；你可以自己输入问题继续问。',adaptive:'第一条提示后，点“还没懂”可请知点再讲一步。',followup:'第一条提示后，可选继续追问、看例子或独立做小题。'}[value('D6')];
     insight=[insight,reminder,followup].filter(Boolean).join(' ');
     const selectiveRounds=rounds.filter(r=>r.initiator!=='learner' && global.ReviewEvidence.configurationAt(r,history)?.answers?.D1?.value==='selective');
     const seenFocus=['slip','concept','dwell'].map(focus=>[focus,selectiveRounds.filter(r=>r.errorFocus===focus).length]).filter(([,n])=>n);

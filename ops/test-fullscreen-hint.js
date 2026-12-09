@@ -16,7 +16,9 @@ function element() {
 }
 function boot(participant = "student-a", brokenStorage = false) {
   const context = vm.createContext({
-    document: { createElement: element, fullscreenElement: null },
+    document: { createElement: element, fullscreenElement: null, body: {}, addEventListener() {} },
+    global: { innerWidth: 1440, addEventListener() {} },
+    MutationObserver: class { observe() {} },
     $: () => element(), clearTimeout() {}, setTimeout() { return 1; },
     clearInterval() {}, setInterval() { return 2; },
     shell: { classList: { contains: () => false } },

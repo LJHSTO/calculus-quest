@@ -155,10 +155,10 @@ const depthFor={hint:'L2',guided:'L3',example:'L5'};
         assert.equal(await page.evaluate(()=>CoreLearningActivity.isComplete(getUnit())),false);
         await click('#core-output-continue');
         if(process.env.CORE_TEST_ACTIVE_RETURN==='true'||configuration){
-          await frame.getByRole('button',{name:'两条规则符合旧样本，在新输入处给出不同输出',exact:true}).click();
+          await frame.getByRole('button',{name:'同一个新输入得到不同输出，所以两条规则不同。',exact:true}).click();
           await click('.r7-continue');
         }else{
-          await frame.getByRole('button',{name:'两条规则符合旧样本，只是公式的写法不同',exact:true}).click();
+          await frame.getByRole('button',{name:'两个已知输入的输出都相同，所以两条规则相同。',exact:true}).click();
           await click('#core-reason-continue');
         }
         assert.equal(await frame.locator('#rule-a-name').innerText(),'规则 丙');

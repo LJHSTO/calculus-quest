@@ -11,6 +11,7 @@ protocolDeps.loadEnvIntoProcess(process.cwd());
 const rehearsal=require('./lib/rehearsal-mode');
 const teamTest=require('./lib/team-test');
 const teamInvitations=require('./lib/team-participant-invitations');
+const registrationLinkPolicy=require('./lib/registration-link-policy');
 const registrationLinksEnabled=process.env.STUDY_REGISTRATION_LINKS_ENABLED!=='false';
 const errorMonitoring = require("./lib/error-monitoring").init();
 const db = require("./db");
@@ -77,7 +78,10 @@ function regulationEligibility(user){
   if(rehearsal.is(threeArmStudy.get(user)))return {eligible:true,unlockAt:new Date(0).toISOString(),reason:'本地审核：调节任务已开放。'};
   const outcome=proactiveOutcomeState(user,proactiveStudyConfig.chapterId),unlockAt=outcome.retentionWindow?.unlockAt;
   const complete=['retention','transfer'].every(id=>outcome.stages.find(s=>s.id===id)?.status==='submitted');
-  return {eligible:Boolean(unlockAt&&Date.now()>=Date.parse(unlockAt)&&complete),unlockAt,reason:'完成延迟概念检测和近迁移后，即可进入调节任务。'};
+  const unlockedAt=Date.parse(unlockAt),now=Date.now();
+  const waiting=Number.isFinite(unlockedAt)&&now<unlockedAt;
+  const reason=waiting?`后测提交满 ${outcome.retentionDelayHours} 小时后开放回访。`:'完成延迟概念检测和近迁移后，即可进入调节任务。';
+  return {eligible:Number.isFinite(unlockedAt)&&!waiting&&complete,unlockAt,reason};
 }
 function recordFirstSessionLimit(user){
   const run=threeArmStudy.get(user),budget=firstSession.project(run);
@@ -138,6 +142,7 @@ const researchControlStore = {
 };
 const supportGoals = require("./lib/support-goals");
 const supportCycles = require("./lib/support-cycle").createStore({db,experimentId:proactiveStudyConfig.experimentId,presentCheck:presentVerificationCheck});
+const lectureSupport = require('./lib/courseware/lecture-support');
 const pilotStudy = require("./lib/pilot-study").createStore({db,implementation:Object.fromEntries(
   ["server.js","lib/pilot-study.js","lib/support-cycle.js","lib/support-goals.js","lib/research-controls.js",
     "lib/proactive-policy/index.js","lib/proactive-policy/timing-gate.js","lib/proactive-policy/evidence-package.js",
@@ -1320,7 +1325,13 @@ function findUserByIdentifier(identifier = "") {
     const byEmail = db.getUserByEmailNorm(emailNorm);
     if (byEmail) return byEmail;
   }
-  return db.getUserByNicknameNorm(normalizeIdentity(cleaned));
+  const byNickname=db.getUserByNicknameNorm(normalizeIdentity(cleaned));
+  if(byNickname)return byNickname;
+  if(/^CQ-[0-9A-F]{20}$/i.test(cleaned)){
+    const ownerId=threeArmStudy.ownerForRegistrationCode(cleaned);
+    if(ownerId)return db.getUser(ownerId);
+  }
+  return null;
 }
 
 function uniqueUsers(rows = []) {
@@ -2684,6 +2695,32 @@ function proactiveEventAt(row = {}) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function currentLecturePage(user, scope, generation = db.currentLearningGeneration(user)) {
+  if (!lectureSupport.lecturePage(scope, 1)) return undefined;
+  const visit = db.recentInteractionEventsForUnit(user, scope, 800).find(row =>
+    Number(row.learning_generation || 1) === generation &&
+    ['slide_page_view', 'classroom_surface_enter', 'unit_enter', 'repeat_unit_enter', 'unit_exit'].includes(proactiveEventType(row))
+  );
+  if (!visit || proactiveEventType(visit) === 'unit_exit') return null;
+  const { payload } = visit;
+  if (proactiveEventType(visit) !== 'slide_page_view' && (payload.data?.sceneType || payload.sceneType) !== 'slide') return null;
+  return lectureSupport.lecturePage(scope, payload.data?.page ?? 1)?.page ?? null;
+}
+
+function refreshLectureHelp(user, scope, generation) {
+  const page = currentLecturePage(user, scope, generation);
+  if (!page) return;
+  supportCycles.leaveLecturePage(user, scope, generation, page);
+  const offer = db.getOpenProactiveInterventionForScope(user, proactiveStudyConfig.experimentId, scope, nowIso());
+  if (!offer) return;
+  const decision = db.getProactiveDecisionForUser(user, offer.decision_id);
+  const presentation = parseStoredJson(offer.presentation || '{}', {});
+  if (decision?.scene_type === 'slide' && presentation.lecturePage !== page) {
+    db.resolveProactiveIntervention({userId:user,decisionId:decision.id,resolution:'ignored',resolvedAt:nowIso(),
+      followupOutcome:{outcome:'lecture_page_changed'}});
+  }
+}
+
 function proactivePendingQuietCandidate(row = {}, now = Date.now()) {
   return proactiveEvidenceAudit.pendingCandidate(row, now);
 }
@@ -3553,6 +3590,8 @@ function recoverDirectOffer(userId,currentUnit) {
   const current=researchControlStore.read(userId);
   const presentation=parseStoredJson(intervention.presentation||'{}',{});
   if(revision!==(current?.revision||0)||current?.profile?.proactivity==='reactive'&&!presentation.coreStallAssist)return [];
+  if (decision.scene_type === 'slide' && lectureSupport.lecturePage(scopeKey, 1)
+    && (!presentation.lecturePage || presentation.lecturePage !== currentLecturePage(userId, scopeKey))) return [];
   if(!presentation.intervene)return [];
   const outcome=parseStoredJson(intervention.followup_outcome_json||'{}',{});
   return [{...presentation,id:'recovered:'+decision.id,decisionId:decision.id,interventionId:intervention.id,
@@ -4049,6 +4088,12 @@ function policyAssistantInterventionAccess(userId, unitId, record = {}) {
     decision.experiment_id
   );
   const scopeKey = decision.scope_key || decision.unit_id;
+  if (decision.scene_type === 'slide' && lectureSupport.lecturePage(scopeKey, 1)) {
+    const page = parseStoredJson(intervention.presentation || '{}', {}).lecturePage;
+    if (!page || page !== currentLecturePage(userId, scopeKey)) {
+      return { ok: false, code: 'assistant_intervention_expired', terminal: true };
+    }
+  }
   if (
     participation?.status !== "enrolled"
     || proactiveStudentPreference(userId, scopeKey) === "off"
@@ -4094,10 +4139,13 @@ function restoreAcceptedSupportPrompt(userId, resolved, sceneType) {
   if(decision.unit_id!==resolved.unit.id || (decision.scene_type||'slide')!==(sceneType||'slide'))return null;
   const presentation=parseStoredJson(intervention.presentation||"{}",{});
   if(!presentation.assistantPrompt || presentation.interactionMode!=="student_reply")return null;
+  if (sceneType === 'slide' && lectureSupport.lecturePage(scopeKey, 1)
+    && (!presentation.lecturePage || presentation.lecturePage !== currentLecturePage(userId, scopeKey))) return null;
   const record={id:intervention.id,decisionId:decision.id,action:decision.action};
   if(!policyAssistantInterventionAccess(userId,resolved.unit.id,record).ok)return null;
   const interventionId=issueAssistantIntervention(userId,resolved,presentation,Date.now(),{id:intervention.id,decisionId:decision.id});
   return {id:decision.id,interventionId,content:presentation.assistantPrompt,action:decision.action,unitId:resolved.unit.id,scopeKey,sceneType,
+    lecturePage:presentation.lecturePage,
     questionId:presentation.questionId||'',questionContext:presentation.questionContext||null,
     supportFollowups:presentation.supportFollowups,errorFocus:presentation.errorFocus,replyOptions:presentation.replyOptions||[],restored:true,acceptedAt:life.acceptedAt||null};
 }
@@ -4580,13 +4628,15 @@ async function generateAssistantTurn({
     const stepValidation=authoredMath.validateGuidedStep(prompt.responseGuard?.guidedStep,originalText);
     const readingCueIssue=prompt.responseGuard.firstReadingCue && authoredMath.readingCueRevealsTarget?.(originalText)
       ? 'first_table_hint_supplies_target' : '';
+    const pageIssue = resolved.visibleLecture && supportGoals.pageContentMismatch(originalText, resolved.unit.id, resolved.visibleLecture.page);
     const focus=resolved.quizAttempt?.incorrectItems?.find(item=>item.questionId===prompt.guidance.focusQuestionId);
     const reviewDump=prompt.responseGuard.guideFirstReview&&(/(?:正确|标准)(?:答案|选项)|(?:应(?:该)?选|选择|选|填)\s*(?:[A-H]项?|\d+号?选项)|完整解析/.test(originalText)
       ||[focus?.correctAnswer,focus?.analysis].some(value=>typeof value==='string'&&value.trim() &&
         (originalText.trim()===value.trim()||value.trim().length>=10&&originalText.includes(value.trim()))));
-    const issues=[...(protectedReply&&quizSafeText!==originalText?['unfinished_task_response_replaced']:[]),...(reviewDump?['first_review_supplies_solution']:[]),...(readingCueIssue?[readingCueIssue]:[]),...authoredValidation.issues,...pointValidation.issues,...scopeValidation.issues,...arithmeticValidation.issues,...stepValidation.issues];
+    const issues=[...(protectedReply&&quizSafeText!==originalText?['unfinished_task_response_replaced']:[]),...(reviewDump?['first_review_supplies_solution']:[]),...(readingCueIssue?[readingCueIssue]:[]),...(pageIssue?['lecture_page_formula_mismatch']:[]),...authoredValidation.issues,...pointValidation.issues,...scopeValidation.issues,...arithmeticValidation.issues,...stepValidation.issues];
     const validation={version:'course-response-stage-v1',valid:!issues.length,issues};
-    const text=validation.valid?originalText:protectedReply||firstReviewCue||firstReadingCue||prompt.responseGuard?.guidedStep?.correction||(pointFacts?pointCheck.explanation(pointFacts):(prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation)||authoredMath.correctionForQuestion(prompt.guidance.focusQuestionId,validation.issues)||authoredMath.forQuestion(prompt.guidance.focusQuestionId,supportContext?.scaffoldLevel||'L3')?.text||'先把这一小步的算式写出来，我们核对各个数值，再继续。');
+    const lectureCorrection = pageIssue && supportGoals.readingSupport(resolved.unit.id,resolved.visibleLecture.page,'L3');
+    const text=validation.valid?originalText:protectedReply||firstReviewCue||firstReadingCue||lectureCorrection?.message||prompt.responseGuard?.guidedStep?.correction||(pointFacts?pointCheck.explanation(pointFacts):(prompt.contextAudit.activeCheckId&&supportContext?.lastCompletedCheck?.explanation)||authoredMath.correctionForQuestion(prompt.guidance.focusQuestionId,validation.issues)||authoredMath.forQuestion(prompt.guidance.focusQuestionId,supportContext?.scaffoldLevel||'L3')?.text||'先把这一小步的算式写出来，我们核对各个数值，再继续。');
     const example=validation.valid&&!prompt.responseGuard.independentCheckInProgress&&!prompt.contextAudit.activeCheckId&&(!resolved.isQuiz||quizSubmitted)
       &&stageGuidance.requestedExampleLead(resolved.interactiveStage||{scope:resolved.unit.knowledgePointId||resolved.unit.id},
         question,text,history,resolved.isQuiz?authoredMath.forQuestion(prompt.guidance.focusQuestionId,'L5')?.text:'');
@@ -5097,10 +5147,12 @@ async function handleManagedProactiveIntervention({
     const stage=!resolved.isQuiz&&signal.kind!=='mastery_enrichment'&&policyDecision.action!=='switch_representation'
       &&(observedOpportunity?.latestCorrect===false&&stageGuidance.fromOpportunity(policyScopeKey,sceneType,observedOpportunity)||assistantInteractiveStage(auth.participant.id,resolved));
     const move=stage?.isUnfinishedInteractiveTask&&stageGuidance.guidance(stage,{level:policyDecision.supportLevel});
-    if(evidence.slideDwellTriggered){
-      const reading=supportGoals.readingSupport(policyScopeKey,evidence.slidePage,policyDecision.supportLevel);
-      if(reading){const text=reading.message+' '+reading.nextStep;renderedDecision={...renderedDecision,title:'一起看看这页讲义',body:text,assistantPrompt:text,
-        invitation:'这一页的信息量不小。要不要用一个简单的数字例子，把这页的核心关系顺一遍？'};}
+    const readingPage=!resolved.isQuiz&&sceneType==='slide'&&currentLecturePage(auth.participant.id,policyScopeKey,generation);
+    const reading=readingPage&&supportGoals.readingSupport(policyScopeKey,readingPage,policyDecision.supportLevel);
+    if(reading){
+      const text=reading.message+' '+reading.nextStep;
+      renderedDecision={...renderedDecision,title:'一起看看这页讲义',body:text,assistantPrompt:text,lecturePage:readingPage,
+        contentVersion:lectureSupport.version,replyOptions:[],invitation:'要一起看一下这页的图或文字吗？'};
     }else if(move){
       const text=stageGuidance.text(move);
       renderedDecision={...renderedDecision,body:text,assistantPrompt:text,invitation:stage.invitation,replyOptions:[],contentVersion:stageGuidance.version};
@@ -5158,7 +5210,7 @@ async function handleManagedProactiveIntervention({
     evidence.authority=renderedDecision.authority;
     if(protectiveRecovery)renderedDecision.coreStallAssist=true;
     if(!resolved.isQuiz&&policyDecision.action!=='switch_representation') {
-      renderedDecision.activity=move?null:require('./lib/support-activity').create({scope:policyScopeKey,sceneType,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:policyDecision.supportLevel}});
+      renderedDecision.activity=move||reading?null:require('./lib/support-activity').create({scope:policyScopeKey,sceneType,plan:{primaryGoal:'cognitive',knowledgeScaffoldLevel:policyDecision.supportLevel}});
       renderedDecision.assistanceActions=!protectiveRecovery&&['A2','A3','A4'].includes(authorityLevel)?require('./lib/agent-assistance-actions').list(policyScopeKey):[];
       renderedDecision.toolActions=[];
     }
@@ -5417,8 +5469,8 @@ async function handleApi(req, res, url) {
     }
     if(req.method==='POST'&&url.pathname===teamInvitations.bridgePath){
       if(!teamInvitations.bridgeAuthorized(req)){sendJson(res,403,{ok:false});return;}
-      try {sendJson(res,200,{ok:true,data:teamInvitations.issue(threeArmStudy,db,await readJsonBody(req),basePath)});}
-      catch(e){sendJson(res,e.status||500,{ok:false,message:e.message});}
+      try {sendJson(res,200,{ok:true,data:teamInvitations.issueBatch(threeArmStudy,db,await readJsonBody(req),basePath)});}
+      catch(e){sendJson(res,e.status||500,{ok:false,message:e.message,...(e.data!==undefined?{data:e.data}:{})});}
       return;
     }
     if(req.method==='POST'&&url.pathname==='/api/team-test/start'){
@@ -5440,7 +5492,7 @@ async function handleApi(req, res, url) {
         sendJson(res,400,{ok:false,message:'请选择随机分组或 A、B、C 中的一组。'});return;
       }
       const invite=threeArmStudy.issueTeamParticipantInvite({sessionId:'团队内测',arm});
-      const token=db.createRegistrationLink(invite.code,Date.now()+24*3600000);
+      const token=db.createRegistrationLink(invite.code,Date.now()+registrationLinkPolicy.ttlMs);
       res.writeHead(303,{Location:basePath+'/?study=assigned&registration='+encodeURIComponent(token),'Cache-Control':'no-store','Referrer-Policy':'strict-origin'});
       res.end();return;
     }
@@ -5603,7 +5655,8 @@ async function handleApi(req, res, url) {
       }
       const experimentRegistration = req.headers['x-study-arm'] === 'assigned' || Boolean(linkedRegistration);
       const inputNickname = cleanNickname(body.nickname);
-      const nickname = linkedRegistration ? String(linkedRegistration.cqCode).toUpperCase()
+      const linkedCode = linkedRegistration ? String(linkedRegistration.cqCode).toUpperCase() : "";
+      const nickname = linkedRegistration ? inputNickname || linkedCode
         : experimentRegistration ? inputNickname.toUpperCase() : inputNickname;
       const email = cleanEmail(body.email);
       const code = String(body.inviteCode || "").trim().toLowerCase();
@@ -5642,12 +5695,12 @@ async function handleApi(req, res, url) {
         db.authTransaction(() => {
           if (linkedRegistration) {
             const consumedCode=db.consumeRegistrationLink(registrationToken);
-            if (consumedCode !== nickname) throw Object.assign(new Error("注册链接无效、已使用或已过期。"),{status:403});
+            if (consumedCode !== linkedCode) throw Object.assign(new Error("注册链接无效、已使用或已过期。"),{status:403});
           } else if (needsInvite) db.consumeRegistrationInvite(code);
           db.upsertUser(participantId, nickname, timestamp, timestamp, {
             nicknameNorm, email, emailNorm, passwordHash:hashPassword(password), passwordUpdatedAt:timestamp
           });
-          if (experimentRegistration) threeArmStudy.claimRegistrationCode(participantId, nickname);
+          if (experimentRegistration) threeArmStudy.claimRegistrationCode(participantId, linkedCode || nickname);
           token = issueSession(participantId, timestamp);
           db.insertEvent({id:crypto.randomUUID(), user_id:participantId, type:"register",
             payload:{nickname, hasEmail:Boolean(email)}, created_at:timestamp});
@@ -5887,6 +5940,9 @@ async function handleApi(req, res, url) {
         learning_generation: boundEvent.learningGeneration,
         created_at: timestamp
       });
+      if (proactiveEventType({payload:boundEvent.payload}) === 'slide_page_view' && body.payload?.unitId) {
+        refreshLectureHelp(auth.participant.id, body.payload.unitId, boundEvent.learningGeneration);
+      }
       await db.flush();
 
       sendJson(res, 200, { ok: true, eventId });
@@ -5899,6 +5955,7 @@ async function handleApi(req, res, url) {
       if (!auth) { sendJson(res, 401, { ok: false, message: "请先登录。" }); return; }
       const events = Array.isArray(body.events) ? body.events.slice(0, 100) : [];
       const eventIds = [];
+      const lectureVisits = new Set();
       const receivedAt = new Date();
       let previousEventTime = 0;
 
@@ -5924,7 +5981,12 @@ async function handleApi(req, res, url) {
           learning_generation: boundEvent.learningGeneration,
           created_at: createdAt
         });
+        if (proactiveEventType({payload:boundEvent.payload}) === 'slide_page_view' && item.payload?.unitId) lectureVisits.add(item.payload.unitId);
       });
+      if (lectureVisits.size) {
+        const generation = db.currentLearningGeneration(auth.participant.id);
+        for (const scope of lectureVisits) refreshLectureHelp(auth.participant.id, scope, generation);
+      }
       await db.flush();
 
       sendJson(res, 200, { ok: true, eventIds });
@@ -6357,13 +6419,15 @@ async function handleApi(req, res, url) {
         if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/team-invitation'){
           const input=await readJsonBody(req);
           if(teamTest.channel==='jump')throw Object.assign(new Error('请从团队顺序测试或学校管理员页面发链接。'),{status:400});
-          data=teamTest.channel==='sequence'?teamInvitations.issue(threeArmStudy,db,input,basePath):await teamInvitations.issueFromSchool(input);
+          data=teamTest.channel==='sequence'
+            ?teamInvitations.issueBatch(threeArmStudy,db,input,basePath)
+            :await teamInvitations.issueFromSchoolBatch(input);
         }
         else if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/wjx-code')data=threeArmStudy.issueConsentCode(await readJsonBody(req));
         else if(req.method==='POST'&&url.pathname==='/api/admin/three-arm/registration-link'&&registrationLinksEnabled){
           const consent=threeArmStudy.issueConsentCode(await readJsonBody(req));
           if(consent.claimed)throw Object.assign(new Error('该 CQ 编号已绑定账号，不能再次生成注册链接。'),{status:409});
-          const expiresMs=Date.now()+24*3600000;
+          const expiresMs=Date.now()+registrationLinkPolicy.ttlMs;
           const token=db.createRegistrationLink(consent.code,expiresMs);
           data={...consent,expiresAt:new Date(expiresMs).toISOString(),registrationUrl:`${basePath}/?study=assigned&registration=${encodeURIComponent(token)}`};
         }
@@ -6484,7 +6548,7 @@ async function handleApi(req, res, url) {
         else if(req.method==='GET')data={protocol:threeArmStudy.protocol(),registrationLinksEnabled};
         else throw Object.assign(new Error('接口不存在'),{status:404});
         sendJson(res,200,{ok:true,data});
-      }catch(e){sendJson(res,e.status||400,{ok:false,message:e.message});}return;
+      }catch(e){sendJson(res,e.status||400,{ok:false,message:e.message,...(e.data!==undefined?{data:e.data}:{})});}return;
     }
     if(url.pathname==='/api/rehearsal/start'&&req.method==='POST'){
       if(!canUseTestChannel(req)||!rehearsal.local(req)){sendJson(res,404,{ok:false});return;}
@@ -6847,12 +6911,14 @@ async function handleApi(req, res, url) {
           try{cycle=await supportCycles.advance(user,scope,generation,{
             guard:()=>{
               const fresh=supportCycles.current(user,scope,generation), explicit=explicitRequest;
+              const lecturePage=resolved.contextRef.sceneType==='slide'?currentLecturePage(user,scope,generation):undefined;
               // A student-confirmed request already supplies the explicit boundary.
               // Only automatic delivery needs to rebuild the courseware evidence.
               const evidence=explicit&&fresh?.status!=='postponed'?null:proactiveEvidenceForRequest({userId:user,resolved,signal:{kind:"quiet_dwell"},sceneType:body.sceneType,policyState:{},now:Date.now()});
               return {protected:protectedNow() || supportCycles.protects(user,generation),
                 stageId:evidence?.stageId,
-                contextKey:(()=>{const raw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;const s=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};return s.currentUnitId||scope;})(),
+                lecturePage,
+                contextKey:(()=>{const raw=db.getLearningSnapshotState(user,nowIso()).snapshot?.data;const s=typeof raw==='string'?parseStoredJson(raw,{}):raw||{};return JSON.stringify([s.currentUnitId||scope,lecturePage]);})(),
                 boundaryToken:explicit ? `explicit:${fresh?.id}` : evidence.boundaryToken,
                 profileRevision:researchControlStore.read(user)?.revision||0,
                 disabled:db.currentLearningGeneration(user)!==generation || proactiveStudyConfig.mode!=="active" || proactiveExperimentRuntime()?.status==="paused"
@@ -6877,6 +6943,8 @@ async function handleApi(req, res, url) {
               if(input.sceneType!==sourceScene||sourceStage&&input.interactiveStage?.stageId&&input.interactiveStage.stageId!==sourceStage){
                 input.exploration=null;
               }
+              const reading=supportGoals.authoredReadingSupport(input);
+              if(reading)return supportGoals.lectureSupportResponse(reading);
               if(cycle?.id){
                 input.recentConversation=db.getLearningAssistantMessages(user,resolved.threadKey,assistantHistoryMessageLimit)
                   .filter(row=>parseAssistantContextJson(row.context_json).supportCycleId===cycle.id)
@@ -9668,6 +9736,9 @@ async function handleApi(req, res, url) {
           &&!resolved.contextRef?.questionId&&resolved.contextRef?.scope!=='quiz'
           &&Boolean(proactivePolicy.adapterForChapter(resolved.unit.chapterId)?.knowledgePoint(resolved.unit.knowledgePointId||resolved.unit.id))}))return;
       attachAssistantQuizAttempt(resolved, quizResults);
+      if (!resolved.isQuiz && resolved.contextRef.sceneType === 'slide' && lectureSupport.lecturePage(unitId, 1)) {
+        resolved.visibleLecture = lectureSupport.lecturePage(unitId, currentLecturePage(auth.participant.id, unitId));
+      }
       let associatedSupportCycle=null;
       if(requestedSupportCycleId){
         const user=auth.participant.id,generation=db.currentLearningGeneration(user);
@@ -9677,10 +9748,12 @@ async function handleApi(req, res, url) {
         const snapshot=typeof snapshotRaw==='string'?parseStoredJson(snapshotRaw,{}):snapshotRaw||{};
         const confirmed=cycle?.confirmedAt || cycle?.initiation==='student_confirmed_need'&&cycle.need?.source==='student_confirmed';
         const sameRun=run?cycle?.supportSpec?.runId===run.id:!cycle?.supportSpec?.runId;
+        const correctLecture=cycle?.sceneType!=='slide'||!lectureSupport.lecturePage(scope,1)
+          ||(cycle.lecturePage??cycle.content?.lecturePage)===resolved.visibleLecture?.page&&Boolean(resolved.visibleLecture);
         const valid=!proactiveInterventionId&&!resolved.isQuiz&&resolved.unit.type==='knowledge'&&scope===unitId
           &&snapshot.currentUnitId===unitId&&cycle?.id===requestedSupportCycleId&&cycle.scope===scope
           &&cycle.generation===generation&&cycle.experimentId===proactiveStudyConfig.experimentId&&sameRun
-          &&cycle.profileRevision===(researchControlStore.read(user)?.revision||0)
+          &&correctLecture&&cycle.profileRevision===(researchControlStore.read(user)?.revision||0)
           &&['offered','engaged'].includes(cycle.status)&&confirmed&&Boolean(cycle.content)&&Number.isInteger(cycle.rounds)&&cycle.rounds>0;
         if(!valid){sendJson(res,409,{ok:false,code:'assistant_support_cycle_mismatch',message:'当前帮助已变化，请在这轮帮助中重新发送回复。'});return;}
         associatedSupportCycle=cycle;

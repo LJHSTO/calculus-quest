@@ -75,7 +75,7 @@ assert.match(learningRenderer, /data-slide-fit/);
 assert.match(js, /function question\(/);
 assert.match(js, /function figure\(/);
 assert.match(js, /function rubric\(/);
-assert.match(js, /katex\.render/);
+assert.match(js, /QuestionMath\.renderToString/);
 assert.match(learningRenderer, /coursewareFrameUrl\(`resources\/\$\{candidate\.root\}\/\$\{candidate\.file\}`\)/);
 assert.match(learningRenderer, /knowledgeResourceCandidate\(unit, selectedTypeId\)/);
 assert.match(learningRenderer, /const resourceToolbar = isKnowledgeResource \|\| unit\.type === 'quiz'\s*\?\s*""/);
@@ -88,7 +88,7 @@ assert.ok(formalStyleVersion);
 assert.match(formalStyleVersion, /^\d{8}-/);
 const formalCoreScriptVersion = mainHtml.match(/app\/main\/core\.js\?v=([^"]+)/)?.[1];
 assert.ok(formalCoreScriptVersion);
-assert.match(formalCoreScriptVersion, /^\d{8}-/);
+assert.match(formalCoreScriptVersion, /^(?:\d{8}-|r\d+$)/);
 assert.match(agenticPath, /function agenticRenderKnowledgeTransitionPanel/);
 assert.match(agenticPath, /function agenticRenderKnowledgeTransitionPreviewPanel/);
 assert.match(agenticPath, /function agenticKnowledgeTransitionPreviewFor/);
@@ -245,7 +245,7 @@ async function verifyReviewPage() {
       const actual=await page.locator(`#${id} .review-item`).evaluateAll(nodes=>nodes.map(n=>n.dataset.key));
       assert.deepEqual(actual,section.items.map(q=>section.id+':'+q.id));
     }
-    for(const [id,label] of [['common-introduction:D1','留步自查'],['common-introduction:D6','按需追问'],['regulation:pause_case','留步自查']]){
+    for(const [id,label] of [['common-introduction:D1','先留一次自查'],['common-introduction:D6','需要时再问'],['regulation:pause_case','先留一次自查']]){
       const item=page.locator(`[data-key="${id}"]`);await item.locator('summary').first().click();await item.locator('.item-body').waitFor();assert((await item.innerText()).includes(label),id+' '+label);await item.locator('summary').first().click();
     }
     const first=page.locator('#section-form-x .review-item').first();await first.locator('summary').click();

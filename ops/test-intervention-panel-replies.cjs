@@ -59,7 +59,7 @@ async function coreIntervention(page,authority,placement,submissions=['4','6']) 
     await frame.locator('#out-a').fill('5');await frame.locator('#out-b').fill(wrong);
     await frame.locator('button[onclick="submitComparison()"]').click();
   }
-  if(submissions.at(-1)==='7')await frame.locator('#options-container button').filter({hasText:'只是公式的写法不同'}).click();
+  if(submissions.at(-1)==='7')await frame.locator('#options-container button').filter({hasText:'所以两条规则相同'}).click();
   await page.waitForFunction(kind=>{const s=KnowledgeAssistant.designSpaceSnapshot();return kind==='ask'?s.supportCycle?.status==='awaiting_confirmation':s.offer?.authority.level==='A2';},authority,{timeout:30000}).catch(async error=>{
     const info=await page.evaluate(()=>{const s=KnowledgeAssistant.designSpaceSnapshot();return {scene:s.sceneType,profile:s.researchControls?.profile?.authorityLevel,cycle:s.supportCycle?.status,offer:s.offer?.kind,phase:s.policyState?.lifecycle?.phase,reasons:s.observation?.d2?.reasons};});
     throw Error(`${error.message} ${JSON.stringify(info)}`);
