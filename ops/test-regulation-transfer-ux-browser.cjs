@@ -7,7 +7,7 @@ const prior = require('../lib/assessments/regulation-transfer-r51');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require('playwright-core');
 const { withStudyServer, button, openRehearsal } = require('./r47-browser-fixture.cjs');
-const { version, mathSummary, publicTask } = require('../lib/assessments/regulation-transfer-r52');
+const { version, mathSummary, publicTask } = require('../lib/assessments/regulation-transfer-r53');
 const { behaviorSummary } = require('../app/shared/learner-preferences');
 
 async function journey(browser, { base, api }, viewport) {
@@ -30,7 +30,7 @@ async function journey(browser, { base, api }, viewport) {
   try {
     const actor = await openRehearsal(page, base);
     const runId = actor.participant.participantId;
-    assert.equal(version, 'regulation-transfer-r52-20261208');
+    assert.equal(version, 'regulation-transfer-r53-20261208');
     assert.equal(actor.participant.study.regulationVersion, version);
     const identity = { arm: 'B', token: actor.token };
     const state = () => api('study/regulation', identity);
@@ -315,7 +315,7 @@ async function journey(browser, { base, api }, viewport) {
 
     await mission(1);
     await step(1, /回应知点询问/);
-    assert.deepEqual(await pills(), ['较短间隔', '先问我要不要帮助', '看一个局部例子']);
+    assert.deepEqual(await pills(), ['较短等待', '先问我要不要帮助', '看一个局部例子']);
     await chartLayout('curves_abc');
     assert.deepEqual(await chart.locator('[data-model]').evaluateAll(nodes => nodes.map(node => node.dataset.model)), ['模型甲', '模型乙', '模型丙']);
     const measurement = input => dialog.locator(`.reg-measurements [data-input="${input}"]`);

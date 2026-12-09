@@ -23,7 +23,7 @@ async function main(){
     const r48=require('../lib/assessments/regulation-transfer-r48');
     const r50=require('../lib/assessments/regulation-transfer-r50');
     const r51=require('../lib/assessments/regulation-transfer-r51');
-    const instrument=require('../lib/assessments/regulation-transfer-r52');assert.equal(p.regulationVersion,instrument.version);
+    const instrument=require('../lib/assessments/regulation-transfer-r53');assert.equal(p.regulationVersion,instrument.version);
     const date=new Date().toISOString(),old={...p,id:'synthetic-historic-protocol',fingerprint:'f'.repeat(64),regulationVersion:historical.version};
     const oldR48={...p,id:'synthetic-r48-protocol',fingerprint:'e'.repeat(64),regulationVersion:r48.version};
     const oldR50={...p,id:'synthetic-r50-protocol',fingerprint:'d'.repeat(64),regulationVersion:r50.version};
@@ -127,7 +127,7 @@ async function main(){
     for(const task of ra.tasks)for(const [i,c] of task.criteria.entries())if(!task.automaticPoints||i>=2)await page.getByRole('combobox',{name:task.title+'：'+c.label,exact:true}).selectOption('2');
     assert.match(await page.locator('.rater-case').innerText(), /与丙的 14 不同\s+补充：用 x = 8 的分叉来选方案。/);
     assert.match(await page.locator('.rater-case').innerText(), /核查计划\s+放大 x = 4 左侧近处.*放大 x = 4 右侧近处/);
-    assert.match(await page.locator('.rater-case').innerText(), /当时六维设置.*任务旁并排.*三题过程记录.*独立检查与反馈/s);
+    assert.match(await page.locator('.rater-case').innerText(), /当时六维设置.*课件或题目旁.*三题过程记录.*独立检查与反馈/s);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.screenshot({path:path.join(output,'regulation-rating.png')});await page.getByRole('button',{name:'保存这份独立评分'}).click();await page.getByText('评分已提交，原始独立记录已保存。').waitFor();
