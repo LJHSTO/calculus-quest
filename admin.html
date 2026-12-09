@@ -93,7 +93,7 @@
     <div id="tab-overview" class="tab-content">
       <div id="overview-study-roster"></div>
       <section id="study-data-center" class="chart-card" aria-labelledby="cohort-heading">
-        <div class="cohort-heading"><div><h2 id="cohort-heading">实验数据</h2><p>点击编号查看个人记录，勾选多条学习记录即可比较。</p></div><button type="button" class="btn btn-outline" data-cohort-refresh>刷新记录</button></div>
+        <div class="cohort-heading"><div><h2 id="cohort-heading">实验数据</h2><p>组别列在前测前显示发码设置，分组后显示实际组别。点击编号查看记录，勾选多条可比较。</p></div><button type="button" class="btn btn-outline" data-cohort-refresh>刷新记录</button></div>
         <div class="cohort-choices" role="group" aria-label="人员类别">
           <button type="button" data-cohort="team_test" aria-pressed="true">内部测试 <strong>…</strong></button>
           <button type="button" data-cohort="human_pilot" aria-pressed="false">预实验 <strong>…</strong></button>
@@ -102,7 +102,7 @@
         <p data-cohort-note></p><p data-cohort-health role="status"></p>
         <div class="study-filters">
           <label>查找学生或场次<input type="search" data-cohort-search placeholder="CQ 编号、轮次或场次" autocomplete="off"></label>
-          <label>组别<select data-arm-filter><option value="">全部组别</option><option>A</option><option>B</option><option>C</option><option value="pending">待分组</option></select></label>
+          <label>组别<select data-arm-filter><option value="">全部组别</option><option value="A">A 组（含指定）</option><option value="B">B 组（含指定）</option><option value="C">C 组（含指定）</option><option value="pending">待分组</option></select></label>
           <details class="study-export-menu"><summary>导出与登记</summary><div class="cohort-actions">
             <button type="button" data-cohort-download class="btn btn-outline" disabled>下载本类全部研究数据</button>
             <button type="button" data-cohort-csv class="btn btn-outline" disabled>下载本类进度表 CSV</button>
@@ -859,7 +859,7 @@
 <script src="admin/login-credential.js?v=621aa42f6fce"></script><script src="admin/csv.js?v=c3c94d2d8702"></script>
 <script src="admin/presentation.js?v=11f7f89de590"></script>
 <script src="lib/interaction-policy.js?v=439cacee93c6"></script>
-<script src="app/shared/learner-preferences.js?v=1e4f8ab361a5"></script><script src="app/shared/core-learning-task.js?v=77303d3fa0d8"></script><script src="app/shared/model-delivery-metrics.js?v=29923c982deb"></script><script src="admin/study-selection.js?v=6c3a98d77241"></script><script src="admin/study-run-detail.js?v=14ed45ee7990"></script><script src="admin/study-data.js?v=c25ab2b48a73"></script><script src="admin/admin.js?v=eede11d56675"></script>
+<script src="app/shared/learner-preferences.js?v=1e4f8ab361a5"></script><script src="app/shared/core-learning-task.js?v=77303d3fa0d8"></script><script src="app/shared/model-delivery-metrics.js?v=29923c982deb"></script><script src="admin/study-selection.js?v=d00ca555ca11"></script><script src="admin/study-run-detail.js?v=14ed45ee7990"></script><script src="admin/study-data.js?v=4b816a2b0525"></script><script src="admin/admin.js?v=eede11d56675"></script>
 <script src="admin/error-monitoring.js?v=ada2ad0af9b6"></script>
 <script src="admin/announcements.js?v=ae85eae870c8"></script>
 </body>

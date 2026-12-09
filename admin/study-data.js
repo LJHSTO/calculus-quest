@@ -8,6 +8,7 @@
   const notes={team_test:'包括按顺序测试、分组跳转、历史体验与团队演练。',human_pilot:'包括以预实验用途登记的三组流程，以及历史真人预试项目。',formal:'正式登记的三组实验。前测完成后显示分组。'};
   const src={sequence:'内测 · 完整流程',jump:'内测 · 分组跳转',school:'学生站'};
   const arms={pending:'待分组',control:'固定配置',configurable:'自主配置'};
+  const {allocationLabel,participantGroupLabel}=window.StudySelection;
   let selected='team_test',catalog=null,loading=false,downloading=false,generation=0;
   const members=()=> (catalog?.participants||[]).filter(r=>r.cohort===selected);
   const incomplete=()=> (catalog?.sources||[]).some(s=>!s.ok&&(selected==='team_test'||s.id==='school'));
@@ -34,6 +35,11 @@
     ++generation;catalog=null;loading=false;selected='team_test';search.value='';
     clearSelection();armFilter.value='';downloadRequest?.abort();downloadRequest=null;downloading=false;status.textContent='';render();
   }
+  function matchesArm(row,value){
+    if(!value)return true;
+    if(!row.arm||row.arm==='pending')return value==='pending'||(row.allowedArms?.length===1&&row.allowedArms[0]===value);
+    return row.arm===value;
+  }
   async function fetchArchive(cohort,row,signal){
     const params=new URLSearchParams({cohort});if(row)params.set('participant',row.key);
     const r=await fetch(API_BASE+'/api/admin/study-data/export?'+params,{headers:adminRequestHeaders(),cache:'no-store',signal});
@@ -46,7 +52,7 @@
     if(focus)document.querySelector('.tab[data-tab="users"]').click();
     document.getElementById('legacy-student-data').open=false;
     const title=el('h2','本轮详情 · '+row.participant);
-    const meta=el('p',[names[cohort],src[row.source],row.session,row.arm&&((arms[row.arm])||row.arm+' 组'),row.stage].filter(Boolean).join(' · '));
+    const meta=el('p',[names[cohort],src[row.source],row.session,participantGroupLabel(row),row.stage].filter(Boolean).join(' · '));
     const action=el('button','下载本轮 JSON');action.type='button';action.className='btn btn-sm btn-outline';
     const close=el('button','收起详情');close.type='button';close.className='btn btn-sm btn-outline';close.onclick=()=>{clearDetail();search.focus();};
     const controls=el('div');controls.className='cohort-actions';controls.append(action,close);
@@ -120,12 +126,12 @@
       tab.querySelector('strong').textContent=catalog?String(catalog.participants.filter(r=>r.cohort===id&&r.type!=='registration').length):'…';
     }
     const registrations=items.filter(r=>r.type==='registration').length;
-    get('[data-cohort-note]').textContent=notes[selected]+(catalog?' 已入组 '+(items.length-registrations)+' 次，已发编号待入组 '+registrations+' 条。':'');
+    get('[data-cohort-note]').textContent=notes[selected]+(catalog?' 学习轮次 '+(items.length-registrations)+' 次，仅发号或注册 '+registrations+' 条。':'');
     const failed=(catalog?.sources||[]).filter(s=>!s.ok&&(selected==='team_test'||s.id==='school'));
     get('[data-cohort-health]').textContent=failed.length?failed.map(s=>src[s.id]+'：'+s.message).join('　'):'';
     const table=get('tbody');table.replaceChildren();
     const query=search.value.trim().toLowerCase();
-    matched=items.filter(r=>(!armFilter.value||(r.arm||'pending')===armFilter.value)&&[r.participant,r.id,r.session].some(v=>String(v||'').toLowerCase().includes(query)));
+    matched=items.filter(r=>matchesArm(r,armFilter.value)&&[r.participant,r.id,r.session].some(v=>String(v||'').toLowerCase().includes(query)));
     for(const row of [...matched].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))){
       const tr=el('tr');
       const pick=el('input');pick.type='checkbox';pick.dataset.runKey=row.key;pick.setAttribute('aria-label','选择 '+row.participant);pick.disabled=row.status==='withdrawn';
@@ -133,7 +139,7 @@
       tr.append(el('td'));tr.lastChild.append(pick);
       const name=el('button',row.participant);name.type='button';name.className='study-person-link';name.disabled=row.status==='withdrawn';name.onclick=()=>chooseRow(row);
       tr.append(el('td'));tr.lastChild.append(name);
-      for(const value of [src[row.source]+(row.type==='pilot'?' · 历史预试':''),row.session||'—',arms[row.arm]||row.arm||'—',row.stage])tr.append(el('td',value));
+      for(const value of [src[row.source]+(row.type==='pilot'?' · 历史预试':''),row.session||'—',participantGroupLabel(row),row.stage])tr.append(el('td',value));
       const cell=el('td'),button=el('button','下载');button.type='button';button.className='btn btn-sm btn-outline';button.disabled=downloading||row.status==='withdrawn';button.addEventListener('click',()=>download(row));const view=el('button','查看详情');view.type='button';view.className='btn btn-sm btn-outline';view.disabled=row.status==='withdrawn'||downloading;
       view.onclick=()=>chooseRow(row);cell.className='cohort-row-actions';cell.append(view,button);tr.append(cell);table.append(tr);
     }
@@ -173,8 +179,8 @@
   get('[data-cohort-download]').onclick=()=>download();
   get('[data-cohort-refresh]').onclick=refresh;
   get('[data-cohort-csv]').onclick=()=>{
-    const header=['参与编号','来源','场次','组别','进度','开始时间','学习轮次','用途'];
-    const data=members().map(r=>[r.participant,src[r.source],r.session,arms[r.arm]||r.arm,r.stage,r.createdAt,r.id,names[selected]]);
+    const header=['参与编号','来源','场次','组别','进度','开始时间','学习轮次','用途','发码分组方式'];
+    const data=members().map(r=>[r.participant,src[r.source],r.session,arms[r.arm]||r.arm,r.stage,r.createdAt,r.id,names[selected],allocationLabel(r.allowedArms)]);
     const escape=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
     save(new Blob(['\ufeff',[header,...data].map(row=>row.map(escape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),names[selected]+'-进度表.csv');
   };

@@ -43,6 +43,17 @@ async function main() {
         db.prepare('INSERT INTO learning_assistant_messages VALUES(?,?,?)').run(id,source.id+':'+id,row.createdAt);
       };
       add('same-id',source.id==='jump'?'preview':'formal',undefined);
+      if(source.id==='sequence'){
+        db.exec('ALTER TABLE three_arm_wjx_codes ADD COLUMN allowed_arms TEXT; ALTER TABLE three_arm_wjx_codes ADD COLUMN team_invitation_arm TEXT');
+        const invite=db.prepare('INSERT INTO three_arm_wjx_codes VALUES(?,?,?,?,?,?,?,?,?)');
+        for(const [code,owner,allowed,legacy] of [
+          ['SQ-C',null,'C','C'],['SQ-SUBSET',null,'B,C','B,C'],['SQ-LEGACY',null,null,'B'],
+          ['SQ-PENDING','owner-pending','A','A']
+        ])invite.run('ref-'+code,code,owner,'2026-12-08','001','team-test-synthetic','team_test',allowed,legacy);
+        db.prepare('INSERT INTO three_arm_runs VALUES(?,?,?,?,?,?)').run(
+          'pending','owner-pending','formal','pending','v1',
+          JSON.stringify({id:'pending',mode:'formal',dataUse:'team_test',status:'active',allowedArms:['A'],baselineAt:'2026-12-08'}));
+      }
       if(!source.team) {
         add('pilot-only','formal','human_pilot');
         add('withdrawn','formal','human_pilot','withdrawn');
@@ -59,6 +70,14 @@ async function main() {
     }
     const roster=catalogue(sources);
     assert(roster.sources.every(s=>s.ok));
+    const sequence=new Map(roster.participants.filter(p=>p.source==='sequence').map(p=>[p.participant,p]));
+    assert.deepEqual(sequence.get('SQ-C').allowedArms,['C']);
+    assert.equal(sequence.get('SQ-C').arm,'');
+    assert.deepEqual(sequence.get('SQ-SUBSET').allowedArms,['B','C']);
+    assert.deepEqual(sequence.get('SQ-LEGACY').allowedArms,['B']);
+    assert.deepEqual(sequence.get('SQ-PENDING').allowedArms,['A']);
+    assert.equal(sequence.get('SQ-PENDING').arm,'pending');
+    assert.equal(roster.participants.find(p=>p.participant==='UNUSED-ACCESS-CODE').allowedArms,null);
     const formal=data('formal'),pilot=data('human_pilot'),team=data('team_test');
     assert.deepEqual(formal.participants.map(p=>p.member.key),['school/study/same-id']);
     assert.equal(formal.participants[0].tables.three_arm_math_final_scores[0].document,'schoolsame-id');
@@ -66,7 +85,7 @@ async function main() {
     assert.equal(pilot.excludedWithdrawn.length,1);
     assert.equal(pilot.participants.find(p=>p.member.type==='pilot').tables.learning_assistant_messages.length,1);
     assert(pilot.participants.some(p=>p.registrationOnly));
-    assert.equal(team.participants.length,4);
+    assert.equal(team.participants.length,8);
     assert.equal(team.participants.filter(p=>p.member.id==='same-id').length,2);
     assert(!JSON.stringify([formal,pilot,team]).includes('SENSITIVE-DO-NOT-EXPORT'));
     assert(!JSON.stringify(pilot).includes('UNUSED-ACCESS-CODE'));
@@ -80,7 +99,7 @@ async function main() {
     assert.equal((await fetch(url+'roster')).status,403);
     assert.equal((await (await fetch(url+'roster',{headers})).json()).data.participants.length,roster.participants.length);
     const download=await fetch(url+'export?cohort=team_test',{headers});
-    assert.equal((await download.json()).participants.length,4);
+    assert.equal((await download.json()).participants.length,8);
     assert.match(download.headers.get('Content-Disposition'),/attachment/);
     fs.renameSync(sources[2].file,sources[2].file+'.offline');
     assert.equal(catalogue(sources).sources.find(s=>s.id==='jump').ok,false);

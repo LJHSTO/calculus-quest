@@ -15,6 +15,15 @@
   const lessonNames={'GH-01-K01':'1. 函数规则','GH-01-K02':'2. 坐标与图像','GH-01-K03':'3. 变化方向','GH-02-K01':'4. 趋近','GH-02-K02':'5. 左右极限','GH-02-K03':'6. 连续性'};
   const countKnown = (n) => Number.isFinite(n) && n >= 0;
   const groupLabel = (arm) => ({A:'A 组',B:'B 组',C:'C 组',pending:'待分组',control:'固定配置',configurable:'自主配置'}[arm] || arm || '待分组');
+  function allocationLabel(arms){
+    if(!arms?.length)return '';
+    if(arms.length===1)return '指定 '+groupLabel(arms[0]);
+    return arms.length===3?'A/B/C 随机':arms.join('/')+' 随机';
+  }
+  function participantGroupLabel(row){
+    if(row.arm&&row.arm!=='pending')return groupLabel(row.arm);
+    return allocationLabel(row.allowedArms)||groupLabel(row.arm);
+  }
   const visibilityText = (ev) => {
     if (!ev || ev.status === 'unknown' || !countKnown(ev.count)) return '无法核对';
     return (ev.status === 'at_least' ? '至少 ' : '') + ev.count + ' 次';
@@ -181,11 +190,11 @@
     for(const r of people){
       const tr=element('tr'),who=element('th');who.scope='row';
       const open=element('button',r.participant,'study-person-link');open.type='button';open.onclick=()=>onInspect(r);who.append(open);tr.append(who);
-      for(const v of [groupLabel(r.arm),r.stage,countKnown(r.activity?.lessonCount)?r.activity.lessonCount+' / 6':'无法核对',visibilityText(r.visibility),
+      for(const v of [participantGroupLabel(r),r.stage,countKnown(r.activity?.lessonCount)?r.activity.lessonCount+' / 6':'无法核对',visibilityText(r.visibility),
           scoreLabel(r.scores?.pre),scoreLabel(r.scores?.post),scoreLabel(r.scores?.regulation)]) tr.append(element('td',v));
       tbody.append(tr);
     }
     host.append(element('small','点击编号展开该轮全部记录。旧日志缺失记为“无法核对”，完整日志下未出现记为“0 次”。'));
   }
-  window.StudySelection={render};
+  window.StudySelection={render,allocationLabel,participantGroupLabel};
 })();
