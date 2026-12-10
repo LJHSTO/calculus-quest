@@ -41,7 +41,6 @@
 #learner-setup .learner-defaults-info summary{min-height:44px;display:flex;align-items:center;list-style:revert}
 #learner-setup .learner-defaults-info summary::before{content:'＋';margin-right:8px;color:var(--cq-primary)}
 #learner-setup .learner-defaults-info[open] summary::before{content:'−'}
-#learner-setup .learner-options label:focus-within{outline:2px solid var(--cq-primary);outline-offset:2px}
 #learner-setup .learner-setup-body{scroll-padding:12px;scrollbar-gutter:stable}
 @media(max-width:600px){#learner-setup .learner-review-row button{grid-row:auto}#learner-setup .learner-review-effect{grid-column:1/-1}}
 @media(max-height:600px){

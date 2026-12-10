@@ -66,6 +66,12 @@ function renderBottomNextButton() {
     prevBtn.addEventListener("click", goToPrevUnit);
     wrapper.appendChild(prevBtn);
   }
+  if(unit.id==='GH-01-K01-formative'&&firstLessonCalibrationRequired()){
+    const review=document.createElement('button');
+    review.type='button';review.className='button primary bottom-nav-btn';
+    review.textContent='确认下节课的帮助方式';review.onclick=focusFirstLessonCalibration;
+    wrapper.append(review);wrapper.hidden=false;scheduleLearningActionDockPosition();return;
+  }
 
   const nextBtn = document.createElement("button");
   nextBtn.className = "button primary bottom-nav-btn";
@@ -129,8 +135,7 @@ function renderBottomNextButton() {
   if(originalCore&&originalScene&&knowledgeAction&&!['independent_check','lecture_next','enter_interaction','loading'].includes(knowledgeAction.kind)){
     const status=document.createElement('span');status.className='original-core-status';status.dataset.originalCoreStatus='';status.dataset.originalCoreUnit=unit.id;status.setAttribute('role','status');status.textContent=originalScene.completion;
     wrapper.append(status);
-    if((knowledgeAction.kind==='complete'&&window.CoreLearningActivity?.result(unit)?.correct
-      ||window.CoreLearningActivity?.originalResult(unit)?.independentMastery)
+    if(knowledgeAction.kind==='complete'&&window.CoreLearningActivity?.result(unit)?.correct
       &&window.CoreAdvancedChallengeContent?.tasks[unit.id]){
       const extension=document.createElement('button');
       extension.type='button';extension.className='button soft bottom-nav-btn';extension.textContent='选做延伸挑战';
@@ -221,23 +226,21 @@ function setAuthMode(mode) {
     node.hidden = authMode !== "register";
   });
   if (els.loginTitle) els.loginTitle.textContent = authMode === "register" ? "注册账号" : "登录账号";
+  const studyRegistration = window.StudyEntry?.arm === 'assigned';
+  const registrationLink = studyRegistration && Boolean(window.StudyEntry?.registrationToken);
   if (els.loginCopy) {
-    const registrationLink = window.StudyEntry?.arm === 'assigned' && Boolean(window.StudyEntry?.registrationToken);
     els.loginCopy.textContent = authMode === "register"
       ? registrationLink
-        ? "此注册链接已绑定 CQ 编号。昵称和邮箱选填，设置密码后完成注册。"
-        : "创建一个学习账号，下次可以用昵称或邮箱回来继续。"
-      : "输入注册时使用的昵称或邮箱，继续你的学习进度。";
+        ? "链接已绑定你的 CQ 编号。设置密码即可注册。"
+        : studyRegistration ? "请准备主试发放的 CQ 编号和一次性邀请码。" : "创建学习账号后，可随时回来继续学习。"
+      : studyRegistration ? "使用主试发放的 CQ 编号登录，随访时使用同一个编号。" : "输入注册时使用的昵称或邮箱。";
   }
   if (els.loginSubmit) els.loginSubmit.textContent = authMode === "register" ? "注册并进入学习" : "登录";
-  const registerNote = document.querySelector("[data-register-note] span");
-  if (registerNote) {
-    registerNote.textContent = window.StudyEntry?.arm === 'assigned' && window.StudyEntry?.registrationToken
-      ? "此链接已绑定 CQ 编号，无需填写邀请码或 CQ 号。昵称和邮箱选填；未填昵称时可用 CQ 号登录。"
-      : "实验注册使用主试发放的 CQ 编号作为昵称，密码为 12–72 个字符。";
-  }
+  for (const note of document.querySelectorAll('[data-login-note],[data-register-note]')) note.hidden = true;
   if (els.loginIdentifier) {
     els.loginIdentifier.required = authMode === "login";
+    els.loginIdentifier.previousElementSibling.textContent = studyRegistration ? 'CQ 编号' : '昵称或邮箱';
+    els.loginIdentifier.placeholder = studyRegistration ? '输入 CQ 编号' : '输入昵称或邮箱';
     if (authMode === "register") els.loginIdentifier.value = "";
   }
   if (els.loginPassword) {
@@ -249,18 +252,15 @@ function setAuthMode(mode) {
     els.registerPassword.placeholder = "12–72 个字符，可用长短语";
   }
   if (els.registerPasswordConfirm) els.registerPasswordConfirm.minLength = 12;
-  const studyRegistration = window.StudyEntry?.arm === 'assigned';
-  const registrationLink = studyRegistration && Boolean(window.StudyEntry?.registrationToken);
   const inviteLabel = els.registerInvite?.closest('label');
-  const nicknameLabel = els.nickname?.closest('label');
   if (inviteLabel) inviteLabel.hidden = registrationLink;
-  if (nicknameLabel) nicknameLabel.hidden = false;
-  if (els.nickname) {
-    els.nickname.required = studyRegistration && !registrationLink && authMode === 'register';
-    els.nickname.placeholder = registrationLink ? '2-24 个字符，选填' : studyRegistration ? '输入主试发放的 CQ 编号' : '2-24 个字符';
-    els.nickname.previousElementSibling.textContent = studyRegistration && !registrationLink ? '昵称（CQ 编号）' : '昵称（选填）';
+  const cqField = document.getElementById('registration-cq-code');
+  cqField.closest('label').hidden = !studyRegistration || registrationLink;
+  cqField.required = authMode === 'register' && studyRegistration && !registrationLink;
+  for (const input of [els.nickname, els.email]) {
+    input.closest('label').hidden = studyRegistration;
+    input.disabled = studyRegistration;
   }
-  if (els.email) els.email.required = false;
   if (els.registerPassword) {
     els.registerPassword.required = authMode === "register";
     if (modeChanged && authMode !== "register") els.registerPassword.value = "";
@@ -272,7 +272,7 @@ function setAuthMode(mode) {
   if (els.loginFeedback) els.loginFeedback.textContent = "";
   if (modeChanged) {
     (authMode === "register"
-      ? registrationLink ? els.registerPassword : els.nickname || els.email
+      ? registrationLink ? els.registerPassword : studyRegistration ? cqField : els.nickname
       : els.loginIdentifier)?.focus();
   }
 }
@@ -280,7 +280,7 @@ function setAuthMode(mode) {
 document.querySelectorAll("[data-auth-mode]").forEach((button) => {
   button.addEventListener("click", () => setAuthMode(button.dataset.authMode));
 });
-if (window.StudyEntry?.registrationToken) setAuthMode('register');
+setAuthMode(window.StudyEntry?.registrationToken ? 'register' : 'login');
 els.authGate?.addEventListener('cancel',event=>event.preventDefault());
 els.authGate?.addEventListener('keydown',event=>{
   if(event.key!=='Tab'||event.altKey||event.ctrlKey||event.metaKey)return;
@@ -355,8 +355,9 @@ els.loginForm?.addEventListener("submit", async (event) => {
     ? {
         mode: "register",
         inviteCode: els.registerInvite?.value.trim() || "",
-        nickname: els.nickname?.value.trim() || "",
-        email: els.email?.value.trim() || "",
+        cqCode: document.getElementById('registration-cq-code').value.trim(),
+        nickname: els.nickname.disabled ? "" : els.nickname.value.trim(),
+        email: els.email.disabled ? "" : els.email.value.trim(),
         registrationToken: window.StudyEntry?.registrationToken || "",
         password
       }
@@ -368,7 +369,11 @@ els.loginForm?.addEventListener("submit", async (event) => {
   if (currentMode === "register") {
     const registrationLink = Boolean(credentials.registrationToken);
     const confirmPassword = els.registerPasswordConfirm?.value || "";
-    if (!registrationLink && !credentials.nickname && !credentials.email) {
+    if (window.StudyEntry?.arm === 'assigned' && !registrationLink && !/^CQ-[0-9A-F]{20}$/i.test(credentials.cqCode)) {
+      els.loginFeedback.textContent = "请输入主试发放的完整 CQ 编号。";
+      return;
+    }
+    if (window.StudyEntry?.arm !== 'assigned' && !credentials.nickname && !credentials.email) {
       els.loginFeedback.textContent = "注册时请至少填写昵称或邮箱其中一项。";
       return;
     }
@@ -380,6 +385,9 @@ els.loginForm?.addEventListener("submit", async (event) => {
       els.loginFeedback.textContent = "两次输入的密码不一致。";
       return;
     }
+  } else if (window.StudyEntry?.arm === 'assigned' && !/^CQ-[0-9A-F]{20}$/i.test(credentials.identifier)) {
+    els.loginFeedback.textContent = "登录时请输入主试发放的完整 CQ 编号。";
+    return;
   } else if (!credentials.identifier) {
     els.loginFeedback.textContent = "登录时请填写昵称或邮箱。";
     return;

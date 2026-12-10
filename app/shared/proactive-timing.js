@@ -8,6 +8,7 @@
   const coreRecoveryWaitMs = 45000;
   const coreRecoveryQuietMs = 8000;
   const coreFailureWindowMs = 300000;
+  const formativeReviewWaitMs = {retry_first:20000,cautious_all:45000};
   function thresholds(profile = {}) {
     const cautious = profile.interventionFocus === 'cautious_all' || profile.minimumEvidenceFamilies > 1;
     return {
@@ -15,7 +16,8 @@
       readingDwellThresholdMs: cautious ? 120000 : 75000,
       backtrackDwellThresholdMs: cautious ? 75000 : 45000,
       unproductiveThresholdMs: cautious ? 150000 : 90000,
-      cooldownMs: profile.cooldownSeconds === 180 ? 90000 : 30000
+      cooldownMs: profile.cooldownSeconds === 180 ? 120000 : 30000,
+      formativeReviewWaitMs: formativeReviewWaitMs[profile.interventionFocus] || 0
     };
   }
   const stageReadingGraceMs=25000;

@@ -272,6 +272,12 @@ function selectUnit(unitId) {
   if(!window.LOCAL_REVIEW&&window.TaskSupport&&!window.TaskSupport.canLeaveUnit(unitId))return false;
   const unit = getUnit(unitId);
   if (!unit) return false;
+  if(typeof firstLessonCalibrationRequired==='function' && firstLessonCalibrationRequired()
+    && window.StudyStages?.order.slice(1).some(point=>unitId===point || unitId===point+'-formative')){
+    if(currentUnitId!=='GH-01-K01-formative')selectUnit('GH-01-K01-formative');
+    focusFirstLessonCalibration();
+    return false;
+  }
   const guard = () => typeof agenticGuardNavigation !== "function" || agenticGuardNavigation(unitId, { allowPrevious: true });
   if (window.StudyEntry && !guard()) return false;
   if (window.LearnerSetup && !window.LearnerSetup.allowsUnit(unit)) { window.LearnerSetup.renderGuide(); return false; }
@@ -466,6 +472,9 @@ async function completeAndAdvanceCurrentUnit(event) {
 
     const formative = typeof requiredFormativeAfter === 'function' ? requiredFormativeAfter(unit.id) : null;
     if (formative) {
+      if(window.CoreLearningActivity?.requiresPracticeReview(unit)){
+        if(!await window.CoreLearningActivity.confirmPracticeReview(unit) || getUnit()?.id!==unit.id)return false;
+      }
       const selection=await window.CoreLearningActivity?.chooseNext(unit);
       if(getUnit()?.id!==unit.id)return false;
       if(selection?.choice==='cancel')return true;

@@ -150,7 +150,8 @@ async function main() {
     const expiringToken=new URL(expiringIssued.payload.data.registrationUrl,"http://localhost").searchParams.get("registration");
     const linked=await post("auth/register",{password:strong,registrationToken});
     assert.equal(linked.response.status,200,JSON.stringify(linked.payload));
-    assert.equal(linked.payload.participant.nickname,issued.payload.data.code);
+    assert.equal(linked.payload.participant.nickname,'');
+    assert.equal(linked.payload.participant.cqCode,issued.payload.data.code);
     assert.equal((await post("auth/register",{password:strong,registrationToken})).response.status,403);
     const claimed=await post("admin/three-arm/wjx-code",linkedReceipt,admin);
     assert.equal(claimed.payload.data.claimed,true);

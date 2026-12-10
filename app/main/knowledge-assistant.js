@@ -1031,14 +1031,6 @@ const proactiveJustificationDrafts = new Map();
       floatingDrag={id:event.pointerId,x:event.clientX,y:event.clientY,dx:event.clientX-rect.left,dy:event.clientY-rect.top,unitId:snapshot.unitId,sceneType:snapshot.sceneType,
         ownerKey:snapshot.ownerKey,runId:snapshot.runId,learningGeneration:snapshot.learningGeneration,host:button.parentNode,
         moved:false};
-      // Freeze the visual position while the pointer is held. A newly arriving
-      // suggestion may change the reveal state without moving the drag target.
-      button.style.left=rect.left+'px';button.style.top=rect.top+'px';
-      button.classList.add('is-pressing');
-      // A parent drag must keep its pointer even while crossing a sandboxed
-      // courseware frame. Disable frame hit-testing only for this gesture.
-      document.body.classList.add('zhidi-drag-in-progress');
-      try{button.setPointerCapture(event.pointerId);}catch{}
     });
     function dragPosition(event,drag,limits) {
       const left=Math.round(Math.max(limits.left,Math.min(limits.right,event.clientX-drag.dx)));
@@ -1046,13 +1038,18 @@ const proactiveJustificationDrafts = new Map();
       const dock=limits.viewportRight-(left+limits.buttonWidth)<=20||event.clientX>=limits.viewportRight-32?'right':null;
       return {left,top,dock};
     }
-    button.addEventListener('pointermove',event=>{
+    document.addEventListener('pointermove',event=>{
       const drag=floatingDrag;
       if(!drag||drag.id!==event.pointerId)return;
       if(!drag.moved&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<7)return;
       const limits=floatingCompanionLimits();
       if(!limits.fits)return;
-      drag.moved=true;button.classList.add('is-dragging');event.preventDefault();
+      if(!drag.moved){
+        drag.moved=true;button.classList.add('is-dragging','is-pressing');
+        document.body.classList.add('zhidi-drag-in-progress');
+        try{button.setPointerCapture(event.pointerId);}catch{}
+      }
+      event.preventDefault();
       const {left,top,dock}=dragPosition(event,drag,limits);
       button.style.left=left+'px';
       button.style.top=top+'px';
@@ -1071,10 +1068,10 @@ const proactiveJustificationDrafts = new Map();
       if(drag.moved&&!cancelled&&!button.hidden&&limits.fits){
         const {left,top,dock}=dragPosition(event,drag,limits);
         updateFloatingPlacement(left,top,limits,'drag',dock);
-      }else placeFloatingCompanion();
+      }else if(drag.moved)placeFloatingCompanion();
     };
-    button.addEventListener('pointerup',endDrag);
-    button.addEventListener('pointercancel',event=>endDrag(event,true));
+    document.addEventListener('pointerup',endDrag);
+    document.addEventListener('pointercancel',event=>endDrag(event,true));
     button.addEventListener('lostpointercapture',event=>endDrag(event,true));
     global.addEventListener('blur',()=>cancelFloatingDrag());
     button.addEventListener('focus',applyFloatingCompanionPlacement);
@@ -1105,7 +1102,7 @@ const proactiveJustificationDrafts = new Map();
     const status=locked?'paused':snapshot.responsePending||snapshot.supportBusy?'thinking':offering?'offer':continuing?'active':'idle';
     const sidebarOpen=sidebarPanelVisible();
     const wording={
-      paused:'知点 · 独立作答中',
+      paused:'独立作答 · 知点暂停',
       thinking:'知点 · 正在回应',
       offer:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'知点 · 有新建议',
       active:snapshot.view.placement==='sidebar'&&sidebarOpen?'先收起 ▾':'查看知点的帮助',
@@ -1145,7 +1142,7 @@ const proactiveJustificationDrafts = new Map();
       const controlWording=snapshot.quizParticipationOnly?'研究参与'
         :status==='idle'&&control.getAttribute('aria-expanded')==='true'?'先收起 ▾':wording;
       if(label&&label.textContent!==controlWording)label.textContent=controlWording;
-      if(control.title!==controlWording)control.title=controlWording;
+      control.removeAttribute('title');
       if(control.getAttribute('aria-label')!==controlWording)control.setAttribute('aria-label',controlWording);
     }
     if(!floatingCompanion?.isConnected)floatingCompanion=installFloatingCompanion();
@@ -3734,6 +3731,7 @@ const proactiveJustificationDrafts = new Map();
         id: suggestion.id || `proactive-${Date.now()}`,
         content: preparedCopy,
         action: suggestion.action,
+        supportLevel: suggestion.supportLevel,
         unitId: meta.unitId,
         sceneType: meta.sceneType,
         scopeKey: proactiveScopeKey(meta),
@@ -4052,6 +4050,7 @@ const proactiveJustificationDrafts = new Map();
             stageId: candidate.stageId,
             originalVersion: candidate.originalVersion,
             stageRecovery: candidate.stageRecovery === true,
+            formativeReviewRecheck: candidate.formativeReviewRecheck === true,
             dwellSeconds: candidate.dwellSeconds,
             unproductiveStageDwell: candidate.unproductiveStageDwell === true,
             dismissStreak: candidate.dismissStreak,
@@ -5060,7 +5059,7 @@ const proactiveJustificationDrafts = new Map();
     article.dataset.proactivePromptId = prompt?.id || "";
     const heading = document.createElement("div");
     const label = document.createElement("strong");
-    label.textContent = "关键线索";
+    label.textContent = {L2:'关键线索',L3:'分步引导',L5:'局部例子'}[prompt?.supportLevel] || '知点的讲解';
     heading.append(label);
     const body = document.createElement("p");
     body.className = "study-agent-prompt-body";

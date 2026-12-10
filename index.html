@@ -263,7 +263,6 @@
         <label data-login-field>
           <span>昵称或邮箱</span>
           <input id="login-identifier" name="identifier" autocomplete="username" maxlength="254" placeholder="输入昵称或邮箱" required />
-          <small>使用注册时填写过的任一项。</small>
         </label>
         <label data-login-field>
           <span>密码</span>
@@ -274,6 +273,10 @@
             <span>实验邀请码</span>
             <input id="register-invite" name="inviteCode" autocomplete="off" maxlength="20" spellcheck="false" autocapitalize="none" />
             <small>由实验员单独发放，仅首次注册使用。</small>
+          </label>
+          <label class="identity-field" hidden>
+            <span>CQ 编号</span>
+            <input id="registration-cq-code" name="cqCode" autocomplete="username" maxlength="23" spellcheck="false" autocapitalize="characters" placeholder="输入主试发放的 CQ 编号" />
           </label>
           <label class="identity-field">
             <span>昵称 <em>选填</em></span>

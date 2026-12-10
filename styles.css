@@ -6064,6 +6064,7 @@ textarea,
 .login-panel [data-register-fields][hidden] {
   display: none !important;
 }
+.login-panel label[hidden],.login-panel .auth-mode-note[hidden] { display:none; }
 
 @media (min-width: 560px) {
   .login-panel.is-register {

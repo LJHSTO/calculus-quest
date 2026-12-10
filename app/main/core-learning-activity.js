@@ -98,7 +98,7 @@
     if(host?.dataset.originalCoreTask!==unit.id||!label)return;
     const summary=originalResult(unit),scene=contract.originalScenes[unit.id];
     if(summary?.completed||isComplete(unit)){
-      label.textContent=summary?.correct===false?'已提交全部必做步骤。可以再试，也可以进入检测。':'本节互动已完成。';
+      label.textContent=summary?.correct===false?'已完成全部必做尝试，有结果需要核对。':'本节互动已完成。';
       label.dataset.done='true';
     }
     else if(originalSceneVersion(unit)===contract.originalVersion){
@@ -259,6 +259,32 @@
     const last=p?.attempts.at(-1);
     return p?.complete?contract.verifyAttempt(unit.id,premisePayload(task,{...p,verification:last?.verification||p.verification,attemptId:last?.attemptId||p.attemptId},contract.attemptScope)):null;
   }
+  function requiresPracticeReview(unit){
+    return !(state.completed||[]).includes(unit.id) && result(unit)?.correct===false;
+  }
+  function confirmPracticeReview(unit){
+    if(!requiresPracticeReview(unit))return Promise.resolve(true);
+    const dialog=element('dialog',undefined,'core-next-choice');
+    const heading=element('h2','核对本节练习');
+    heading.id='core-practice-review-title';dialog.setAttribute('aria-labelledby',heading.id);
+    const actions=element('div',undefined,'core-next-actions');
+    const retry=element('button','返回练习核对','button primary');
+    const proceed=element('button','我已核对，保留作答并进入检测','button soft');
+    actions.append(retry,proceed);
+    dialog.append(heading,element('p','本节有作答需要调整。你可以回去重试。已核对过程中哪里出错或仍不确定时，可以带着本次记录进入本节检测。'),actions);
+    (document.fullscreenElement||document.body).append(dialog);
+    return new Promise(resolve=>{
+      let confirmed=false;
+      proceed.onclick=()=>{
+        confirmed=true;
+        analyticsTrack('core_practice_review_acknowledged',{unitId:unit.id,source:'classroom',data:{practiceCorrect:false}});
+        dialog.close();
+      };
+      retry.onclick=()=>dialog.close();
+      dialog.addEventListener('close',()=>{dialog.remove();resolve(confirmed);},{once:true});
+      dialog.showModal();
+    });
+  }
   function authorizeAlternate(unit,type){
     const p=progress(unit);if(!p||!['simulation','game','mindMap','visualization3d'].includes(type))return false;
     p.alternate=type;persist(unit,p);return true;
@@ -272,7 +298,7 @@
     return true;
   }
   function openExtension(unit, origin = null){
-    if(!result(unit)?.correct&&!originalResult(unit)?.independentMastery)return false;
+    if(result(unit)?.correct!==true)return false;
     const original=document.querySelector('[data-original-core-task] iframe[data-courseware-frame]');
     if(original){if(root.CoreAdvancedChallenge?.open?.(unit, origin))return true;original.contentWindow?.postMessage({type:'cq:focus-core-extension'},'*');original.scrollIntoView({block:'nearest'});original.focus({preventScroll:true});return true;}
     const p=progress(unit);p.extensionOpen=true;if(origin&&typeof origin==='object')p.extensionOrigin=origin;persist(unit,p);
@@ -616,7 +642,7 @@
         const card=element('div',undefined,'core-task-result '+(verified.correct?'is-correct':'is-revise'));
         card.dataset.coreResult='true';card.tabIndex=-1;card.setAttribute('role','status');
         card.append(element('strong',verified.correct?'你的判断与观察相符':'再核对一下你观察到的数据'),
-          element('p',verified.correct?'你已使用实际观察完成了本次判断。':'这次判断和记录里的证据还不一致。你可以重新查看上面的记录，选择再试一次，或继续本节检测。'));
+          element('p',verified.correct?'你已使用实际观察完成了本次判断。':'这次判断和记录里的证据还不一致。先对照上面的记录，找出需要调整的地方。'));
         if(!verified.correct){
           const retry=element('button','再判断一次','core-task-retry');
           retry.type='button';retry.onclick=()=>{
@@ -689,5 +715,5 @@
     }
     return true;
   }
-  root.CoreLearningActivity=Object.freeze({mount,enterStage,markStageHelp,progress,isComplete,result,canContinue,ensureReceipt,authorizeAlternate,alternateAllowed,wasAccelerated,accelerate,openExtension,currentStep,focusCurrentStep,usingLegacy,acceptOriginalEvent,originalResult,originalSceneVersion,updateOriginalStatus,mayChooseNext,chooseNext,hasFormativeSkip});
+  root.CoreLearningActivity=Object.freeze({mount,enterStage,markStageHelp,progress,isComplete,result,requiresPracticeReview,confirmPracticeReview,canContinue,ensureReceipt,authorizeAlternate,alternateAllowed,wasAccelerated,accelerate,openExtension,currentStep,focusCurrentStep,usingLegacy,acceptOriginalEvent,originalResult,originalSceneVersion,updateOriginalStatus,mayChooseNext,chooseNext,hasFormativeSkip});
 })(window);

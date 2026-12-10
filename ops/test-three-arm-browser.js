@@ -26,13 +26,13 @@ async function survey(page,count){
   await button(dialog,'保存并继续').click();const saved=await receipt;assert.equal(saved.status(),200);await dialog.waitFor({state:'hidden'});
   return (await saved.json()).data.answers;
 }
-async function quiz(page,id,questions){
+async function quiz(page,id,questions,{wrong=0}={}){
   await page.waitForFunction(id=>getUnit()?.id===id,id);
   const cards=page.locator('.question-card[data-question]');await cards.first().waitFor();assert.equal(await cards.count(),questions.length);
-  for(const q of questions){
+  for(const [index,q] of questions.entries()){
     const card=page.locator(`.question-card[data-question="${q.id}"]`);
     if(q.type==='short_answer')await card.locator('[data-short-unknown]').check();
-    else for(const value of [].concat(q.answer))await card.locator(`input[value="${value}"]`).check();
+    else for(const value of index<wrong?[q.options.find(o=>!q.answer.includes(o.value)).value]:[].concat(q.answer))await card.locator(`input[value="${value}"]`).check();
   }
   await checkCopy(page);
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/learning/quiz/submit'));
@@ -47,13 +47,35 @@ async function guidance(page,arm){
   assert.equal(await tour.getAttribute('data-step'),'sandbox');
   assert.equal(await next.isEnabled(),false);
   await button(tour,'我先自己试').click();
+  await button(tour,'现在打开帮助').click();
   await button(tour,'先不演示，我自己算').click();
   await button(tour,'← 回到题目自己试').click();
   await button(tour,'用一道题独立检验').click();
+  await button(tour,'换一个相同的输入分别计算').click();
   await next.click();
   await setup.waitFor();await checkCopy(page);await page.keyboard.press('Escape');assert.ok(await setup.isVisible());
   if(arm==='A'){assert.equal(await setup.locator('input,select').count(),0);await button(setup,'我已了解，开始学习').click();}
-  else {await button(setup,'先使用全部默认设置').click();assert.equal(await setup.locator('[data-dimension]').count(),6);await setup.locator('.learner-priorities input[value=try_default]').check();await button(setup,'保存并开始学习').click();}
+  else {
+    if(arm==='C'){
+      await setup.locator('input[name=D1][value=cautious]').check();
+      await setup.getByText('为什么选这一项？（选填）').click();
+      await setup.locator('[name=preference-note]').fill('我想在看过自己的作答以后再求助。');
+      await button(setup,'讲解方式').click();
+      await setup.locator('input[value=guided]').check();
+      await button(setup,'显示位置').click();
+      await setup.locator('input[value=sidebar]').check();
+      await button(setup,'提醒方式').click();
+      assert.match(await setup.locator('label:has(input[value=cue])').innerText(),/拆成小步骤引导/);
+      await setup.locator('input[value=cue]').check();
+      await button(setup,'继续帮助').click();
+      await button(setup,'核对选择').click();
+    }else{
+      await button(setup,'先使用全部默认设置').click();
+      await setup.locator('.learner-priorities input[value=try_default]').check();
+    }
+    assert.equal(await setup.locator('[data-dimension]').count(),6);
+    await button(setup,'保存并开始学习').click();
+  }
   await setup.waitFor({state:'hidden'});
 }
 async function nativeLesson(page,id,arm,{openQuiz=true}={}){
@@ -176,8 +198,9 @@ async function main(){
       step='基线';const baseline=await api('/api/study/survey?stage=baseline',null,token);const baselineAnswers=await survey(page,baseline.items.length);
       for(const id of ['prior_trust_correctness','prior_trust_detection','prior_trust_goal'])assert.equal(baselineAnswers[id],'unknown');
       const pre=await api('/api/study/state',null,token);step='前测';await quiz(page,'V14-C1-pre',bank.questions('pre',pre.run.assessmentOrder[0]));
-      await page.locator('[data-quiz-path-action=pilot-next]:visible').last().click();step='操作指引与配置';await guidance(page,arm);
+      step='操作指引与配置';await guidance(page,arm);
       const initial=await api('/api/learning/learner-preferences',null,token);assert.equal(initial.study.arm,arm);assert.equal(initial.preparation.stage,'ready');assert.equal(initial.enabled,false);
+      if(arm==='C')assert.deepEqual(initial.record.answers.D1,{value:'cautious',reason:'other',note:'我想在看过自己的作答以后再求助。'});
       await api('/api/learning/learner-preferences',{answers:initial.record.answers,expectedRevision:initial.record.revision},token,403);
       const formal=require('../lib/assessments/functions-limits-registry').routeFor(require('../data/multi-scene-learning-route.json')).chapters.find(c=>c.id==='V14-C1');
       for(const [i,id] of points.entries()){
@@ -186,11 +209,27 @@ async function main(){
           const routeChoice=await api('/api/learning/core-formative-choice',{unitId:id,action:'eligibility'},token);
           assert.equal(routeChoice.eligible,false);
         }
-        await quiz(page,id+'-formative',point.formativeQuiz.questions);
+        const cautiousCase=arm==='C' && i<2;
+        const delivered=cautiousCase?page.waitForResponse(async r=>{
+          if(!r.url().endsWith('/api/learning/assistant/intervention') || r.request().postDataJSON()?.signal?.kind!=='formative_outcome')return false;
+          return (await r.json()).study?.deliveryDecision==='intervene';
+        },{timeout:62000}):null;
+        await quiz(page,id+'-formative',point.formativeQuiz.questions,{wrong:cautiousCase?i+1:0});
+        if(delivered){
+          const r=await delivered;
+          assert.equal(r.request().postDataJSON().signal.formativeReviewRecheck,i===0);
+          const cue=page.locator('.knowledge-proactive-inline-offer:visible');
+          await cue.waitFor();
+          assert.match(await cue.innerText(),/分步引导/);
+          await page.getByRole('button',{name:'结束本轮帮助',exact:true}).filter({visible:true}).first().click();
+          await cue.waitFor({state:'hidden'});
+        }
         if(i===0 && arm!=='A'){
           const calibration=page.locator('.first-lesson-calibration:visible').first();await calibration.waitFor();
+          assert.equal(await page.getByRole('button',{name:'下一节',exact:true}).count(),0);
+          assert.equal(await page.evaluate(()=>selectUnit('GH-01-K02')),false);
           if(arm==='B'){
-            await button(calibration,'微调一下设置').click();const settings=page.locator('#learner-setup[open]');await settings.waitFor();
+            await button(calibration,'调整设置').click();const settings=page.locator('#learner-setup[open]');await settings.waitFor();
             for(const [dim,label,value] of [['D1','提醒条件','selective'],['D6','继续帮助','adaptive']]){
               await settings.getByRole('button',{name:label,exact:true}).click();
               const choices=settings.locator(`[data-group=${dim}] label`);assert.equal(await choices.count(),3);
@@ -203,7 +242,7 @@ async function main(){
               await page.setViewportSize({width:1440,height:900});await settings.locator(`input[value="${value}"]`).check();
             }
             await button(settings,'核对选择').click();const priority=settings.locator('.learner-priorities input[value=try_default]');await priority.uncheck();await settings.locator('.learner-priorities input[value=independent_space]').check();await button(settings,'保存修改并返回学习').click();await settings.waitFor({state:'hidden'});
-          }else await button(calibration,'挺合适，继续第 2 课').click();
+          }else await button(calibration,'保留当前设置').click();
           await page.waitForFunction(()=>getUnit()?.id==='GH-01-K02');assert.ok((await api('/api/study/state',null,token)).run.firstLessonCalibratedAt);
         }else {if(i===0)assert.equal(await page.locator('.first-lesson-calibration').count(),0);await primary(page).click();}
         if(i===2||i===5){step='阶段努力 '+id;await effort(page);if(i===2){step='中段回顾';await review(page,arm,false);
@@ -230,7 +269,7 @@ async function main(){
       assert(savedReviews.every(row=>row.document.focusAnchor===(arm==='B'?'matched_well':'mostly_independent')));
       await Promise.all(gateReceipts);for(const m of consoleErrors){if(m.text.startsWith('Failed to load resource:')&&m.url&&expectedPaths.has(new URL(m.url).pathname))continue;errors.push(m.text);}
       assert.deepEqual(errors,[]);console.log('PASS '+arm+' 入组、前测、配置门禁、6课原版互动、6次形成测、S1/S2、两次回顾、后测和 '+final.items.length+' 项结束问卷');
-    }catch(e){throw new Error(arm+' '+step+' '+e.message.split('Call log:')[0]+' 当前界面 '+JSON.stringify(await page.evaluate(()=>({unit:typeof currentUnitId==='string'?currentUnitId:'',controls:[...document.querySelectorAll('dialog[open] button,#learning-action-dock button,.quiz-nav-buttons button')].filter(n=>n.getClientRects().length).map(n=>n.innerText).slice(-16),heading:document.querySelector('dialog[open] h2')?.textContent,help:window.KnowledgeAssistant?.designSpaceSnapshot().supportCycle?.status,warning:document.querySelector('.task-navigation-warning')?.textContent})).catch(()=>null)));}finally{await context.close();}
+    }catch(e){throw new Error(arm+' '+step+' '+e.message+' '+e.stack?.split('\n').find(line=>line.includes('armJourney'))+' 当前界面 '+JSON.stringify(await page.evaluate(()=>({unit:typeof currentUnitId==='string'?currentUnitId:'',controls:[...document.querySelectorAll('dialog[open] button,#learning-action-dock button,.quiz-nav-buttons button')].filter(n=>n.getClientRects().length).map(n=>n.innerText).slice(-16),heading:document.querySelector('dialog[open] h2')?.textContent,help:window.KnowledgeAssistant?.designSpaceSnapshot().supportCycle?.status,warning:document.querySelector('.task-navigation-warning')?.textContent})).catch(()=>null)));}finally{await context.close();}
   }
   try{
     for(let i=0;i<150;i++){try{if((await fetch(base+'/api/health')).ok)break;}catch{}assert.equal(child.exitCode,null);await new Promise(r=>setTimeout(r,100));}

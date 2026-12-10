@@ -1,6 +1,6 @@
 (function(global){
   'use strict';
-  const VERSION='workspace-tour-v11',PREVIOUS_VERSIONS=['workspace-tour-v10','workspace-tour-v9','workspace-tour-v8'],FIRST='GH-01-K01',seen=new Set();
+  const VERSION='workspace-tour-v12',PREVIOUS_VERSIONS=['workspace-tour-v11','workspace-tour-v10','workspace-tour-v9','workspace-tour-v8'],FIRST='GH-01-K01',seen=new Set();
   const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
   const identity=()=>{const s=global.KnowledgeAssistant?.designSpaceSnapshot?.();return s?.signedIn?s.ownerKey+':'+s.generation:'';};
   const read=key=>{try{return [VERSION,...PREVIOUS_VERSIONS].some(version=>localStorage.getItem(version+':'+key)==='done');}catch{return false;}};
@@ -8,8 +8,8 @@
   const preparing=()=>['orientation','configuration'].includes(global.LearnerSetup?.preparation?.stage)||global.LearnerSetup?.enrollment?.stage==='configuration';
   let panel=null,finish=null,owner='',step=0,requiredTour=false,orientation=null,answers={},saving=false,opening=null,openingRequired=false,progressKey='',previousFocus=null,sandboxStage=0;
   const baseSteps=[
-    ['learn','每节课怎么学？','先看讲解，再动手练习，最后完成检测。页面底部会显示下一步。'],
-    ['sandbox','动手练习知点的用法','按顺序完成三个操作。']
+    ['learn','怎么和知点一起学？','你可以点知点头像主动提问。讲解和互动中，知点也会按设置，在合适的时机主动出现。'],
+    ['sandbox','试一次知点的帮助','先决定要不要帮助，再把讲解用回自己的题。']
   ];
   let steps=baseSteps;
   function currentProgressKey(){
@@ -55,11 +55,14 @@
   }
   function button(text,click,className=''){const b=el('button',text,className);b.type='button';b.addEventListener('click',click);return b;}
   function learnDemo(){
-    const demo=el('section',undefined,'guide-learning-sequence');demo.dataset.guideDemo='';
-    for(const [i,title,description] of [[1,'讲解','阅读或收听本节课程。'],[2,'互动课件','按课件里的提示动手试一试。'],[3,'检测','独立答题，遇到不会的题选“我不会”。']]){
-      const item=el('div',undefined,'guide-learning-tile');item.append(el('span',String(i),'guide-learning-number'),el('strong',title),el('p',description));demo.append(item);
-    }
-    const hint=el('p','前测、后测和后续测验请独立完成。','guide-tip');demo.append(hint);
+    const demo=el('section',undefined,'guide-zhidi-sandbox');demo.dataset.guideDemo='';
+    const reply=el('div');reply.hidden=true;reply.setAttribute('role','status');
+    const ask=button('打开知点，看看怎么提问',()=>{reply.hidden=false;ask.setAttribute('aria-expanded','true');},'guide-zhidi-demo-button');
+    ask.setAttribute('aria-expanded','false');
+    const avatar=global.KnowledgeAssistant?.createCompanionAvatar?.();if(avatar)ask.prepend(avatar);
+    reply.append(el('p','我：我代入了 2，但还不确定两条规则怎样比较。能先帮我核对这一步吗？'),
+      el('p','知点：用同一个输入，分别算两条规则的输出。你刚才算出了哪两个数？'));
+    demo.append(ask,reply,el('p','每节先看讲解，再做核心互动和本节检测。笔记可随手记，想回看的内容可加入复盘。延伸挑战可以跳过，检测提交前独立作答。','guide-tip'));
     return demo;
   }
   const operationValues={
@@ -78,7 +81,7 @@
     function draw(moveFocus=false){
       card.replaceChildren();card.dataset.sandboxStage=String(stage);
       if(stage===3){
-        const passed=el('p','3 步实操已完成！你已掌握知点的全部核心用法。','guide-sandbox-passed');
+        const passed=el('p','练习完成。学习时可以提问、回应提醒，再回原题验证。','guide-sandbox-passed');
         passed.setAttribute('role','status');card.append(passed);onComplete(mapped());return;
       }
       const [title,instruction,clue]=steps[stage];
@@ -89,15 +92,25 @@
       const actions=el('div',undefined,'guide-paired-actions');
       const status=el('p',undefined,'guide-help-description');status.setAttribute('role','status');
       const advance=()=>{stage++;onStage(stage);draw(true);};
-      if(stage===0)actions.append(button('请知点点拨一下',()=>{status.textContent='这个按钮会展开点拨。想先独立思考，请选「我先自己试」。';}),button('我先自己试',advance,'support-primary-action'));
+      if(stage===0)actions.append(button('请知点点拨一下',advance,'support-primary-action'),button('我先自己试',()=>{
+        status.textContent='知点已收起这次邀请。需要时，你仍可以打开知点继续。';
+        actions.replaceChildren(button('现在打开帮助',advance,'support-primary-action'));
+        actions.firstChild.focus();
+      }));
       if(stage===1){
         const author=el('p','要授权知点用另一组数据演示吗？');
-        const back=button('← 回到题目自己试',()=>{if(declined)advance();else status.textContent='这个按钮会收起点拨。先选一下这次是否授权演示。';});
-        const allow=button('允许演示',()=>{status.textContent='这个按钮会授权一次演示。这一步请体验自行计算。';});
+        const back=button('← 回到题目自己试',()=>{if(declined)advance();else status.textContent='先决定要不要让知点演示，再回到题目。';});
+        const allow=button('允许演示',()=>{declined=true;status.textContent='例如，输入 1 时两条规则都输出 2。可以换一个输入再比较。';deny.disabled=allow.disabled=true;back.focus();});
         const deny=button('先不演示，我自己算',()=>{declined=true;author.textContent='本次演示已暂缓。';deny.disabled=allow.disabled=true;back.focus();},'support-primary-action');
         actions.append(author,allow,deny,back);
       }
-      if(stage===2)actions.append(button('用一道题独立检验',advance,'support-primary-action'));
+      if(stage===2)actions.append(button('用一道题独立检验',()=>{
+        status.textContent='规则甲和乙在输入 1 时输出一样。要继续比较两条规则，你会怎么做？';
+        actions.replaceChildren(
+          button('换一个相同的输入分别计算',advance,'support-primary-action'),
+          button('只把甲的输入改掉',()=>{status.textContent='用同一个输入，才能比较两条规则在该处的输出。';}));
+        actions.firstChild.focus();
+      },'support-primary-action'));
       card.append(heading,el('p',instruction),identityLine,el('p',clue,'guide-help-copy'),actions,status);
       if(moveFocus)heading.focus({preventScroll:true});
     }

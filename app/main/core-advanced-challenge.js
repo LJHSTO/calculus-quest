@@ -56,17 +56,16 @@
     const mastery=draft.challengeMode==='mastery_no_hint';
     if(existing&&existing.dataset.challengeMode!==String(draft.challengeMode||'')){existing.remove();existing=null;}
     host.classList.add('has-advanced-challenge');host.classList.toggle('has-mastery-challenge',mastery);
-    if(mastery)host.classList.add('advanced-show-original');
-    if(existing){if(focus){if(!mastery)host.classList.remove('advanced-show-original');existing.dispatchEvent(new Event('cq:challenge-shown'));host.scrollTop=0;existing.focus({preventScroll:true});}return true;}
+    if(existing){if(focus){host.classList.remove('advanced-show-original');existing.dispatchEvent(new Event('cq:challenge-shown'));host.scrollTop=0;existing.focus({preventScroll:true});}return true;}
     const section=el('section',null,'core-advanced-challenge');section.dataset.coreAdvancedChallenge=unit.id;section.tabIndex=-1;
-    section.dataset.challengeMode=draft.challengeMode||'';section.setAttribute('aria-label',mastery?'高阶误解修复与规则重构挑战':'延伸挑战');
-    const title=el('header');title.append(el('h3',mastery?'高阶误解修复与规则重构挑战':task.title));
+    section.dataset.challengeMode=draft.challengeMode||'';section.setAttribute('aria-label','延伸挑战');
+    const title=el('header');title.append(el('h3',task.title));
     const actions=el('div',null,'core-advanced-actions');
     const original=el('button','查看核心互动','core-advanced-original');original.type='button';original.setAttribute('aria-expanded','false');
     const syncOriginal=()=>{const show=host.classList.contains('advanced-show-original');original.textContent=show?'收起核心互动':'查看核心互动';original.setAttribute('aria-expanded',String(show));};
     original.onclick=()=>{host.classList.toggle('advanced-show-original');syncOriginal();};
     section.addEventListener('cq:challenge-shown',syncOriginal);
-    const close=el('button','收起挑战','core-advanced-close');close.type='button';close.onclick=()=>{draft.open=false;persist(unit,draft);section.remove();host.classList.remove('has-advanced-challenge','advanced-show-original','has-mastery-challenge');};if(!mastery)actions.append(original);actions.append(close);title.append(actions);
+    const close=el('button','收起挑战','core-advanced-close');close.type='button';close.onclick=()=>{draft.open=false;persist(unit,draft);section.remove();host.classList.remove('has-advanced-challenge','advanced-show-original','has-mastery-challenge');};actions.append(original,close);title.append(actions);
     section.append(title);
     section.append(el('p',task.prompt));
     if(task.table){const table=el('table');task.table.forEach((row,i)=>{const tr=el('tr');row.forEach(value=>tr.append(el(i?'td':'th',value)));table.append(tr);});section.append(table);}
@@ -86,7 +85,7 @@
     const result=el('p',null,'core-advanced-result');result.setAttribute('role','status');
     const last=draft.attempts.at(-1);
     function showResult(attempt){
-      const explanation=mastery?task.keyFact:attempt.correct?task.feedback:task.retry?.(attempt.answer)||task.hints.L3;
+      const explanation=attempt.correct?task.feedback:mastery?'逐项对照题目条件，检查你的构造。':task.retry?.(attempt.answer)||task.hints.L2;
       const next=attempt.correct?'可以收起挑战，继续本节学习。':'修改后，点「核验我的挑战」再试。';
       result.textContent=[attempt.correct?'挑战完成。':'这次结果还需调整。',explanation,next].join(' ');
       result.dataset.correct=String(attempt.correct);

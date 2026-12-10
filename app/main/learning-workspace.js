@@ -797,7 +797,9 @@
     if(!finishedBefore&&coreLearningTaskEnabled(unit)&&global.CoreLearningActivity?.canContinue(unit)===false){
       return {kind:'settle_core_help',label:'正在整理本次互动记录…',disabled:true};
     }
-    const next = !submitted && !global.LOCAL_REVIEW ? '进入本节检测' : hasCommonTableTask(unit) ? '进入本节检测 · 先读数表' : '完成学习，进入检测';
+    const next = global.CoreLearningActivity?.requiresPracticeReview(unit) ? '先核对练习'
+      : !submitted && !global.LOCAL_REVIEW ? '进入本节检测'
+      : hasCommonTableTask(unit) ? '进入本节检测 · 先读数表' : '完成学习，进入检测';
     return { kind: 'complete', label: finishedBefore ? '继续下一节' : global.CoreLearningActivity?.mayChooseNext(unit) ? '选择下一步' : next, disabled: false };
   }
 
@@ -850,6 +852,7 @@
     const action = knowledgePrimaryAction(unit);
     if (global.StudyEntry && !global.LOCAL_REVIEW && !global.OperationGuide?.active
       && action?.kind === 'complete' && coreLearningTaskEnabled(unit)
+      && !global.CoreLearningActivity?.requiresPracticeReview(unit)
       && !state.completed.includes(unit.id) && completeCurrentUnit({ render: false })) renderLessons();
     const key = JSON.stringify([unit?.id,action,Boolean(global.CoreLearningActivity?.originalResult(unit)?.independentMastery)]);
     if (key === primaryActionKey) return;

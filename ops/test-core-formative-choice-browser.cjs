@@ -33,9 +33,10 @@ async function main(){
     const scenarios=[
       {pretestMisses:1,reviseCore:false,eligible:true},
       {pretestMisses:2,reviseCore:false,eligible:false},
-      {pretestMisses:1,reviseCore:true,eligible:false}
+      {pretestMisses:1,reviseCore:true,eligible:false},
+      {pretestMisses:1,reviseCore:false,eligible:false,leaveCoreError:true}
     ];
-    for(const {pretestMisses,reviseCore,eligible} of scenarios){
+    for(const {pretestMisses,reviseCore,eligible,leaveCoreError=false} of scenarios){
       const page=await browser.newPage();
       const errors=[];
       page.on('pageerror',error=>errors.push(error.message));
@@ -69,6 +70,13 @@ async function main(){
       },point);
       const iframe=page.locator('[data-original-core-task] iframe[data-interaction-ready=true]');
       await iframe.waitFor();
+      if(eligible){
+        const avatar=page.locator('#zhidi-floating-companion');
+        await avatar.click();
+        await page.locator('#knowledge-assistant-panel').waitFor({state:'visible'});
+        assert.equal(await page.evaluate(()=>document.querySelector('#knowledge-assistant-root').classList.contains('is-open')),true);
+        await page.locator('#workspace-tools-toggle').click();
+      }
       const frame=iframe.contentFrame();
       for(const x of ['1.9','1.2','2.8','2.1'])await frame.locator('#x-position-slider').fill(x);
       assert.equal(await frame.locator('#core-sample-status .sample-slot.recorded').count(),4);
@@ -82,10 +90,18 @@ async function main(){
       await estimate.fill('4');
       await submitTrend.scrollIntoViewIfNeeded();
       await submitTrend.click();
-      await frame.locator('#table-point-options button[value=unchanged]').click();
-      await page.waitForFunction(()=>CoreLearningActivity.originalResult(getUnit())?.correct&&LearningWorkspace.knowledgePrimaryAction()?.kind==='complete');
+      await frame.locator(leaveCoreError?'#table-point-options button:not([value=unchanged])':'#table-point-options button[value=unchanged]').first().click();
+      await page.waitForFunction(correct=>CoreLearningActivity.originalResult(getUnit())?.correct===correct
+        && LearningWorkspace.knowledgePrimaryAction()?.kind==='complete',!leaveCoreError);
       const next=page.locator('[data-learning-primary-action]');
       await next.click();
+      if(leaveCoreError){
+        const review=page.getByRole('dialog',{name:'核对本节练习'});
+        await review.getByRole('button',{name:'返回练习核对'}).click();
+        assert.equal(await page.evaluate(()=>currentUnitId),point);
+        await next.click();
+        await review.getByRole('button',{name:'我已核对，保留作答并进入检测'}).click();
+      }
       if(eligible){
         const choice=page.getByRole('dialog',{name:'选择下一步'});
         await choice.getByRole('button',{name:'选做延伸挑战'}).click();
@@ -95,7 +111,9 @@ async function main(){
         await challenge.locator('[name=limit]').fill('5');
         await challenge.locator('[name=point]').fill('-5');
         await verify.click();
-        assert.match(await challenge.locator('[data-correct=false]').innerText(),/核验我的挑战/);
+        const failure=await challenge.locator('[data-correct=false]').innerText();
+        assert.match(failure,/核验我的挑战/);
+        assert.doesNotMatch(failure,/8\.6|9\.4|−5|趋近 9/);
         await challenge.locator('[name=limit]').fill('9');
         await verify.click();
         assert.match(await challenge.locator('[data-correct=true]').innerText(),/收起挑战/);

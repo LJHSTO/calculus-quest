@@ -430,12 +430,21 @@ function findNavTargets(unitId) {
   };
 }
 
-function firstLessonCalibrationCard(unit) {
+function firstLessonCalibrationRequired() {
   const run=window.ThreeArmStudyUI?.run,submitted=state.submittedQuizzes||[];
-  if(unit.id!=='GH-01-K01-formative'||!submitted.includes(unit.id)||submitted.includes('GH-01-K02-formative')||!run?.editable||run.firstLessonCalibratedAt||run.status!=='active')return '';
-  return `<section class="first-lesson-calibration"><p>刚体验完第 1 课，知点的提醒节奏和讲法合你心意吗？</p>
-    <button type="button" class="button" data-calibration="keep">挺合适，继续第 2 课</button>
-    <button type="button" class="button soft" data-calibration="change">微调一下设置</button><span role="status"></span></section>`;
+  return !window.LOCAL_REVIEW && !run?.rehearsalDestination && submitted.includes('GH-01-K01-formative')
+    && !submitted.includes('GH-01-K02-formative') && run?.editable && !run.firstLessonCalibratedAt && run.status==='active';
+}
+function firstLessonCalibrationCard(unit) {
+  if(unit.id!=='GH-01-K01-formative'||!firstLessonCalibrationRequired())return '';
+  return `<section class="first-lesson-calibration" tabindex="-1"><h3>第 1 课结束 · 确认下节课的帮助方式</h3>
+    <button type="button" class="button primary" data-calibration="keep">保留当前设置</button>
+    <button type="button" class="button soft" data-calibration="change">调整设置</button>
+    <button type="button" class="button soft" data-calibration="no_exposure">还没体验到提醒，先保留</button><span role="status"></span></section>`;
+}
+function focusFirstLessonCalibration(){
+  const card=document.querySelector('.first-lesson-calibration');
+  card?.scrollIntoView({block:'center'});card?.focus({preventScroll:true});
 }
 async function chooseFirstLessonCalibration(button) {
   const card=button.closest('.first-lesson-calibration'),study=window.ThreeArmStudyUI;
@@ -443,7 +452,7 @@ async function chooseFirstLessonCalibration(button) {
   try {
     if(button.dataset.calibration==='change')await window.LearnerSetup.open();
     else {
-      study.setRun(await study.request('calibrate',{action:'keep'}));
+      study.setRun(await study.request('calibrate',{action:button.dataset.calibration}));
       if(getUnit()?.id==='GH-01-K01-formative')selectUnit('GH-01-K02');
     }
   } catch(error){card.querySelector('[role=status]').textContent=error.message;}
@@ -454,6 +463,8 @@ function renderQuizPathNavigation(unit) {
   // A generic adaptive-path spinner has no recommendation to await here.
   if(window.LearnerSetup?.afterPosttest(unit)||(window.StudyEntry&&unit.id==='V14-C1-post'))return '';
   if(window.LearnerSetup?.afterPretest(unit))return `<div class="quiz-nav-buttons"><button class="button primary quiz-nav-btn guided-next" type="button" data-quiz-path-action="pilot-next">${escapeHtml(window.LearnerSetup.pretestActionLabel())}</button></div>`;
+  const calibration=firstLessonCalibrationCard(unit);
+  if(calibration)return calibration;
   const { prevId, nextId } = findNavTargets(unit.id);
   const pending = typeof agenticIsCurrentPending === "function" && agenticIsCurrentPending(unit.id);
   const pathReady = typeof agenticQuizPathReady !== "function" || agenticQuizPathReady(unit);
@@ -467,7 +478,6 @@ function renderQuizPathNavigation(unit) {
         ? '<button class="button primary quiz-nav-btn" type="button" disabled>正在生成学习建议</button>'
         : '<button class="button primary quiz-nav-btn" type="button" disabled>当前路径已完成</button>';
   return `
-    ${firstLessonCalibrationCard(unit)}
     <div class="quiz-nav-buttons">
       <button class="button soft quiz-nav-btn" type="button" data-unit="${escapeHtml(prevId || "")}" ${prevId ? "" : "disabled"}>上一节</button>
       ${nextButton}
@@ -669,7 +679,7 @@ async function submitQuiz(unitId) {
     correct: scoredRecords.filter(({ result }) => result.isCorrect === true).length,
     incorrect: scoredRecords.filter(({ result }) => result.isCorrect === false).length
   });
-  analyticsTrack("quiz_submit_success", {
+  const notifySubmission=()=>analyticsTrack("quiz_submit_success", {
     source: "quiz",
     data: {
       unitId: unit.id,
@@ -721,6 +731,7 @@ async function submitQuiz(unitId) {
     card.querySelectorAll("input, textarea, [data-quiz-omission]").forEach(el => el.disabled = true);
   });
   showQuizReview(unit, records);
+  notifySubmission();
   if (feedback) {
     feedback.closest(".quiz-submit-panel")?.classList.add("submitted");
     if (submitButton) { submitButton.disabled = true; submitButton.textContent = "已提交"; }
@@ -763,7 +774,9 @@ async function submitQuiz(unitId) {
   renderLibrary();
   requestAnimationFrame(()=>jumpToFeedback(unitId));
   if ((unit.assessmentPhase === "pre" || unit.assessmentPhase === "post" || unit.assessmentPhase === "formative") && typeof agenticAfterQuizSubmit === "function") {
-    Promise.resolve(agenticAfterQuizSubmit(unit, records)).catch((error) => {
+    Promise.resolve(agenticAfterQuizSubmit(unit, records)).then(()=>{
+      if(isPre)window.LearnerSetup?.startAfterPretest(unit)?.catch(error=>console.warn('操作指引暂未打开',error.message));
+    }).catch((error) => {
       console.warn("Agentic quiz follow-up failed:", error);
       if (typeof agenticMarkGradingRecoveryAvailable === "function") {
         agenticMarkGradingRecoveryAvailable(unit, error);

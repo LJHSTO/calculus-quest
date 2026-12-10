@@ -178,6 +178,7 @@
     let enteredAt = 0;
     let activity = timing.start(0), lastFailureAt = null, nextDwellAt = 0;
     let coreFailure = null, nextCoreRecoveryAt = 0;
+    let formativeReview = null;
     let snoozedUnit = '';
     function unlockStage(previousStage) {
       if (!activity.stageId || activity.stageId === previousStage) return;
@@ -215,6 +216,7 @@
         cooldowns.delete(snoozedUnit); snoozedUnit=''; lastFailureAt=null;
       }
       currentUnit = next;
+      formativeReview = null;
       coreFailure=null;nextCoreRecoveryAt=0;
       enteredAt = at;
       activity = timing.start(at, currentUnit?.sceneType === 'slide' ? 'slide:'+(event.data?.page||1) : '', event.data||{}); nextDwellAt=0;
@@ -254,6 +256,7 @@
 
     function resetActivityBoundary(at) {
       enteredAt = at;
+      if(formativeReview)formativeReview.due=at+config.formativeReviewWaitMs;
       coreFailure=null;nextCoreRecoveryAt=0;
       activity = timing.start(at, activity.stageId, {page:activity.page}); nextDwellAt=0;
       activeSuggestion = null;
@@ -321,7 +324,7 @@
       }, { bypassCooldown: true });
     }
 
-    function quizSuggestion(event, at) {
+    function quizSuggestion(event, at, recheck = false) {
       const incorrect = Math.max(0, Number(event.data?.incorrect || 0));
       const correct = Math.max(0, Number(event.data?.correct || 0));
       const pendingReview = Math.max(0, Number(event.data?.pendingReview || 0));
@@ -333,6 +336,7 @@
           correct,
           pendingReview,
           phase,
+          formativeReviewRecheck: recheck,
           questionCount: Math.max(0, Number(event.data?.questionCount || 0)),
           eyebrow: "知点正在核对",
           title: "形成性结果已记录",
@@ -504,6 +508,10 @@
       }
       if (["quiz_submit_success", "quiz_review_ready"].includes(eventType)) {
         cooldowns.delete(snoozedUnit); snoozedUnit=''; advanceStage(currentUnit.unitId,at);
+        if(config.formativeReviewWaitMs && event.data?.phase==='formative'
+          && Number(event.data?.incorrect)===1 && !Number(event.data?.pendingReview)){
+          formativeReview ??= {event,due:at+config.formativeReviewWaitMs};
+        }
         return quizSuggestion(event, at);
       }
       const original=globalThis.CoreLearningTask?.verifyOriginalEvent?.(currentUnit.unitId,event.data,eventType);
@@ -634,6 +642,11 @@
     function tick(atValue = Date.now()) {
       const at = timestamp(atValue);
       if (activeSuggestion) return activeSuggestion;
+      if(formativeReview && at>=formativeReview.due){
+        const {event}=formativeReview;
+        formativeReview=null;
+        return quizSuggestion(event,at,true);
+      }
       if (!currentUnit?.supported || currentUnit.unitType === "quiz") return null;
       if(coreFailure && coreFailure.stageId===activity.stageId && at>=nextCoreRecoveryAt
         && at-coreFailure.failedAt<timing.coreFailureWindowMs
@@ -692,6 +705,7 @@
 
     function reset(options = {}) {
       currentUnit = null;
+      formativeReview = null;
       recentQuestionSignals = [];
       enteredAt = 0;
       activity=timing.start(0);lastFailureAt=null;nextDwellAt=0;

@@ -1284,7 +1284,9 @@ function studyRunWithRegulation(run) {
 function publicParticipantForRequest(req,participant){
   let run;
   try{run=studyRunForRequest(req,participant);}catch(e){if(e.code!=='study_enrollment_required')throw e;}
-  return {...safePublicParticipant(participant),...(run?{participantId:run.id,study:studyRunWithRegulation(run)}:{})};
+  const cqCode=threeArmStudy.registrationCodeForOwner(participant.id);
+  return {...safePublicParticipant(participant),...(cqCode?{cqCode,displayName:cqCode,canEditProfile:false}:{}),
+    ...(run?{participantId:run.id,study:studyRunWithRegulation(run)}:{})};
 }
 function authenticate(req, body = {}) {
   const token = bearerToken(req, body);
@@ -1329,13 +1331,11 @@ function findUserByIdentifier(identifier = "") {
     const byEmail = db.getUserByEmailNorm(emailNorm);
     if (byEmail) return byEmail;
   }
-  const byNickname=db.getUserByNicknameNorm(normalizeIdentity(cleaned));
-  if(byNickname)return byNickname;
   if(/^CQ-[0-9A-F]{20}$/i.test(cleaned)){
     const ownerId=threeArmStudy.ownerForRegistrationCode(cleaned);
     if(ownerId)return db.getUser(ownerId);
   }
-  return null;
+  return db.getUserByNicknameNorm(normalizeIdentity(cleaned));
 }
 
 function uniqueUsers(rows = []) {
@@ -2929,12 +2929,18 @@ function proactiveEvidenceForRequest({
       const submittedAt=evidence.lastFormativeSubmissionAt;
       if(submittedAt>0){
         const prior=db.getDbSync().prepare(`SELECT 1 FROM proactive_decisions WHERE user_id=? AND learning_generation=? AND unit_id=?
-          AND candidate_kind IN ('quiz_review','formative_outcome') AND delivery_decision='intervene' AND created_at>=? LIMIT 1`);
+          AND candidate_kind IN ('quiz_review','formative_outcome') AND delivery_decision='intervene'
+          AND julianday(created_at)>=julianday(?) LIMIT 1`);
         try {
           prior.bind([userId,evidenceGeneration,resolved.unit.id,new Date(submittedAt).toISOString()]);
           evidence.formativeAlreadyDelivered=prior.step();
           evidence.freshFormativeSubmission=!evidence.formativeAlreadyDelivered;
         } finally {prior.free();}
+        evidence.naturalBoundary=true;
+        evidence.boundaryEventType='formative_submission';
+        if(signal.formativeReviewRecheck===true && now-submittedAt<=300000){
+          evidence.formativeReviewSeconds=Math.floor((now-submittedAt)/1000);
+        }
       }
     }
   }
@@ -2956,9 +2962,11 @@ function proactiveEvidenceForRequest({
     .sort((left, right) => right.at - left.at)[0] || null;
   if (latestEvent) {
     evidence.dwellSeconds = Math.max(0, Math.floor((now - latestEvent.at) / 1000));
-    evidence.naturalBoundary = boundaryState.active;
-    evidence.boundaryToken = boundaryState.token;
-    evidence.boundaryEventType = evidence.naturalBoundary ? boundaryState.entry.type : "";
+    if(!evidence.freshFormativeSubmission){
+      evidence.naturalBoundary = boundaryState.active;
+      evidence.boundaryToken = boundaryState.token;
+      evidence.boundaryEventType = evidence.naturalBoundary ? boundaryState.entry.type : "";
+    }
   }
   const opportunityRules=require('./lib/proactive-policy/classroom-opportunity-rules');
   const visit=require('./lib/proactive-policy/dwell-evidence').visitEvidence(eventEntries,pointId,activeScene,now);
@@ -5660,8 +5668,8 @@ async function handleApi(req, res, url) {
       const experimentRegistration = req.headers['x-study-arm'] === 'assigned' || Boolean(linkedRegistration);
       const inputNickname = cleanNickname(body.nickname);
       const linkedCode = linkedRegistration ? String(linkedRegistration.cqCode).toUpperCase() : "";
-      const nickname = linkedRegistration ? inputNickname || linkedCode
-        : experimentRegistration ? inputNickname.toUpperCase() : inputNickname;
+      const cqCode = linkedCode || (experimentRegistration ? String(body.cqCode || inputNickname).trim().toUpperCase() : "");
+      const nickname = experimentRegistration ? (linkedRegistration ? inputNickname : "") : inputNickname;
       const email = cleanEmail(body.email);
       const code = String(body.inviteCode || "").trim().toLowerCase();
       const needsInvite = !linkedRegistration && (experimentRegistration || !isLocalDevelopmentRequest(req) || Boolean(code));
@@ -5669,10 +5677,10 @@ async function handleApi(req, res, url) {
         sendJson(res, 403, {ok:false, field:"inviteCode", message:"请向实验员领取有效的一次性注册邀请码。"}); return;
       }
       const password = body.password;
-      if (experimentRegistration && !linkedRegistration && !/^CQ-[0-9A-F]{20}$/.test(nickname)) {
-        sendJson(res, 400, {ok:false, field:'nickname', message:'请把主试发放的 CQ 编号填在昵称栏。'}); return;
+      if (experimentRegistration && !/^CQ-[0-9A-F]{20}$/.test(cqCode)) {
+        sendJson(res, 400, {ok:false, field:'cqCode', message:'请输入主试发放的完整 CQ 编号。'}); return;
       }
-      if (!nickname && !email) {
+      if (!experimentRegistration && !nickname && !email) {
         sendJson(res, 400, { ok: false, message: "请至少填写昵称或邮箱。", field: "identity" });
         return;
       }
@@ -5684,7 +5692,7 @@ async function handleApi(req, res, url) {
         sendJson(res, 400, { ok: false, message: "邮箱格式不正确。", field: "email" });
         return;
       }
-      if (!isUsablePassword(password, nickname, email, 12)) {
+      if (!isUsablePassword(password, nickname, email, 12) || (cqCode && !isUsablePassword(password, cqCode, "", 12))) {
         sendJson(res, 400, { ok: false, message: passwordGuidance, field: "password" });
         return;
       }
@@ -5704,7 +5712,7 @@ async function handleApi(req, res, url) {
           db.upsertUser(participantId, nickname, timestamp, timestamp, {
             nicknameNorm, email, emailNorm, passwordHash:hashPassword(password), passwordUpdatedAt:timestamp
           });
-          if (experimentRegistration) threeArmStudy.claimRegistrationCode(participantId, linkedCode || nickname);
+          if (experimentRegistration) threeArmStudy.claimRegistrationCode(participantId, cqCode);
           token = issueSession(participantId, timestamp);
           db.insertEvent({id:crypto.randomUUID(), user_id:participantId, type:"register",
             payload:{nickname, hasEmail:Boolean(email)}, created_at:timestamp});
@@ -5728,7 +5736,10 @@ async function handleApi(req, res, url) {
         return;
       }
       const timestamp = nowIso();
-      const user = findUserByIdentifier(identifier);
+      const cqLogin = /^CQ-[0-9A-F]{20}$/i.test(identifier);
+      const assignedEntry = req.headers['x-study-arm'] === 'assigned';
+      const ownerId = cqLogin ? threeArmStudy.ownerForRegistrationCode(identifier) : "";
+      const user = assignedEntry ? (ownerId ? db.getUser(ownerId) : null) : findUserByIdentifier(identifier);
       const bucket = authBucket("login", user?.id || normalizeIdentity(identifier));
       if (authThrottled(res, bucket)) return;
       const verified = password.length <= 144 && verifyPassword(password, user?.password_hash || dummyPasswordHash);
@@ -5756,7 +5767,7 @@ async function handleApi(req, res, url) {
         id: crypto.randomUUID(),
         user_id: user.id,
         type: "login",
-        payload: { via: isValidEmail(normalizeEmail(identifier)) ? "email" : "nickname" },
+        payload: { via: ownerId ? "cq_code" : isValidEmail(normalizeEmail(identifier)) ? "email" : "nickname" },
         created_at: timestamp
       });
       const updated = db.getUser(user.id);
@@ -6625,9 +6636,9 @@ async function handleApi(req, res, url) {
           sendJson(res,200,{ok:true,data:{run:threeArmStudy.publicRun(threeArmStudy.get(user)),orientation,preparation:ordinaryPreparation(user)}});return;
         }
         if(url.pathname==='/api/study/calibrate'&&req.method==='POST'){
-          if(body.action!=='keep')throw Object.assign(new Error('请选择保留当前设置。'),{status:400});
+          if(!['keep','no_exposure'].includes(body.action))throw Object.assign(new Error('请选择保留当前设置。'),{status:400});
           const snapshot=parseStoredJson(db.getLearningSnapshotState(user,nowIso()).snapshot?.data||'{}',{});
-          sendJson(res,200,{ok:true,data:threeArmStudy.calibrate(user,'keep',snapshot,pilotProtection(user,generation))});return;
+          sendJson(res,200,{ok:true,data:threeArmStudy.calibrate(user,body.action,snapshot,pilotProtection(user,generation))});return;
         }
         if(url.pathname==='/api/study/configuration-time'&&req.method==='POST'){
           if(!['open','pause'].includes(body.action))throw Object.assign(new Error('配置计时操作无效'),{status:400});

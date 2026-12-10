@@ -634,14 +634,14 @@
     if(total>0&&correct<total&&value('D1')==='cautious'&&proactiveCount<=1)insight='回想检测里遇到的卡点。下次碰到类似困难时，你希望更早收到提醒，还是继续留时间自己核对？';
     else if(declines>=2&&(value('D2')==='boundary'||value('D5')==='cue'))insight='你有几次选择先自己试。下次可以把提醒间隔设长些，或让知点先询问再展开帮助。';
     else if(value('D3')==='hint'&&rounds.some(r=>r.response==='accepted')&&(correct<total||rounds.some(r=>r.check==='incorrect')))insight='看过关键线索后还可以继续练习。下次可试试“小步骤引导”或“看一个局部例子”。';
-    const reminder={standard:'作答错误或较久停留满足提醒条件时，知点会提示。',selective:'第一次作答错误后先留一次自查；再次出错或停留较久时再提醒。',cautious:'收集到两类困难线索后，知点才提醒。'}[value('D1')];
-    const followup={stop:'第一条提示后先停；你可以自己输入问题继续问。',adaptive:'第一条提示后，点“还没懂”可请知点再讲一步。',followup:'第一条提示后，可选继续追问、看例子或独立做小题。'}[value('D6')];
+    const reminder=global.LearnerPreferences.previewFor('D1',value('D1'));
+    const followup=global.LearnerPreferences.previewFor('D6',value('D6'));
     insight=[insight,reminder,followup].filter(Boolean).join(' ');
     const selectiveRounds=rounds.filter(r=>r.initiator!=='learner' && global.ReviewEvidence.configurationAt(r,history)?.answers?.D1?.value==='selective');
     const seenFocus=['slip','concept','dwell'].map(focus=>[focus,selectiveRounds.filter(r=>r.errorFocus===focus).length]).filter(([,n])=>n);
     if(seenFocus.length)insight+=' 选用这个提醒节奏时，你遇到过'+seenFocus.map(([focus,n])=>`${n} 次${focusLabels[focus]}提醒`).join('、')+'。';
     const changes=el('details');changes.className='help-saved-config';changes.append(el('summary','我的设置记录'));
-    for(const item of data.configurationTrajectory||history)changes.append(el('p',`${calibrationLabels[item.windowKind]||'保存设置'} · ${reviewTime(item.at)}${item.action==='keep'?' · 保持设置':''}`));
+    for(const item of data.configurationTrajectory||history)changes.append(el('p',`${calibrationLabels[item.windowKind]||'保存设置'} · ${reviewTime(item.at)}${item.action==='keep'?' · 保持设置':item.action==='no_exposure'?' · 还没体验到提醒，保留设置':''}`));
     const hero=el('section');hero.className='study-review-hero';hero.append(el('h3','本阶段学习与帮助小结'));
     const stats=el('div');stats.className='study-review-stat-row';for(const text of [`本阶段检测答对 ${correct} / ${total} 题`,`知点主动陪伴 ${proactiveCount} 次`,`辅导后独立巩固过关 ${checksPassed} 次`])stats.append(el('span',text));
     const advice=el('div');advice.className='study-review-insight';advice.append(el('h4','💡 一眼看懂设置怎么影响了这一段'),el('p',insight));hero.append(stats,advice);section.append(hero,changes);

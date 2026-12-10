@@ -807,11 +807,12 @@ function isSignedIn() {
 }
 
 function participantDisplayName(participant = state.participant) {
-  return participant?.nickname || participant?.email || participant?.displayName || "未命名用户";
+  return participant?.cqCode || participant?.nickname || participant?.email || participant?.displayName || "未命名用户";
 }
 
 function participantSubtitle(participant = state.participant) {
   if (!participant) return "学习者";
+  if (participant.cqCode) return "实验参与编号";
   if (participant.nickname && participant.email) return participant.email;
   if (participant.nickname) return "未填写邮箱";
   if (participant.email) return "未填写昵称";
@@ -859,7 +860,7 @@ function renderAuth() {
   const displayName = signedIn ? participantDisplayName() : "未登录";
   const testAccount = document.querySelector('[data-team-login-code]');
   if (testAccount) {
-    const code = signedIn ? state.participant.nickname || '' : '';
+    const code = signedIn ? state.participant.cqCode || state.participant.nickname || '' : '';
     testAccount.hidden = !code;
     testAccount.textContent = code ? '登录编号 ' + code : '';
   }
@@ -872,7 +873,7 @@ function renderAuth() {
   }
   if (els.authMenuName) els.authMenuName.textContent = displayName;
   if (els.authMenuIdentity) {
-    const missing = signedIn && (!state.participant?.nickname || !state.participant?.email);
+    const missing = signedIn && !state.participant.cqCode && (!state.participant?.nickname || !state.participant?.email);
     const identityText = missing
       ? "补充昵称或邮箱，之后都能作为登录入口。"
       : subtitle;
@@ -884,6 +885,7 @@ function renderAuth() {
   if (els.authAvatarLarge) els.authAvatarLarge.textContent = letter;
   if (els.profileNickname) els.profileNickname.value = signedIn ? state.participant.nickname || "" : "";
   if (els.profileEmail) els.profileEmail.value = signedIn ? state.participant.email || "" : "";
+  if (els.profileForm) els.profileForm.hidden = Boolean(state.participant?.cqCode);
   const canEditProfile = signedIn && state.participant?.canEditProfile !== false && !state.participant?.profileUpdatedAt;
   [els.profileNickname, els.profileEmail].forEach((input) => {
     if (!input) return;
@@ -1579,6 +1581,7 @@ async function loginParticipant(credentials = {}) {
       mode === "register"
         ? {
             inviteCode: credentials.inviteCode || "",
+            cqCode: credentials.cqCode || "",
             nickname: credentials.nickname || "",
             email: credentials.email || "",
             registrationToken: credentials.registrationToken || "",
